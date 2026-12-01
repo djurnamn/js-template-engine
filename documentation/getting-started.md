@@ -2,8 +2,8 @@
 
 This guide walks through the template format and every render target. By
 the end you will have defined a component once, as data, and rendered it as
-React, Vue, and Svelte components and as annotated HTML - with BEM or
-Tailwind classes applied as extensions.
+React, Vue, and Svelte components and as annotated HTML - with BEM, SUIT CSS
+or Tailwind classes applied as extensions.
 
 ## Install
 
@@ -400,18 +400,20 @@ Svelte `{#if}` blocks. The HTML rendering shows every branch between
 `<!-- if -->` comments.
 
 **Conditional attributes** put a condition on attributes rather than
-markup - the idiomatic form for state-dependent classes:
+markup: an attribute that is there only while the condition holds, or a
+class the component's own styles do not depend on, such as one a script or
+a consumer's stylesheet reads:
 
 <!-- example: getting-started-conditional-attributes -->
 ```ts
 {
   type: 'element',
   tag: 'button',
-  attributes: { class: ['btn'], type: 'button' },
+  attributes: { class: ['tab'], type: 'button' },
   conditionalAttributes: [
     {
-      condition: "size === 'large'",
-      attributes: { class: ['btn--lg'] },
+      condition: 'selected',
+      attributes: { class: ['tab-selected'], 'aria-current': 'true' },
     },
   ],
 }
@@ -421,11 +423,18 @@ React renders a class expression, Vue `:class` object syntax, Svelte
 `class:` directives (a class name a directive cannot carry, such as
 `hover:bg-primary/90`, joins the `class` attribute as a guarded
 interpolation instead), and the HTML rendering a comment before the element
-(`<!-- if size === 'large': class="btn--lg" -->`). Styles attached to a conditional class are kept in
-the CSS output for every target. `class` and `style` inside
+listing what the entry adds. `class` and `style` inside
 `conditionalAttributes` are literal-only - the condition is their
 dynamism; pass-through `$expression` values belong on the node's
 `attributes`.
+
+Styling that depends on a prop or a condition, such as a size or a
+disabled look, goes under the node's `variants` instead (see
+[Variants](#styling-extensions-bem-suit-css-and-tailwind) below): an arm
+names the modifier it turns on and holds its style, and every naming
+extension and both Tailwind conversions read it. An entry here can also
+carry a `style`, which becomes the rule of the entry's first class, but no
+naming extension names that class and `convertStyles` does not convert it.
 
 ## Iteration
 
@@ -950,6 +959,10 @@ stay untouched. The value names the component and counts its marked nodes
 (`data-jte-node="Card-0"`), so components sharing a page never match each
 other's elements.
 
+This section covers the options one at a time; the
+[styling guide](styling.md) puts them side by side, with what each asks of
+the people who use the components.
+
 Where styles are emitted - the stylesheet placement - is an output decision,
 not a template decision:
 
@@ -984,6 +997,26 @@ Programmatically: `process(template, { styling: { placement: 'separate-file', st
 It needs a stylesheet to leave unlinked, so pairing it with `in-file` or
 `inline` is a processing error.
 
+### Styles from a stylesheet
+
+A template can also leave its styles out and keep them in a stylesheet of
+its own, in CSS, SCSS or Less. The
+[stylesheet loader](../packages/stylesheet-loader) reads the rules onto the
+nodes before the template is processed, matching each selector to the node
+that has its class, so everything on this page applies to them as it does
+to style objects.
+
+```bash
+npx js-template-engine render button.ts --stylesheet button.styles.css
+# wrote output/Button.html
+```
+
+Programmatically: `process(attachStylesheet(template, css, { extensions }), { extensions })`.
+A kit built with scaffold-ui-kit picks up `button.styles.css` (or
+`.scss`, `.sass`, `.less`) beside `button.ts` by itself. The
+[styling guide](styling.md#a-stylesheet-beside-the-template) has the
+matching rules and what is an error.
+
 ### Cascade layers
 
 `styling.layer` wraps the emitted rules in a cascade layer, so a component
@@ -1013,12 +1046,16 @@ the preamble's `@use` and `@forward` loads stay above the layer block, where
 sass requires them. Programmatically:
 `process(template, { styling: { layer: { name: 'kit.components', order: [...] } } })`.
 
-### CSS or SCSS output
+### CSS, SCSS or Less output
 
-The stylesheet language is a separate choice - `styling.language`, `'css'`
-(default) or `'scss'`. Under `'scss'` the nested style objects emit as
-nested SCSS blocks (`&:hover`, nested `@media`, `.ancestor &`) instead of
-flattened rules; the two compile to the same cascade.
+The stylesheet language is a separate choice. CSS (default) is the engine's
+own. SCSS and Less are extensions you pass, `sass()` from
+`@js-template-engine/extension-sass` and `less()` from
+`@js-template-engine/extension-less`, and passing one selects its language.
+Under SCSS and Less the nested style
+objects emit as nested blocks (`&:hover`, nested `@media`, `.ancestor &`) in a
+`.scss` or `.less` file instead of flattened rules; all compile to the same
+cascade. The command line passes the extension for you:
 
 ```bash
 npx js-template-engine render button.ts --styling-language scss --stylesheet-placement separate-file
@@ -1030,7 +1067,68 @@ SCSS presumes a build step. Vue and Svelte tag their SFC style block
 targets** support `'scss'` only with `separate-file` (`Button.scss` + an
 import or `<link>`) - an in-document `<style>` block a browser can't parse
 is a processing error, not a silent fallback. Programmatically:
-`process(template, { styling: { language: 'scss', placement: 'separate-file' } })`.
+`process(template, { extensions: [sass()], styling: { placement: 'separate-file' } })`;
+`styling: { language: 'scss' }` with no extension passed does the same.
+Less works the same way, with `less()`, `<style lang="less">` and `Button.less`; a value Less
+would read as its own syntax (`2vw + 1rem`, `max()`, `@name`) is written as a
+Less escape, `~"..."`, so it compiles to the value as written.
+
+Plain CSS can nest too, with no build step: `styling.nesting: 'native'`
+(`--styling-nesting native`) writes the `'css'` language as native CSS
+nesting, valid under every placement and in every target. A collapsed BEM
+modifier, which native nesting cannot spell as `&--modifier`, becomes a
+top-level `.button--primary` rule of its own, with the specificity the flat
+output gives it.
+
+Any of the three languages can be written as CSS Modules:
+`cssModules()` from `@js-template-engine/extension-css-modules`, passed in
+`extensions` (`--styling-class-scope module` on the command line), names the
+stylesheet `Button.module.css` and has the component read each class the
+stylesheet defines from it, `styles['button']` in React and Svelte and
+`$style['button']` in Vue, so the names are local to the component once your
+bundler has resolved the module. A class the stylesheet does not define,
+such as a utility or the class a consumer passes, stays a plain string.
+React and Svelte need the `separate-file` placement for it and Vue takes
+`in-file` too; the html target has no build step to resolve a module, so it
+is a processing error there. The value of a class expression stays plain
+text too: turn a class the stylesheet styles on through a variant arm or a
+conditional class rather than an expression, or keep it a global
+name by writing `:global(.card--open)` in the style key.
+
+A fourth language writes no CSS file at all:
+`vanillaExtract()` from `@js-template-engine/extension-vanilla-extract`,
+passed in `extensions` beside the target (`--styling-language
+vanilla-extract` on the command line), writes the
+stylesheet as a [vanilla-extract](https://vanilla-extract.style) module,
+`Button.css.ts`, where each class is an exported `style()` call and a
+nested selector is a key of it:
+
+```ts
+import { style } from '@vanilla-extract/css';
+
+export const button = style({
+  padding: '0.5rem 1rem',
+  ':hover': {
+    opacity: '0.9',
+  },
+});
+
+export const buttonPrimary = style({
+  backgroundColor: '#2563eb',
+});
+```
+
+The component imports the module, `import * as styles from './Button.css'`,
+and reads each class from it (`styles.button`, `styles.buttonPrimary`), in
+React, Vue and Svelte alike. It needs the `separate-file` placement, a
+vanilla-extract integration in your bundler and `@vanilla-extract/css`
+installed; the html target, which has no build step to resolve the module,
+is a processing error. The module holds the same rules the `'css'` language
+writes. vanilla-extract's build puts every rule inside an at-rule (a media
+query) after the rules outside one, so where a modifier's rule follows a
+media query's rule and sets the same property on the same element, the
+modifier's rule is written inside `'@media': { 'all': { ... } }`, a query
+that is always true, and the modifier still wins.
 
 A style object can also carry Sass `@include`s, written as at-rule keys. The
 value is the content block: `true` (or `{}`) for a no-content include, an
@@ -1057,18 +1155,24 @@ attributes: {
 // }
 ```
 
-The component-level `style` string is the **file-scope preamble** - `@use`
-imports, `$variables`, mixins, and `@keyframes`, emitted ahead of every node
-rule, where the includes resolve.
+The component's Sass preamble - `@use` imports, `$variables`, mixins - goes
+in `extensions.sass.preamble` on the component, and is emitted at file scope
+ahead of every node rule, where the includes resolve. The component-level
+`style` string is written at file scope too, after the preamble, and a
+template that keeps its `@use` lines there builds the same.
 
-Under `'scss'` output the includes pass through verbatim for your own build to
-resolve. Under `'css'` output (or the `inline` placement) the engine resolves
-them itself with Dart Sass against the directories in `styling.loadPaths`,
+`@include` keys belong to the Sass extension. Under SCSS output the includes
+pass through verbatim for your own build to resolve. Under CSS, Less and
+vanilla-extract output (or the `inline` placement) the extension resolves
+them with Dart Sass against its load paths,
 expanding mixins, functions, and `$variables` to plain CSS - so a template that
 authors its styles in Sass still renders to any language a consumer picks. Token
-`var()` references survive the compile, so themed output stays reactive. From
+`var()` references survive the compile, so themed output stays reactive.
+Pass `sass({ loadPaths, output: false })` beside the other language's
+extension; `styling.loadPaths` and `styling.sassImporters` do the same with
+no Sass extension passed. From
 the CLI, point at the helper directories with a repeatable `--load-path`.
-`styling.sassImporters` passes Dart Sass importers to the same compiles, such
+`importers` passes Dart Sass importers to the same compiles, such
 as one resolving a package's own `pkg:` URLs; a preamble that loads a `pkg:`
 URL is resolved even without load paths.
 
@@ -1303,6 +1407,16 @@ defineTemplate({
 A consumer writes `<Field><FieldLabel>Name</FieldLabel></Field>` in every
 framework.
 
+**A part styled by its root's stylesheet.** When the root's stylesheet holds
+the part's rules too - a `.field__label` rule in `Field.css`, say - the part
+has no stylesheet of its own, and nothing in its template says where its
+classes are defined. Name the root in the part's `stylesheetDependencies`:
+`stylesheetDependencies: ['Field']` on `FieldLabel`. Rendering ignores the
+list; a kit build links `Field.css` ahead of the part's own stylesheet in
+every target's link form, so `FieldLabel` imported or copied on its own
+arrives styled. A kit's base stylesheet, its `baseStylesheet`, is linked
+ahead of both.
+
 **A value that changes.** The field's id never changes once the field
 exists, so Vue and Svelte can provide it as a plain value. A value that
 changes, such as the selected tab, has to reach the parts as something they
@@ -1448,14 +1562,16 @@ left out as a warning. A helper the parts share, such as one building
 matching trigger and panel ids, stays evaluable when it lives in a shared
 module rather than on the root's `imports` lines.
 
-## Styling extensions: BEM and Tailwind
+## Styling extensions: BEM, SUIT CSS and Tailwind
 
 Styling extensions contribute classes to element nodes; they compose with
 any target, and with each other.
 
-**BEM.** Declare a block on a container and elements/modifiers on
-descendants - the block is inherited from the nearest ancestor that
-declares one:
+**Naming: BEM and SUIT CSS.** Say what each node is under its `naming` key:
+the `part` of the component it is, and the `modifiers` and `states` it
+always carries. The component is the template's name, and the root element
+is named as the component without a `part`. `bem()` writes the names as BEM
+classes, in a component named `MediaCard`:
 
 <!-- example: getting-started-bem -->
 ```ts
@@ -1465,12 +1581,12 @@ import { bem } from '@js-template-engine/extension-bem';
 {
   type: 'element',
   tag: 'article',
-  extensions: { bem: { block: 'media-card', modifiers: ['highlighted'] } },
+  naming: { modifiers: ['highlighted'] },
   children: [
     {
       type: 'element',
       tag: 'h2',
-      extensions: { bem: { element: 'title' } },
+      naming: { part: 'title' },
       children: [{ type: 'text', content: 'Headline' }],
     },
   ],
@@ -1482,8 +1598,71 @@ process(template, { extensions: [react(), bem()] });
 //     <h2 class="media-card__title">
 ```
 
-`bem({ elementSeparator, modifierSeparator })` customizes the separators
-(defaults `'__'` and `'--'`).
+`suit()`, from `@js-template-engine/extension-suit`, writes the same
+template as SUIT CSS classes: `MediaCard`, `MediaCard-title`,
+`MediaCard--highlighted`. Each convention cases a name its own way, so the
+template spells it once, in any case. `bem({ elementSeparator,
+modifierSeparator, casing, namespace })` sets the separators (defaults
+`'__'` and `'--'`), the casing of each part and a word in front of every
+block (`namespace: 'acme'` gives `acme-media-card`). A class that has to be
+spelled exactly goes under the convention's own block,
+`extensions: { bem: { block: 'AcmeCard' } }`, which that convention writes
+as given; a kit build and the command line let the other convention read
+it as the node's name. The
+[styling guide](styling.md#naming) shows both conventions side by side and
+how to write one of your own.
+
+**Variants.** Styling that depends on a prop or a condition goes under the
+node's `variants` key, where each arm names the modifier or state it turns
+on and holds the style that goes with it. A variant on a `prop` has one arm
+per value, whose modifier is the value unless the arm names one; a variant
+on a `condition` names its `modifier` (or `state`) and may add an
+`otherwise` for when it does not hold:
+
+<!-- example: getting-started-variants -->
+```ts
+// in the template:
+{
+  type: 'element',
+  tag: 'button',
+  naming: {},
+  variants: [
+    {
+      prop: 'size',
+      values: {
+        small: { style: { fontSize: '0.875rem' } },
+        large: { style: { fontSize: '1.125rem' } },
+      },
+    },
+    { condition: 'fullWidth', modifier: 'full-width', style: { width: '100%' } },
+    { condition: 'disabled', state: 'disabled', style: { opacity: 0.5 } },
+  ],
+  children: [{ type: 'slot' }],
+}
+
+// at render time:
+process(template, { extensions: [react(), bem()] });
+// → className={'button' + (size === 'small' ? ' button--small' : '') + (size === 'large' ? ' button--large' : '') + (fullWidth ? ' button--full-width' : '') + (disabled ? ' button--disabled' : '')}
+// → .button--small { font-size: 0.875rem; }
+//   .button--large { font-size: 1.125rem; }
+//   .button--full-width { width: 100%; }
+//   .button--disabled { opacity: 0.5; }
+```
+
+Vue renders the same arms as a `:class` object and Svelte as `class:`
+directives. A prop typed as numbers is compared with a number
+(`level === 2`); a boolean prop goes in a `condition`. An arm may also carry
+literal `class` names, which every build renders. An arm's `style` is the
+rule of its class, so this example builds with a naming extension: without
+`bem()` the four styled arms get no class, and each sets a generated
+`data-jte-<component>-<n>` attribute while its condition holds, which its style
+is the rule of. An arm without a `style` that gets
+no class renders nothing. Two prop variants of one node with a value in
+common (`default` in both `variant` and `size`) would write one modifier
+class for both under a naming extension, which is an error naming both
+arms; give one arm a `modifier` of its own (`'size-default'`). The
+[styling guide](styling.md#variants) shows what each build renders from the
+same arms, Tailwind's included.
 
 **Tailwind.** Utility classes ride along per node, written exactly as
 Tailwind expects them - variants included:
@@ -1508,28 +1687,34 @@ in the order passed, then conditional classes, then expression classes.
 Static and extension classes are deduplicated, the first occurrence
 winning; a conditional class is dropped when a static or extension class
 already carries it, and a class repeated across conditional entries applies
-whenever any of its conditions holds. A template can carry both `bem` and `tailwind` blocks;
-each is inert unless its extension is active, so the same source renders
-correctly for every configuration. A kit styled only with Tailwind writes its
-static utilities here, its variant ones in `conditionalAttributes` as below,
-and keeps `attributes.class` for a class that isn't Tailwind's.
+whenever any of its conditions holds. A template can carry both `naming` and
+a `tailwind` block; each is inert unless its extension is active, so the same
+source renders correctly for every configuration. A kit styled only with
+Tailwind writes its static utilities here, its variant ones on `variants`
+arms as below, and keeps `attributes.class` for a class that isn't
+Tailwind's.
 
 **Variant classes.** A component whose utilities depend on a prop, such as a
-button's `variant`, takes one of two routes. One `conditionalAttributes` entry
-per variant keeps every class literal, where Tailwind's scanner finds it and
-the HTML rendering shows it, and a class two variants share applies under
-either:
+button's `variant`, carries them on the arms of a variant, under each arm's
+`extensions.tailwind.classes`. Every class stays literal, where Tailwind's
+scanner finds it and the HTML rendering shows it, and both conversions below
+read them:
 
-<!-- example: getting-started-variant-conditional -->
+<!-- example: getting-started-variant-arms -->
 ```ts
-conditionalAttributes: [
-  { condition: "variant === 'solid'", attributes: { class: ['bg-primary', 'text-white'] } },
-  { condition: "variant === 'outline'", attributes: { class: ['border', 'text-primary'] } },
+variants: [
+  {
+    prop: 'variant',
+    values: {
+      solid: { extensions: { tailwind: { classes: ['bg-primary', 'text-white'] } } },
+      outline: { extensions: { tailwind: { classes: ['border', 'text-primary'] } } },
+    },
+  },
 ],
 ```
 
 Or a variant map in a module of the kit's own, read through a class
-expression:
+expression, which neither conversion reads:
 
 <!-- example: getting-started-variant-map -->
 ```ts
@@ -1561,27 +1746,31 @@ process(template, { extensions: [react(), tailwind({ output: 'styles' })] });
 // @media (min-width: 48rem) { .panel { padding-inline: 1.5rem; } }
 ```
 
-The conversion covers a subset: the utilities that resolve to plain
-declarations on their own node (see the extension README for the exact
-table). An unknown utility, or one outside the subset, is a processing error,
-never a silent drop, and one run lists every such utility in the template.
-The converted CSS assumes three things:
+The built-in table covers a subset: the utilities that resolve to plain
+declarations on their own node, with the common variants, `group-*` and
+`peer-*` included (see the extension README for the exact table).
+`loadTailwindCompiler` converts through the `tailwindcss` installed beside
+the templates instead, with a theme of the kit's own, and covers every
+utility it knows. An unknown utility, or one outside the subset, is a
+processing error, never a silent drop, and one run lists every such utility
+in the template; a declared fallback keeps it as a class or an `@apply`
+instead. The [styling guide](styling.md#class-kind-and-conversion) compares
+the paths, the `@apply` output and the fallbacks. The converted CSS assumes
+three things:
 
 - **Tailwind's preflight, or a comparable reset, is loaded.** Utilities
   convert to what Tailwind emits for them and nothing more: `border` becomes
   `border-width: 1px`, relying on the reset's solid border style. Tailwind's
   own `preflight.css` needs a Tailwind build; the Tailwind extension's README
   gives a reset that doesn't.
-- **Conditional classes stay class names.** Only a node's
-  `extensions.tailwind.classes` convert; a class in `class` or in
-  `conditionalAttributes` is passed through as written, with no CSS behind it.
-  A utility-looking class in `conditionalAttributes` or a class expression
-  gets a warning. Give a variant its styles another way, such as a BEM
-  modifier or a `conditionalAttributes` style.
-- **Variants stay on their own node.** `group-hover:`, `peer-*` and other
-  variants that react to a different element are a processing error. Write
-  the rule as a nested style key on the node instead, which converts
-  alongside the utilities: `style: { '.card:hover &': { color: 'red' } }`.
+- **Only `extensions.tailwind.classes` convert**, a node's and a variant
+  arm's, which becomes the rule of the arm's class. A class in `class`, in
+  `conditionalAttributes` or in a class expression is passed through as
+  written, with no CSS behind it, and a utility-looking one gets a warning.
+  Move a conditional utility to a variant arm.
+- **A rule about another element stays CSS.** A relation Tailwind has no
+  variant for is written as a nested style key on the node, which is kept
+  beside the converted utilities: `style: { '.card:hover &': { color: 'red' } }`.
 
 `dark:` converts to `@media (prefers-color-scheme: dark)` unless you name
 the selector that turns dark mode on:
@@ -1603,11 +1792,15 @@ spaced as Tailwind spaces them: `w-[calc(100%-2rem)]` emits
 The reverse also works: `tailwind({ convertStyles: true })` turns each
 element's authored `style` into utility classes against the same theme -
 on-scale values become named utilities, everything else an arbitrary value
-or property. A nested block with no Tailwind variant, such as a
-parent-modifier selector (`'&.badge--small'`, `'.card:hover &'`), is a
-processing error, so a component styled through BEM modifiers or parent
-selectors keeps its CSS. Authoring in plain CSS and shipping utility-class
-components becomes just another independent choice:
+or property. A variant arm's `style` converts to utilities on the arm's
+condition, and so does a key naming a class the node carries under a
+condition (`'&.badge--small'` beside the arm or the conditional class that
+adds `badge--small`), so a component styled through BEM modifiers converts
+as it stands. A nested block with no Tailwind variant and no such class,
+such as a descendant or parent selector (`'& .icon'`, `'.card--large &'`),
+is a processing error unless `unconvertedStyles: 'keep-style'` keeps it as
+CSS. Authoring in plain CSS and shipping utility-class components becomes
+just another independent choice:
 
 <!-- example: getting-started-convert-styles -->
 ```ts
@@ -1616,8 +1809,8 @@ process(template, { extensions: [react(), tailwind({ convertStyles: true })] });
 // → <div className="px-4 flex">  with no stylesheet
 ```
 
-From the CLI: `--styling bem`, `--styling tailwind`, or both
-(`--styling bem,tailwind`, applied in order); `--tailwind-output styles`
+From the CLI: `--styling bem`, `--styling suit`, `--styling tailwind`, or a
+naming and Tailwind together (`--styling bem,tailwind`, applied in order); `--tailwind-output styles`
 converts utilities to CSS, `--tailwind-dark-selector` names its dark-mode
 selector, and `--tailwind-convert-styles` converts CSS to utilities.
 
@@ -1642,6 +1835,47 @@ where to put. In a TypeScript module, `defineTemplate` flags such a key as
 you write it, in the objects written in place; a node held in a value typed
 as the whole `TemplateNode` union is left to validation.
 
+## Starting from existing HTML
+
+A component that already exists as static HTML and a stylesheet does not
+have to be retyped. The `import` command reads both and writes a template
+for you to finish:
+
+```bash
+npx js-template-engine import card.html --stylesheet card.css
+```
+
+```html
+<!-- card.html -->
+<article class="card card--raised">
+  <h2 class="card__title">Title</h2>
+</article>
+```
+
+It writes `card.ts`, a template whose nodes are the HTML's elements and
+text, and `card.styles.css` beside it, the stylesheet exactly as you wrote
+it. Where a rule cannot be attached to a node, such as a rule for a class no
+element carries, nothing is attached and nothing is rewritten: the whole
+stylesheet goes into the template's `style` as written, and the report says
+why. The
+classes are read back as names through BEM or SUIT CSS, whichever explains
+more of them, so the title is `naming: { part: 'title' }` and the root
+carries `modifiers: ['raised']`; a class neither explains stays a class.
+`--styles inline` writes the rules into the template as style objects
+instead.
+
+Static HTML holds no props, events, conditions, iteration or slots, and the
+command adds none. It prints what it guessed and what it left for you, each
+with the path of its node, and `--report` writes the same beside the
+template. A modifier that has a rule in the stylesheet and sits on no
+element (`.card--large`) is written as a variant with an empty condition:
+the template fails validation there until you write the test that turns it
+on and declare the prop it reads. Scripts and inline event handlers are
+dropped and listed. Inside a kit, `scaffold-ui-kit import` does the same
+with the kit's own naming convention and writes into `src/components/`.
+The [importer's README](../packages/html-importer) lists everything it
+reads and every limit.
+
 ## Building a UI kit
 
 To turn templates into a publishable, multi-framework component library -
@@ -1653,6 +1887,12 @@ a separate project built on this engine:
 ```bash
 npx scaffold-ui-kit my-ui-kit
 ```
+
+A kit can be delivered in several stylings from one set of templates, such
+as BEM classes with a stylesheet and Tailwind utilities, with each consumer
+choosing one; the styling guide's
+[Several stylings from one kit](styling.md#several-stylings-from-one-kit)
+shows the configuration.
 
 The kit's tests come from `@scaffold-ui-kit/testing`, which renders each
 component in React, Vue and Svelte and compares the markup, type-checks what the build
@@ -1676,7 +1916,7 @@ Where each habit goes in a template:
 | `useId` | `ids` |
 | Compound components over a context | `parts`, and the context on the `imports` lines of the root |
 | `className` | `class`, an array of literals and `{ $expression }` entries |
-| `&&`, ternaries, `.map()` | `conditional` and `iteration` nodes, `conditionalAttributes` for classes |
+| `&&`, ternaries, `.map()` | `conditional` and `iteration` nodes, `variants` for a class that styles, `conditionalAttributes` for other classes |
 | A custom hook or a headless library | a hand-written driver per target, composing a generated component |
 
 ## Coming from Svelte
@@ -1696,7 +1936,7 @@ The same table, from Svelte's words:
 | A snippet with parameters, `let:` on a slot | `exposes` on the slot, `slotScope` on what fills it |
 | `{...rest}` on the root | `passthrough: true` on the root element |
 | `{#if}`, `{#each}` | `conditional` and `iteration` nodes |
-| `class:active={on}` | `conditionalAttributes`, one entry for each class |
+| `class:active={on}` | a `variants` arm for a class that styles, a `conditionalAttributes` entry for any other |
 | `use:action` | a Svelte-only `use:` key in the element's `attributes` override, its value an `$expression`, with the action on an `imports` line |
 | `setContext`, `getContext` | `parts`, and the context on the `imports` lines of the root |
 | A behavior that differs per framework | a hand-written driver per target, composing a generated component |
@@ -1706,9 +1946,16 @@ The same table, from Svelte's words:
 - [`@js-template-engine/types`](../packages/types) - the template format
 - [`@js-template-engine/core`](../packages/core) - the engine and extension contract
 - [`js-template-engine`](../packages/cli) - the CLI
+- [`@js-template-engine/stylesheet-loader`](../packages/stylesheet-loader) - styles from a CSS, SCSS or Less stylesheet
+- [`@js-template-engine/html-importer`](../packages/html-importer) - a template from static HTML and its stylesheet
+- [Styling guide](styling.md) - where styles are stored and how a build delivers them
 - [`scaffold-ui-kit`](https://github.com/djurnamn/scaffold-ui-kit) - the kit scaffolder (a separate project)
 - [`@scaffold-ui-kit/testing`](https://www.npmjs.com/package/@scaffold-ui-kit/testing) - testing a kit
 - [`@scaffold-ui-kit/helpers`](https://www.npmjs.com/package/@scaffold-ui-kit/helpers) - style helpers and a driver's runtime
 - Extensions: [react](../packages/extension-react), [vue](../packages/extension-vue),
   [svelte](../packages/extension-svelte), [bem](../packages/extension-bem),
-  [tailwind](../packages/extension-tailwind)
+  [suit](../packages/extension-suit),
+  [tailwind](../packages/extension-tailwind),
+  [sass](../packages/extension-sass), [less](../packages/extension-less),
+  [css-modules](../packages/extension-css-modules),
+  [vanilla-extract](../packages/extension-vanilla-extract)

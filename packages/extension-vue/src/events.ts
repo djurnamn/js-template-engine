@@ -1,13 +1,13 @@
-import { isKeyEventModifier } from '@js-template-engine/core';
+import { isKeyEventModifier } from "@js-template-engine/core";
 import {
   boundHandler,
   camelizePropName,
   handlerCallStatement,
   INVOKE_HANDLER,
-} from '@js-template-engine/core/emitter';
-import type { EventDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { EventDefinition } from "@js-template-engine/types";
 
-import { directiveValue } from './literals';
+import { directiveValue } from "./literals";
 
 /**
  * Vue event modifiers. Every modifier in the template format's set -
@@ -18,22 +18,22 @@ import { directiveValue } from './literals';
  * {@link STATEMENT_MODIFIERS}).
  */
 const NATIVE_MODIFIERS = [
-  'stop',
-  'prevent',
-  'self',
-  'capture',
-  'once',
-  'passive',
-  'enter',
-  'escape',
-  'tab',
-  'space',
-  'backspace',
-  'delete',
-  'arrow-up',
-  'arrow-down',
-  'arrow-left',
-  'arrow-right',
+  "stop",
+  "prevent",
+  "self",
+  "capture",
+  "once",
+  "passive",
+  "enter",
+  "escape",
+  "tab",
+  "space",
+  "backspace",
+  "delete",
+  "arrow-up",
+  "arrow-down",
+  "arrow-left",
+  "arrow-right",
 ] as const;
 
 /**
@@ -44,22 +44,22 @@ const NATIVE_MODIFIERS = [
  * the template's handler would never run.
  */
 const STATEMENT_MODIFIERS: Readonly<Record<string, string>> = {
-  prevent: 'event.preventDefault();',
-  stop: 'event.stopPropagation();',
-  self: 'if (event.target !== event.currentTarget) return;',
+  prevent: "event.preventDefault();",
+  stop: "event.stopPropagation();",
+  self: "if (event.target !== event.currentTarget) return;",
 };
 
 /** The name of the generated helper a composing binding calls. */
-export const UNLESS_DEFAULT_PREVENTED = 'unlessDefaultPrevented';
+export const UNLESS_DEFAULT_PREVENTED = "unlessDefaultPrevented";
 
 /**
  * The name of the per-instance record of which composing one-shot listeners
  * have run the template's handler, keyed by the element they are on.
  */
-export const USED_ONCE_LISTENERS = 'usedOnceListeners';
+export const USED_ONCE_LISTENERS = "usedOnceListeners";
 
 /** The name of the generated helper a composing one-shot listener calls. */
-export const CLAIM_ONCE_LISTENER = 'claimOnceListener';
+export const CLAIM_ONCE_LISTENER = "claimOnceListener";
 
 /**
  * The generated helper a composing binding calls with every argument the
@@ -74,17 +74,17 @@ export const CLAIM_ONCE_LISTENER = 'claimOnceListener';
 export function unlessDefaultPreventedDeclaration(): string {
   return [
     `function ${UNLESS_DEFAULT_PREVENTED}<Arguments extends unknown[]>(`,
-    '  handler:',
-    '    | ((...args: [Arguments][Arguments extends unknown ? 0 : never]) => void)',
-    '    | undefined',
-    '    | null,',
-    '  ...args: Arguments',
-    '): void {',
-    '  if (!(args[0] as { defaultPrevented?: unknown } | null)?.defaultPrevented) {',
-    '    handler?.(...args);',
-    '  }',
-    '}',
-  ].join('\n');
+    "  handler:",
+    "    | ((...args: [Arguments][Arguments extends unknown ? 0 : never]) => void)",
+    "    | undefined",
+    "    | null,",
+    "  ...args: Arguments",
+    "): void {",
+    "  if (!(args[0] as { defaultPrevented?: unknown } | null)?.defaultPrevented) {",
+    "    handler?.(...args);",
+    "  }",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -100,22 +100,22 @@ export function unlessDefaultPreventedDeclaration(): string {
 export function usedOnceListenersDeclaration(): string {
   return [
     `const ${USED_ONCE_LISTENERS} = new WeakMap<object, Set<number>>();`,
-    '',
+    "",
     `function ${CLAIM_ONCE_LISTENER}(event: unknown, key: number): boolean {`,
-    '  const target = (event as { currentTarget?: unknown } | null)?.currentTarget;',
-    '  const element =',
+    "  const target = (event as { currentTarget?: unknown } | null)?.currentTarget;",
+    "  const element =",
     "    typeof target === 'object' && target !== null",
-    '      ? target',
+    "      ? target",
     `      : ${USED_ONCE_LISTENERS};`,
     `  const claimed = ${USED_ONCE_LISTENERS}.get(element) ?? new Set<number>();`,
-    '  if (claimed.has(key)) {',
-    '    return false;',
-    '  }',
-    '  claimed.add(key);',
+    "  if (claimed.has(key)) {",
+    "    return false;",
+    "  }",
+    "  claimed.add(key);",
     `  ${USED_ONCE_LISTENERS}.set(element, claimed);`,
-    '  return true;',
-    '}',
-  ].join('\n');
+    "  return true;",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -126,100 +126,100 @@ export function usedOnceListenersDeclaration(): string {
  * type, so its generated parameters are annotated.
  */
 const TYPED_ELEMENT_EVENTS = new Set([
-  'copy',
-  'cut',
-  'paste',
-  'compositionend',
-  'compositionstart',
-  'compositionupdate',
-  'drag',
-  'dragend',
-  'dragenter',
-  'dragexit',
-  'dragleave',
-  'dragover',
-  'dragstart',
-  'drop',
-  'focus',
-  'focusin',
-  'focusout',
-  'blur',
-  'change',
-  'beforeinput',
-  'formdata',
-  'input',
-  'reset',
-  'submit',
-  'invalid',
-  'fullscreenchange',
-  'fullscreenerror',
-  'load',
-  'error',
-  'keydown',
-  'keypress',
-  'keyup',
-  'dblclick',
-  'mousedown',
-  'mouseenter',
-  'mouseleave',
-  'mousemove',
-  'mouseout',
-  'mouseover',
-  'mouseup',
-  'abort',
-  'canplay',
-  'canplaythrough',
-  'durationchange',
-  'emptied',
-  'encrypted',
-  'ended',
-  'loadeddata',
-  'loadedmetadata',
-  'loadstart',
-  'pause',
-  'play',
-  'playing',
-  'progress',
-  'ratechange',
-  'seeked',
-  'seeking',
-  'stalled',
-  'suspend',
-  'timeupdate',
-  'volumechange',
-  'waiting',
-  'select',
-  'scroll',
-  'scrollend',
-  'touchcancel',
-  'touchend',
-  'touchmove',
-  'touchstart',
-  'auxclick',
-  'click',
-  'contextmenu',
-  'gotpointercapture',
-  'lostpointercapture',
-  'pointerdown',
-  'pointermove',
-  'pointerup',
-  'pointercancel',
-  'pointerenter',
-  'pointerleave',
-  'pointerover',
-  'pointerout',
-  'beforetoggle',
-  'toggle',
-  'wheel',
-  'animationcancel',
-  'animationstart',
-  'animationend',
-  'animationiteration',
-  'securitypolicyviolation',
-  'transitioncancel',
-  'transitionend',
-  'transitionrun',
-  'transitionstart',
+  "copy",
+  "cut",
+  "paste",
+  "compositionend",
+  "compositionstart",
+  "compositionupdate",
+  "drag",
+  "dragend",
+  "dragenter",
+  "dragexit",
+  "dragleave",
+  "dragover",
+  "dragstart",
+  "drop",
+  "focus",
+  "focusin",
+  "focusout",
+  "blur",
+  "change",
+  "beforeinput",
+  "formdata",
+  "input",
+  "reset",
+  "submit",
+  "invalid",
+  "fullscreenchange",
+  "fullscreenerror",
+  "load",
+  "error",
+  "keydown",
+  "keypress",
+  "keyup",
+  "dblclick",
+  "mousedown",
+  "mouseenter",
+  "mouseleave",
+  "mousemove",
+  "mouseout",
+  "mouseover",
+  "mouseup",
+  "abort",
+  "canplay",
+  "canplaythrough",
+  "durationchange",
+  "emptied",
+  "encrypted",
+  "ended",
+  "loadeddata",
+  "loadedmetadata",
+  "loadstart",
+  "pause",
+  "play",
+  "playing",
+  "progress",
+  "ratechange",
+  "seeked",
+  "seeking",
+  "stalled",
+  "suspend",
+  "timeupdate",
+  "volumechange",
+  "waiting",
+  "select",
+  "scroll",
+  "scrollend",
+  "touchcancel",
+  "touchend",
+  "touchmove",
+  "touchstart",
+  "auxclick",
+  "click",
+  "contextmenu",
+  "gotpointercapture",
+  "lostpointercapture",
+  "pointerdown",
+  "pointermove",
+  "pointerup",
+  "pointercancel",
+  "pointerenter",
+  "pointerleave",
+  "pointerover",
+  "pointerout",
+  "beforetoggle",
+  "toggle",
+  "wheel",
+  "animationcancel",
+  "animationstart",
+  "animationend",
+  "animationiteration",
+  "securitypolicyviolation",
+  "transitioncancel",
+  "transitionend",
+  "transitionrun",
+  "transitionstart",
 ]);
 
 /**
@@ -254,7 +254,7 @@ const FUNCTION_LITERAL =
 function handlerExpression(
   handler: string,
   keyGuarded = false,
-  untyped = false
+  untyped = false,
 ): string {
   const trimmed = handler.trim();
   // Vue's key guard (`withKeys`) reads its handler while rendering, and
@@ -263,7 +263,7 @@ function handlerExpression(
   // so a guarded handler is bound through a function that is always there,
   // a member path bound to its object. A function literal: Vue runs any
   // other expression as a statement.
-  const parameters = `(...args${untyped ? ': any[]' : ''})`;
+  const parameters = `(...args${untyped ? ": any[]" : ""})`;
   if (keyGuarded && MEMBER_PATH.test(trimmed)) {
     return `${parameters} => ${INVOKE_HANDLER}(${boundHandler(trimmed)}, ...args)`;
   }
@@ -292,7 +292,7 @@ function handlerExpression(
  */
 export function eventAttribute(
   event: EventDefinition,
-  untyped = false
+  untyped = false,
 ): string {
   const keyGuarded = (event.modifiers ?? []).some(isKeyEventModifier);
   return `${eventAttributeName(event)}=${directiveValue(handlerExpression(event.handler, keyGuarded, untyped))}`;
@@ -307,9 +307,9 @@ function eventAttributeName(event: EventDefinition, composes = false): string {
   const modifiers = (event.modifiers ?? []).filter(
     (modifier) =>
       (NATIVE_MODIFIERS as readonly string[]).includes(modifier) &&
-      !(composes && (modifier in STATEMENT_MODIFIERS || modifier === 'once'))
+      !(composes && (modifier in STATEMENT_MODIFIERS || modifier === "once")),
   );
-  return `@${event.name}${modifiers.map((modifier) => `.${modifier}`).join('')}`;
+  return `@${event.name}${modifiers.map((modifier) => `.${modifier}`).join("")}`;
 }
 
 /**
@@ -332,7 +332,7 @@ function composedHandler(event: EventDefinition, onceKey?: number): string {
   if (statements.length === 0) {
     return event.handler.trim();
   }
-  return `(event) => { ${[...statements, handlerCallStatement(event.handler)].join(' ')} }`;
+  return `(event) => { ${[...statements, handlerCallStatement(event.handler)].join(" ")} }`;
 }
 
 /**
@@ -350,18 +350,18 @@ function composedEventAttribute(
   name: string,
   group: EventDefinition[],
   onceKey: (event: EventDefinition) => number | undefined,
-  untyped: boolean
+  untyped: boolean,
 ): string {
   const handler =
     group.length === 1
       ? composedHandler(group[0], onceKey(group[0]))
       : `(event) => { ${group
           .map((event) =>
-            handlerCallStatement(composedHandler(event, onceKey(event)))
+            handlerCallStatement(composedHandler(event, onceKey(event))),
           )
-          .join(' ')} }`;
+          .join(" ")} }`;
   return `${name}=${directiveValue(
-    `(...args${untyped ? ': any[]' : ''}) => ${UNLESS_DEFAULT_PREVENTED}(${handler}, ...args)`
+    `(...args${untyped ? ": any[]" : ""}) => ${UNLESS_DEFAULT_PREVENTED}(${handler}, ...args)`,
   )}`;
 }
 
@@ -415,10 +415,10 @@ export function eventAttributes(
   events: EventDefinition[],
   composes: (event: EventDefinition) => boolean = () => false,
   allocateOnceKey: () => number = () => 0,
-  untyped: boolean | ((event: EventDefinition) => boolean) = false
+  untyped: boolean | ((event: EventDefinition) => boolean) = false,
 ): string[] {
   const isUntyped = (event: EventDefinition): boolean =>
-    typeof untyped === 'function' ? untyped(event) : untyped;
+    typeof untyped === "function" ? untyped(event) : untyped;
   const groups = new Map<string, EventDefinition[]>();
   const composing = new Set<string>();
   for (const event of events) {
@@ -437,15 +437,15 @@ export function eventAttributes(
         name,
         group,
         (event) =>
-          event.modifiers?.includes('once') ? allocateOnceKey() : undefined,
-        groupUntyped
+          event.modifiers?.includes("once") ? allocateOnceKey() : undefined,
+        groupUntyped,
       );
     }
     if (group.length === 1) {
       return eventAttribute(group[0], groupUntyped);
     }
     return `${name}=${directiveValue(
-      `(event${groupUntyped ? ': any' : ''}) => { ${group.map((event) => handlerCall(event.handler)).join(' ')} }`
+      `(event${groupUntyped ? ": any" : ""}) => { ${group.map((event) => handlerCall(event.handler)).join(" ")} }`,
     )}`;
   });
 }
@@ -462,6 +462,6 @@ export function eventAttributes(
  */
 export function consumerListenerKey(event: EventDefinition): string {
   const name = camelizePropName(event.name);
-  const capture = event.modifiers?.includes('capture') === true;
-  return `on${name.charAt(0).toUpperCase()}${name.slice(1)}${capture ? 'Capture' : ''}`;
+  const capture = event.modifiers?.includes("capture") === true;
+  return `on${name.charAt(0).toUpperCase()}${name.slice(1)}${capture ? "Capture" : ""}`;
 }

@@ -1,4 +1,5 @@
 import type {
+  AtRuleClaim,
   Attributes,
   ComponentNode,
   ConditionalNode,
@@ -12,35 +13,42 @@ import type {
   Template,
   TemplateNode,
   TextNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 import {
   GENERATED_ID_NEXT_NAME,
   GENERATED_ID_NAME,
   ID_PREFIX_PATTERN,
-} from './declared-ids';
-import { isDynamicTag, staticTagOf } from './dynamic-tag';
-import { isExpressionBinding } from './expression-binding';
+} from "./declared-ids";
+import { isDynamicTag, staticTagOf } from "./dynamic-tag";
+import { isExpressionBinding } from "./expression-binding";
 import {
   flattenTemplateLiterals,
   readExpressionIdentifiers,
   tokenizeExpression,
   topLevelDeclarations,
-} from './expression-scope';
-import { importsEntryParseFailure } from './html/module-scope';
+} from "./expression-scope";
+import { importsEntryParseFailure } from "./html/module-scope";
+import { importBindings, partitionImports } from "./import-statements";
+import { atRuleClaimsOf, carriesClaimedKeys } from "./claimed-at-rules";
+import { isAtRuleKeyOf, isStatementKey } from "./html/writers/style-keys";
+import {
+  deprecatedStatementAtRule,
+  deprecatedStatementProblem,
+  withImpliedSass,
+} from "./sass-transition";
 import {
   EVENT_MODIFIERS,
   isEventModifier,
   isKeyEventModifier,
-} from './key-event-modifiers';
+} from "./key-event-modifiers";
 import {
   isBindableName,
   normalizeSlotName,
   propAliases,
   scriptDeclarations,
-} from './local-bindings';
-import { checkObjectShape } from './node-shape';
-import { normalizeClassList } from './normalize';
+} from "./local-bindings";
+import { checkObjectShape } from "./node-shape";
 import {
   conditionalPassthroughOf,
   discriminantOf,
@@ -51,7 +59,7 @@ import {
   isTruthyLiteralType,
   RESERVED_PASSTHROUGH_PROPS,
   unionMembersOf,
-} from './passthrough';
+} from "./passthrough";
 import {
   isInsideIteration,
   isPassthroughRouting,
@@ -59,20 +67,22 @@ import {
   ROUTE_ALL,
   ROUTE_ARIA,
   ROUTE_HANDLERS,
-} from './passthrough-routing';
+} from "./passthrough-routing";
 import {
+  extensionReservedNames,
+  isProcessingReservation,
   reservedBindingNames,
   reservedBindingOf,
   resolveReservedNames,
-} from './reserved-names';
-import { normalizeExposes, normalizeNamedSlots } from './slots';
+} from "./reserved-names";
+import { normalizeExposes, normalizeNamedSlots } from "./slots";
 import {
   TemplateError,
   templateErrorDetails,
   throwTemplateErrors,
   type TemplateErrorDetail,
-} from './TemplateError';
-import { visitNodes } from './traverse';
+} from "./TemplateError";
+import { visitNodes } from "./traverse";
 import {
   isBindableDefinition,
   isRelayedBindableDefinition,
@@ -82,18 +92,23 @@ import {
   isEventType,
   isFunctionType,
   ownValueName,
-} from './two-way-bindings';
-import { VOID_ELEMENTS } from './void-elements';
+} from "./two-way-bindings";
+import {
+  isNumberVariantValue,
+  variantPropKindOf,
+  type VariantPropKind,
+} from "./variants";
+import { VOID_ELEMENTS } from "./void-elements";
 
 const NODE_TYPES = new Set([
-  'component',
-  'element',
-  'text',
-  'comment',
-  'fragment',
-  'slot',
-  'conditional',
-  'iteration',
+  "component",
+  "element",
+  "text",
+  "comment",
+  "fragment",
+  "slot",
+  "conditional",
+  "iteration",
 ]);
 
 /** A bare JavaScript identifier - no member access, calls, or operators. */
@@ -102,6 +117,12 @@ const IDENTIFIER_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 interface ValidationContext {
   /** True while validating the subtree of a slot's fallback. */
   insideSlotFallback: boolean;
+  /** The component the nodes belong to; absent for a node-array template. */
+  component?: ComponentNode;
+  /** True below an element, through whatever stands between. */
+  insideElement?: boolean;
+  /** The extensions of the build the template is validated for. */
+  extensions?: readonly Extension[];
 }
 
 /** Options for {@link validateTemplate}. */
@@ -138,7 +159,7 @@ interface ValidationScope {
  */
 function reservedNamesIn(
   scope: ValidationScope,
-  twoWayProps: ReservedNameContext['twoWayProps'] = []
+  twoWayProps: ReservedNameContext["twoWayProps"] = [],
 ): ReservedName[] {
   return resolveReservedNames([...scope.extensions, ...scope.reserveNamesOf], {
     template: scope.template,
@@ -154,7 +175,7 @@ function reservedNamesIn(
 function overrideBlocksOf(
   template: ComponentNode,
   extensions: readonly Extension[],
-  extensionKey?: string
+  extensionKey?: string,
 ): Array<{ block: unknown; path: string }> {
   const blocks: Array<{ block: unknown; path: string }> = [];
   for (const extension of extensions) {
@@ -178,6 +199,12 @@ function overrideBlocksOf(
  * records into; undefined outside a run.
  */
 let recorded: TemplateErrorDetail[] | undefined;
+
+/**
+ * The at-rule claims of the extensions a validation run checks a template
+ * for; outside a run, those of a build that passes no extension.
+ */
+let claims: readonly AtRuleClaim[] | undefined;
 
 /**
  * Runs one check and records the `TemplateError` it throws, so validation
@@ -213,8 +240,11 @@ function collect(check: () => void): void {
  * children, expression bindings on `class` and `style` only in their
  * constrained forms (class entries or sole value; style whole-object as the
  * sole key or top-level property values, never inside nested selector
- * blocks, literal-only inside `conditionalAttributes`), a class beside every
- * `conditionalAttributes` style, event modifiers from the supported set and
+ * blocks, literal-only inside `conditionalAttributes`), each element's
+ * `variants` well formed (either form's keys, a modifier or a state per
+ * arm, literal `class` and `style`, and a declared prop with values among
+ * its string literals), event modifiers from
+ * the supported set and
  * at most one key modifier per event definition, `style` always a style
  * object, non-empty expressions, no slot named `default`, no slot nodes
  * inside slot fallbacks, exactly one of
@@ -239,16 +269,29 @@ function collect(check: () => void): void {
  */
 export function validateTemplate(
   template: Template,
-  options: ValidationOptions = {}
+  options: ValidationOptions = {},
 ): void {
+  // An extension the engine brings itself gives its at-rule keys their
+  // value check in every build. Its override block is checked only where it
+  // takes part: in a template that holds a key it claims. In any other
+  // build the block is inert, as an absent extension's is.
+  const passed = [...(options.extensions ?? [])];
+  const withImplied = withImpliedSass({ extensions: passed });
+  const extensions = withImplied.filter(
+    (extension) =>
+      passed.includes(extension) ||
+      carriesClaimedKeys(template, extension.atRules),
+  );
   const scope: ValidationScope = {
     template,
-    extensions: options.extensions ?? [],
+    extensions,
     reserveNamesOf: options.reserveNamesOf ?? [],
   };
   const outer = recorded;
+  const outerClaims = claims;
   const errors: TemplateErrorDetail[] = [];
   recorded = errors;
+  claims = atRuleClaimsOf(withImplied);
   try {
     validateNodes(template, scope.extensions);
     const nodeErrors = errors.length;
@@ -271,10 +314,37 @@ export function validateTemplate(
       }
     }
   } finally {
+    claims = outerClaims;
     recorded = outer;
   }
   if (errors.length > 0) {
-    throwTemplateErrors(errors, 'validation');
+    throwTemplateErrors(errors, "validation");
+  }
+}
+
+/**
+ * Runs the checks of extensions that joined a build after the template was
+ * validated (`Extension.validateOverrides`), throwing what they find as
+ * validation does.
+ *
+ * @param template - The template.
+ * @param extensions - The extensions.
+ * @throws TemplateError With every violation.
+ */
+export function validateOverridesOf(
+  template: Template,
+  extensions: readonly Extension[],
+): void {
+  const outer = recorded;
+  const errors: TemplateErrorDetail[] = [];
+  recorded = errors;
+  try {
+    validateExtensionOverrides(template, extensions);
+  } finally {
+    recorded = outer;
+  }
+  if (errors.length > 0) {
+    throwTemplateErrors(errors, "validation");
   }
 }
 
@@ -284,10 +354,10 @@ export function validateTemplate(
  */
 function validateExtensionOverrides(
   template: Template,
-  extensions: readonly Extension[]
+  extensions: readonly Extension[],
 ): void {
   const checking = extensions.filter(
-    (extension) => extension.validateOverrides !== undefined
+    (extension) => extension.validateOverrides !== undefined,
   );
   if (checking.length === 0) {
     return;
@@ -312,35 +382,47 @@ function validateExtensionOverrides(
 /** Validates the template's own fields and each of its nodes. */
 function validateNodes(
   template: Template,
-  extensions: readonly Extension[]
+  extensions: readonly Extension[],
 ): void {
-  const context: ValidationContext = { insideSlotFallback: false };
+  const context: ValidationContext = {
+    insideSlotFallback: false,
+    extensions,
+    ...(Array.isArray(template) || template?.type !== "component"
+      ? {}
+      : { component: template }),
+  };
   if (Array.isArray(template)) {
     template.forEach((node, index) => {
       collect(() => validateNode(node, `[${index}]`, context));
     });
-  } else if (template?.type !== 'component') {
+  } else if (template?.type !== "component") {
     throw new TemplateError(
-      `Unknown node type '${describeType(template)}'; a template must be a component node or a node array`
+      `Unknown node type '${describeType(template)}'; a template must be a component node or a node array`,
     );
   } else {
     if (
       template.description !== undefined &&
-      typeof template.description !== 'string'
+      typeof template.description !== "string"
     ) {
       collect(() => {
         throw new TemplateError(
-          `A component's description must be a string; got ${Array.isArray(template.description) ? 'an array' : `a ${typeof template.description}`}`,
-          'description'
+          `A component's description must be a string; got ${Array.isArray(template.description) ? "an array" : `a ${typeof template.description}`}`,
+          "description",
         );
       });
     }
-    const { malformed } = recordShape(template, 'component', '');
+    const { malformed } = recordShape(template, "component", "");
     if (!malformed && template.parts !== undefined) {
       validateParts(template.parts, template.name);
     }
-    validateImportsParse(template.imports, 'imports');
-    validateProps(template.props, 'props', true);
+    if (!malformed && template.stylesheetDependencies !== undefined) {
+      validateStylesheetDependencies(
+        template.stylesheetDependencies,
+        template.name,
+      );
+    }
+    validateImportsParse(template.imports, "imports");
+    validateProps(template.props, "props", true);
     validateComponentOverrides(template, extensions);
     if (!malformed) {
       template.children.forEach((node, index) => {
@@ -360,12 +442,12 @@ function validateNodes(
 function recordShape(
   value: object,
   shapeName: string,
-  path: string
+  path: string,
 ): { malformed: boolean } {
   const { errors, malformed } = checkObjectShape(
     value as Record<string, unknown>,
     shapeName,
-    path
+    path,
   );
   for (const error of errors) {
     collect(() => {
@@ -378,25 +460,25 @@ function recordShape(
 /** Describes a value's kind for an error message: `null`, `an array`, ... */
 function describeValue(value: unknown): string {
   if (value === null) {
-    return 'null';
+    return "null";
   }
   if (Array.isArray(value)) {
-    return 'an array';
+    return "an array";
   }
-  if (typeof value === 'string' && value.trim() === '') {
-    return 'an empty string';
+  if (typeof value === "string" && value.trim() === "") {
+    return "an empty string";
   }
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return `the string '${value}'`;
   }
-  return typeof value === 'object'
-    ? 'an object'
+  return typeof value === "object"
+    ? "an object"
     : `${typeof value} ${String(value)}`;
 }
 
 /** Whether a value is a plain record: an object, not null or an array. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -414,7 +496,7 @@ function validateProps(props: unknown, path: string, shared = false): void {
     collect(() => {
       throw new TemplateError(
         `A props record must map prop names to prop definitions; got ${describeValue(props)}`,
-        path
+        path,
       );
     });
     return;
@@ -429,19 +511,19 @@ function validateProp(
   name: string,
   definition: unknown,
   propPath: string,
-  shared: boolean
+  shared: boolean,
 ): void {
   if (!isRecord(definition)) {
     throw new TemplateError(
       `The prop '${name}' must be a prop definition object, such as { type: 'string' }; got ${describeValue(definition)}`,
-      propPath
+      propPath,
     );
   }
-  recordShape(definition, 'prop', propPath);
-  if (typeof definition.type !== 'string' || definition.type.trim() === '') {
+  recordShape(definition, "prop", propPath);
+  if (typeof definition.type !== "string" || definition.type.trim() === "") {
     throw new TemplateError(
-      `The prop '${name}' needs a type, a non-empty string such as 'string'; got ${definition.type === undefined ? 'none' : describeValue(definition.type)}`,
-      `${propPath}.type`
+      `The prop '${name}' needs a type, a non-empty string such as 'string'; got ${definition.type === undefined ? "none" : describeValue(definition.type)}`,
+      `${propPath}.type`,
     );
   }
   if (definition.bindable !== undefined) {
@@ -455,18 +537,18 @@ function validateProp(
   }
   const documentedDefault: unknown = definition.documentedDefault;
   if (
-    typeof documentedDefault !== 'string' ||
-    documentedDefault.trim() === ''
+    typeof documentedDefault !== "string" ||
+    documentedDefault.trim() === ""
   ) {
     throw new TemplateError(
-      `A prop's documentedDefault must be a non-empty string holding the code a consumer reads; got ${typeof documentedDefault === 'string' ? 'an empty string' : Array.isArray(documentedDefault) ? 'an array' : documentedDefault === null ? 'null' : `a ${typeof documentedDefault}`}`,
-      `${propPath}.documentedDefault`
+      `A prop's documentedDefault must be a non-empty string holding the code a consumer reads; got ${typeof documentedDefault === "string" ? "an empty string" : Array.isArray(documentedDefault) ? "an array" : documentedDefault === null ? "null" : `a ${typeof documentedDefault}`}`,
+      `${propPath}.documentedDefault`,
     );
   }
   if (definition.default !== undefined) {
     throw new TemplateError(
       `The prop '${name}' sets both default and documentedDefault; a declared default is documented already, so keep one`,
-      propPath
+      propPath,
     );
   }
 }
@@ -480,29 +562,29 @@ function validateProp(
 function validateDefault(
   name: string,
   definition: Record<string, unknown>,
-  propPath: string
+  propPath: string,
 ): void {
   const value = definition.default;
-  if (isRecord(value) && '$expression' in value) {
+  if (isRecord(value) && "$expression" in value) {
     throw new TemplateError(
       `The prop '${name}' has an expression binding as its default; a default is a literal value the targets write as the prop's fallback, so give a literal, or leave the default out and compute the fallback where the value is read (${name} ?? ...) or in a derived value`,
-      `${propPath}.default`
+      `${propPath}.default`,
     );
   }
   if (
-    typeof definition.type === 'string' &&
+    typeof definition.type === "string" &&
     !defaultValueFitsType(definition.type, value)
   ) {
     throw new TemplateError(
       `The prop '${name}' has ${describeDefault(value)} as its default, which its type, ${definition.type.trim()}, does not admit; give a default of that type`,
-      `${propPath}.default`
+      `${propPath}.default`,
     );
   }
 }
 
 /** Describes a default value for an error message, as it is written. */
 function describeDefault(value: unknown): string {
-  return typeof value === 'object' && value !== null
+  return typeof value === "object" && value !== null
     ? describeValue(value)
     : JSON.stringify(value);
 }
@@ -523,87 +605,87 @@ function validateBindable(
   name: string,
   definition: Record<string, unknown>,
   propPath: string,
-  shared: boolean
+  shared: boolean,
 ): void {
   const bindable = definition.bindable;
   const path = `${propPath}.bindable`;
-  if (typeof bindable === 'boolean') {
+  if (typeof bindable === "boolean") {
     return;
   }
   if (!isRecord(bindable)) {
     throw new TemplateError(
       `A prop's bindable must be true, false or an object such as { current: 'isOpen', setter: 'setOpen' }; got ${describeValue(bindable)}`,
-      path
+      path,
     );
   }
-  recordShape(bindable, 'bindable', path);
+  recordShape(bindable, "bindable", path);
   if (!shared) {
     throw new TemplateError(
       `The prop '${name}' declares its two-way value here, which only the component's own props may: declare the bindable object in the component's props`,
-      path
+      path,
     );
   }
-  const copied = 'current' in bindable || 'setter' in bindable;
-  const relayed = 'given' in bindable || 'report' in bindable;
+  const copied = "current" in bindable || "setter" in bindable;
+  const relayed = "given" in bindable || "report" in bindable;
   if (copied && relayed) {
     throw new TemplateError(
       `A two-way prop's bindable is one form: { current, setter } keeps the value in the component, { given, report } relays it to its owner; '${name}' mixes them`,
-      path
+      path,
     );
   }
   if (!copied && !relayed) {
     throw new TemplateError(
       `A two-way prop's bindable object names the value and the function that changes it: { current: 'isOpen', setter: 'setOpen' } to keep the value in the component, or { given: 'givenOpen', report: 'reportOpen' } to relay it to its owner; got ${describeValue(bindable)}`,
-      path
+      path,
     );
   }
   const [valueField, functionField] = relayed
-    ? (['given', 'report'] as const)
-    : (['current', 'setter'] as const);
+    ? (["given", "report"] as const)
+    : (["current", "setter"] as const);
   const examples = relayed
-    ? { given: 'givenOpen', report: 'reportOpen' }
-    : { current: 'isOpen', setter: 'setOpen' };
+    ? { given: "givenOpen", report: "reportOpen" }
+    : { current: "isOpen", setter: "setOpen" };
   for (const field of [valueField, functionField]) {
     const value = bindable[field];
     // Svelte reserves a leading `$` for its stores and runes.
     if (
-      typeof value !== 'string' ||
+      typeof value !== "string" ||
       !isBindableName(value) ||
-      value.startsWith('$')
+      value.startsWith("$")
     ) {
       throw new TemplateError(
-        `A two-way prop's ${field} must be an identifier the component can declare, not starting with $, such as '${examples[field as keyof typeof examples]}'; got ${value === undefined ? 'none' : describeValue(value)}`,
-        `${path}.${field}`
+        `A two-way prop's ${field} must be an identifier the component can declare, not starting with $, such as '${examples[field as keyof typeof examples]}'; got ${value === undefined ? "none" : describeValue(value)}`,
+        `${path}.${field}`,
       );
     }
   }
   if (bindable[valueField] === bindable[functionField]) {
     throw new TemplateError(
       `A two-way prop's ${valueField} and ${functionField} take two names; both are '${String(bindable[valueField])}'`,
-      `${path}.${functionField}`
+      `${path}.${functionField}`,
     );
   }
   if (relayed && bindable.defaultProp !== undefined) {
     throw new TemplateError(
       `The relayed prop '${name}' names a defaultProp, but a relayed value keeps no copy to seed; the owner starts from an ordinary prop the template forwards to it`,
-      `${path}.defaultProp`
+      `${path}.defaultProp`,
     );
   }
   if (relayed && definition.default !== undefined) {
     throw new TemplateError(
       `The relayed prop '${name}' sets a default, but a relayed value keeps no copy to seed, and a default would always be given; the owner starts from an ordinary prop the template forwards to it`,
-      `${propPath}.default`
+      `${propPath}.default`,
     );
   }
-  for (const field of ['defaultProp', 'changeProp'] as const) {
+  for (const field of ["defaultProp", "changeProp"] as const) {
     const value = bindable[field];
     if (
       value !== undefined &&
-      (typeof value !== 'string' || value.trim() === '')
+      (typeof value !== "string" || value.trim() === "")
     ) {
       throw new TemplateError(
         `A two-way prop's ${field} must name a declared prop; got ${describeValue(value)}`,
-        `${path}.${field}`
+        `${path}.${field}`,
       );
     }
   }
@@ -613,13 +695,13 @@ function validateBindable(
   if (definition.required === true) {
     throw new TemplateError(
       `The two-way prop '${name}' is required, so it is always given and the component never keeps its own value; make it optional, or declare it bindable: true`,
-      `${propPath}.required`
+      `${propPath}.required`,
     );
   }
-  if (typeof definition.type === 'string' && admitsFunction(definition.type)) {
+  if (typeof definition.type === "string" && admitsFunction(definition.type)) {
     throw new TemplateError(
       `The two-way prop '${name}' may be a function, which its setter would take for an updater; a two-way value is never a function`,
-      `${propPath}.type`
+      `${propPath}.type`,
     );
   }
 }
@@ -635,16 +717,16 @@ function validateParts(parts: unknown[], componentName: string): void {
   parts.forEach((part, index) => {
     const path = `parts[${index}]`;
     collect(() => {
-      if (typeof part !== 'string' || part.trim() === '') {
+      if (typeof part !== "string" || part.trim() === "") {
         throw new TemplateError(
           "A compound's parts are component names, such as 'DialogTrigger'",
-          path
+          path,
         );
       }
       if (part === componentName) {
         throw new TemplateError(
           `'${part}' lists itself as one of its own parts`,
-          path
+          path,
         );
       }
       if (seen.has(part)) {
@@ -668,9 +750,9 @@ function validateImportsParse(imports: unknown, path: string): void {
   }
   // An override's entries land in its own target alone.
   const target = /^extensions\.([^.]+)\./.exec(path)?.[1];
-  const writer = target === undefined ? 'every target' : `the ${target} target`;
+  const writer = target === undefined ? "every target" : `the ${target} target`;
   imports.forEach((entry: unknown, index) => {
-    if (typeof entry !== 'string') {
+    if (typeof entry !== "string") {
       return;
     }
     const failure = importsEntryParseFailure(entry);
@@ -678,7 +760,7 @@ function validateImportsParse(imports: unknown, path: string): void {
       collect(() => {
         throw new TemplateError(
           `This imports entry does not parse: ${failure}; ${writer} writes it as it is, so fix the entry`,
-          `${path}[${index}]`
+          `${path}[${index}]`,
         );
       });
     }
@@ -686,12 +768,12 @@ function validateImportsParse(imports: unknown, path: string): void {
 }
 
 /** The fields every component-level extension override shares, by kind. */
-const OVERRIDE_TEXT_FIELDS = ['script', 'style'] as const;
+const OVERRIDE_TEXT_FIELDS = ["script", "style"] as const;
 const OVERRIDE_STRATEGY_FIELDS = [
-  'scriptStrategy',
-  'importsStrategy',
-  'styleStrategy',
-  'propsStrategy',
+  "scriptStrategy",
+  "importsStrategy",
+  "styleStrategy",
+  "propsStrategy",
 ] as const;
 
 /**
@@ -706,7 +788,7 @@ const OVERRIDE_STRATEGY_FIELDS = [
  */
 function validateComponentOverrides(
   template: ComponentNode,
-  buildExtensions: readonly Extension[]
+  buildExtensions: readonly Extension[],
 ): void {
   const extensions: unknown = template.extensions;
   if (!isRecord(extensions)) {
@@ -716,9 +798,9 @@ function validateComponentOverrides(
     if (override === undefined) {
       continue;
     }
-    if (extensionKey === 'html') {
+    if (extensionKey === "html") {
       collect(() => {
-        throw new TemplateError(HTML_BLOCK_MESSAGE, 'extensions.html');
+        throw new TemplateError(HTML_BLOCK_MESSAGE, "extensions.html");
       });
       continue;
     }
@@ -748,7 +830,7 @@ function validateComponentOverrides(
  */
 export function validateComponentOverride(
   override: unknown,
-  path: string
+  path: string,
 ): void {
   const outer = recorded;
   const errors: TemplateErrorDetail[] = [];
@@ -759,7 +841,7 @@ export function validateComponentOverride(
     recorded = outer;
   }
   if (errors.length > 0) {
-    throwTemplateErrors(errors, 'validation');
+    throwTemplateErrors(errors, "validation");
   }
 }
 
@@ -769,18 +851,18 @@ function checkComponentOverride(override: unknown, path: string): void {
     collect(() => {
       throw new TemplateError(
         `A component's extension override must be an object; got ${describeValue(override)}`,
-        path
+        path,
       );
     });
     return;
   }
   for (const field of OVERRIDE_TEXT_FIELDS) {
     const value = override[field];
-    if (value !== undefined && typeof value !== 'string') {
+    if (value !== undefined && typeof value !== "string") {
       collect(() => {
         throw new TemplateError(
           `An override's ${field} must be a string; got ${describeValue(value)}`,
-          `${path}.${field}`
+          `${path}.${field}`,
         );
       });
     }
@@ -791,16 +873,16 @@ function checkComponentOverride(override: unknown, path: string): void {
       collect(() => {
         throw new TemplateError(
           `An override's imports must be an array of strings; got ${describeValue(imports)}`,
-          `${path}.imports`
+          `${path}.imports`,
         );
       });
     } else {
       imports.forEach((line: unknown, index) => {
-        if (typeof line !== 'string') {
+        if (typeof line !== "string") {
           collect(() => {
             throw new TemplateError(
               `An override's imports must be an array of strings; got ${describeValue(line)}`,
-              `${path}.imports[${index}]`
+              `${path}.imports[${index}]`,
             );
           });
         }
@@ -810,11 +892,11 @@ function checkComponentOverride(override: unknown, path: string): void {
   }
   for (const field of OVERRIDE_STRATEGY_FIELDS) {
     const value = override[field];
-    if (value !== undefined && value !== 'merge' && value !== 'replace') {
+    if (value !== undefined && value !== "merge" && value !== "replace") {
       collect(() => {
         throw new TemplateError(
-          `An override's ${field} must be 'merge' or 'replace'; got ${typeof value === 'string' ? `'${value}'` : describeValue(value)}`,
-          `${path}.${field}`
+          `An override's ${field} must be 'merge' or 'replace'; got ${typeof value === "string" ? `'${value}'` : describeValue(value)}`,
+          `${path}.${field}`,
         );
       });
     }
@@ -829,7 +911,7 @@ function checkComponentOverride(override: unknown, path: string): void {
  */
 function validateSurfaceContract(
   template: Template,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): void {
   const isArray = Array.isArray(template);
   const rootChildren = isArray ? template : template.children;
@@ -839,22 +921,22 @@ function validateSurfaceContract(
   const dynamicTags: Array<{ node: ElementNode; path: string }> = [];
   collectSurfaceNodes(
     rootChildren,
-    isArray ? '' : 'children',
+    isArray ? "" : "children",
     passthroughs,
     slots,
-    dynamicTags
+    dynamicTags,
   );
   const slotNames = slots.map((slot) => slot.name);
 
-  const rendered = rootChildren.filter((child) => child.type !== 'comment');
+  const rendered = rootChildren.filter((child) => child.type !== "comment");
   validateDynamicTag(dynamicTags, rendered);
-  validateRepeatedSlots(rootChildren, isArray ? '' : 'children');
+  validateRepeatedSlots(rootChildren, isArray ? "" : "children");
   collect(() =>
-    validatePassthrough(template, rootChildren, passthroughs, slotNames)
+    validatePassthrough(template, rootChildren, passthroughs, slotNames),
   );
   if (!isArray && template.rest !== undefined) {
     collect(() =>
-      validateRest(template, rootChildren, passthroughs, slotNames)
+      validateRest(template, rootChildren, passthroughs, slotNames),
     );
   }
   if (!isArray && template.typeParameters !== undefined) {
@@ -864,19 +946,20 @@ function validateSurfaceContract(
     validateRouting(
       template,
       rootChildren,
-      isArray ? '' : 'children',
-      passthroughs
-    )
+      isArray ? "" : "children",
+      passthroughs,
+    ),
   );
   validateGeneratedBindings(
     template,
     rootChildren,
     slots,
     passthroughs.length > 0,
-    scope
+    scope,
   );
   if (!isArray) {
     validateTwoWayBindings(template, passthroughs.length > 0, scope);
+    validateDeclaredNames(template, passthroughs.length > 0, scope);
     if (template.derived !== undefined) {
       validateDerived(template, passthroughs.length > 0, scope);
     }
@@ -893,15 +976,15 @@ function validateSurfaceContract(
  */
 function componentScripts(
   template: ComponentNode,
-  extensions: readonly Extension[]
+  extensions: readonly Extension[],
 ): Array<{ script: string; path: string }> {
   const scripts: Array<{ script: unknown; path: string }> = [
-    { script: template.script, path: 'script' },
+    { script: template.script, path: "script" },
     ...Object.entries(template.extensions ?? {}).map(
       ([extensionKey, override]) => ({
         script: isRecord(override) ? override.script : undefined,
         path: `extensions.${extensionKey}.script`,
-      })
+      }),
     ),
   ];
   for (const { block, path } of overrideBlocksOf(template, extensions)) {
@@ -911,7 +994,7 @@ function componentScripts(
   }
   return scripts.filter(
     (entry): entry is { script: string; path: string } =>
-      typeof entry.script === 'string'
+      typeof entry.script === "string",
   );
 }
 
@@ -921,15 +1004,16 @@ function componentScripts(
  * a bound value (`$expression`, a `$spread`) anywhere in an element's
  * attributes, conditional attributes, dynamic tag or overrides or a fragment
  * wrapper's attributes, a conditional
- * attribute's and a branch's condition, a text node's `expression`, an
+ * attribute's and a branch's condition, a variant's condition or prop, a
+ * text node's `expression`, an
  * iteration's `items` and `key`, and each value a slot exposes.
  */
 function templateExpressions(
-  template: ComponentNode
+  template: ComponentNode,
 ): Array<{ expression: string; path: string }> {
   const expressions: Array<{ expression: string; path: string }> = [];
   const add = (expression: unknown, path: string): void => {
-    if (typeof expression === 'string') {
+    if (typeof expression === "string") {
       expressions.push({ expression, path });
     }
   };
@@ -942,7 +1026,7 @@ function templateExpressions(
     if (!isRecord(value)) return;
     for (const [key, entry] of Object.entries(value)) {
       const entryPath = `${path}.${key}`;
-      if (key === '$expression' || (key === '$spread' && !isRecord(entry))) {
+      if (key === "$expression" || (key === "$spread" && !isRecord(entry))) {
         add(entry, entryPath);
       } else {
         addBindings(entry, entryPath);
@@ -958,7 +1042,7 @@ function templateExpressions(
   // An element override's, or a fragment wrapper's, events and attributes.
   const addOverrides = (extensions: unknown, path: string): void => {
     for (const [key, override] of Object.entries(
-      isRecord(extensions) ? extensions : {}
+      isRecord(extensions) ? extensions : {},
     )) {
       if (!isRecord(override)) continue;
       const overridePath = `${path}.extensions.${key}`;
@@ -966,9 +1050,9 @@ function templateExpressions(
       addBindings(override.attributes, `${overridePath}.attributes`);
     }
   };
-  visitNodes(template.children, 'children', (node, path) => {
+  visitNodes(template.children, "children", (node, path) => {
     switch (node.type) {
-      case 'element': {
+      case "element": {
         addBindings(node.tag, `${path}.tag`);
         addBindings(node.attributes, `${path}.attributes`);
         addEvents(node.events, `${path}.events`);
@@ -978,31 +1062,39 @@ function templateExpressions(
           add(entry.condition, `${entryPath}.condition`);
           addBindings(entry.attributes, `${entryPath}.attributes`);
         });
+        if (Array.isArray(node.variants)) {
+          node.variants.forEach((variant: unknown, index) => {
+            if (!isRecord(variant)) return;
+            const variantPath = `${path}.variants[${index}]`;
+            add(variant.condition, `${variantPath}.condition`);
+            add(variant.prop, `${variantPath}.prop`);
+          });
+        }
         addOverrides(node.extensions, path);
         break;
       }
-      case 'fragment':
+      case "fragment":
         addOverrides(node.extensions, path);
         break;
-      case 'text':
+      case "text":
         add(node.expression, `${path}.expression`);
         break;
-      case 'conditional':
+      case "conditional":
         node.conditions.forEach((branch, index) => {
           if (isRecord(branch)) {
             add(branch.condition, `${path}.conditions[${index}].condition`);
           }
         });
         break;
-      case 'iteration':
+      case "iteration":
         add(node.items, `${path}.items`);
         add(node.key, `${path}.key`);
         break;
-      case 'slot':
+      case "slot":
         for (const [name, exposed] of Object.entries(node.exposes ?? {})) {
           add(
             isRecord(exposed) ? exposed.value : exposed,
-            `${path}.exposes.${name}${isRecord(exposed) ? '.value' : ''}`
+            `${path}.exposes.${name}${isRecord(exposed) ? ".value" : ""}`,
           );
         }
         break;
@@ -1031,7 +1123,7 @@ function templateExpressions(
 function validateDerived(
   template: ComponentNode,
   passthrough: boolean,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): void {
   if (!isRecord(template.derived)) {
     // The shape check reports a `derived` that is not an object.
@@ -1042,20 +1134,20 @@ function validateDerived(
   const wellFormed: Array<{ name: string; expression: string }> = [];
   for (const [name, expression] of entries) {
     const path = `derived.${name}`;
-    if (!isBindableName(name) || name.startsWith('$')) {
+    if (!isBindableName(name) || name.startsWith("$")) {
       collect(() => {
         throw new TemplateError(
           `A derived value's name is an identifier not starting with '$'; got '${name}'`,
-          path
+          path,
         );
       });
       continue;
     }
-    if (typeof expression !== 'string' || expression.trim() === '') {
+    if (typeof expression !== "string" || expression.trim() === "") {
       collect(() => {
         throw new TemplateError(
           `The derived value '${name}' is an expression, a non-empty string; got ${describeValue(expression)}`,
-          path
+          path,
         );
       });
       continue;
@@ -1066,14 +1158,13 @@ function validateDerived(
     collect(() => {
       throw new TemplateError(
         "A discriminated surface root declares no derived values: its React props are read per branch; inline it in each branch's expressions or keep it in a script override",
-        'derived'
+        "derived",
       );
     });
     return;
   }
 
   const {
-    props,
     taken,
     declared,
     currents,
@@ -1086,16 +1177,16 @@ function validateDerived(
   } = componentNames(template, passthrough, scope);
   // What the targets import for the derived values.
   for (const { name, description, when } of reserved) {
-    if (when === 'derived' && !taken.has(name)) taken.set(name, description);
+    if (when === "derived" && !taken.has(name)) taken.set(name, description);
   }
   const localBindings: Array<{ name: string; path: string }> = [];
-  collectBindings(template.children, 'children', localBindings);
+  collectBindings(template.children, "children", localBindings);
   for (const { name, path } of localBindings) {
     if (order.has(name)) {
       collect(() => {
         throw new TemplateError(
           `The binding '${name}' would shadow the derived value '${name}'; rename the binding`,
-          path
+          path,
         );
       });
     }
@@ -1106,7 +1197,7 @@ function validateDerived(
       collect(() => {
         throw new TemplateError(
           `The derived value '${name}' takes the name of ${owner}; give the derived value its own name`,
-          `derived.${name}`
+          `derived.${name}`,
         );
       });
     }
@@ -1126,14 +1217,14 @@ function validateDerived(
     // another.
     let depth = 0;
     for (const token of tokens) {
-      if (token.kind !== 'punctuator') continue;
-      if ('([{'.includes(token.text)) depth += 1;
-      else if (')]}'.includes(token.text)) depth -= 1;
-      else if (depth === 0 && (token.text === ',' || token.text === ';')) {
+      if (token.kind !== "punctuator") continue;
+      if ("([{".includes(token.text)) depth += 1;
+      else if (")]}".includes(token.text)) depth -= 1;
+      else if (depth === 0 && (token.text === "," || token.text === ";")) {
         collect(() => {
           throw new TemplateError(
-            `The derived value '${name}' has a top-level '${token.text}'; a derived value is one expression, so ${token.text === ';' ? 'drop the semicolon' : 'wrap a sequence in a helper declared in imports'}`,
-            `derived.${name}`
+            `The derived value '${name}' has a top-level '${token.text}'; a derived value is one expression, so ${token.text === ";" ? "drop the semicolon" : "wrap a sequence in a helper declared in imports"}`,
+            `derived.${name}`,
           );
         });
         break;
@@ -1145,7 +1236,7 @@ function validateDerived(
       collect(() => {
         throw new TemplateError(
           `The derived value '${name}' writes '${written}'; a derived value only reads what it is computed from`,
-          `derived.${name}`
+          `derived.${name}`,
         );
       });
     }
@@ -1162,7 +1253,7 @@ function validateDerived(
   const pathBetween = (
     from: string,
     to: string,
-    seen = new Set<string>()
+    seen = new Set<string>(),
   ): string[] | undefined => {
     for (const read of reads.get(from) ?? []) {
       if (!order.has(read) || seen.has(read)) continue;
@@ -1184,9 +1275,9 @@ function validateDerived(
         collect(() => {
           throw new TemplateError(
             cycle !== undefined || read === name
-              ? `The derived value '${name}' reads itself through ${(read === name ? [name, name] : [name, ...cycle!]).join(' -> ')}; a derived value reads only those declared before it, so break the cycle`
+              ? `The derived value '${name}' reads itself through ${(read === name ? [name, name] : [name, ...cycle!]).join(" -> ")}; a derived value reads only those declared before it, so break the cycle`
               : `The derived value '${name}' reads '${read}', which is declared after it; declare '${read}' first`,
-            path
+            path,
           );
         });
         continue;
@@ -1195,7 +1286,7 @@ function validateDerived(
         collect(() => {
           throw new TemplateError(
             `The derived value '${name}' reads '${read}', ${generatedTwoWay.get(read)}, which one target generates for itself; read the two-way value instead`,
-            path
+            path,
           );
         });
         continue;
@@ -1204,7 +1295,7 @@ function validateDerived(
         collect(() => {
           throw new TemplateError(
             `The derived value '${name}' reads '${read}', the setter of the two-way prop '${setters.get(read)}'; a derived value only reads, so compute it from the value`,
-            path
+            path,
           );
         });
         continue;
@@ -1219,7 +1310,7 @@ function validateDerived(
         collect(() => {
           throw new TemplateError(
             `The derived value '${name}' reads '${read}', which only the component script declares; a derived value reads props, two-way values, declared ids, derived values declared before it and imports, so declare '${read}' in imports when it is a pure helper or constant, in ids when it is a generated id (ids: { ${read}: 'prefix' }), or keep '${name}' in the script when '${read}' is per instance, such as a value read from a context`,
-            path
+            path,
           );
         });
       }
@@ -1228,17 +1319,17 @@ function validateDerived(
 
   // No script writes a derived value.
   const derivedNames = new Map(
-    wellFormed.map(({ name }) => [name, name] as [string, string])
+    wellFormed.map(({ name }) => [name, name] as [string, string]),
   );
   for (const { script, path } of scripts) {
     const declaredInScript = scriptDeclarations(script);
     for (const name of writtenNames(script, derivedNames).filter(
-      (written) => !declaredInScript.has(written)
+      (written) => !declaredInScript.has(written),
     )) {
       collect(() => {
         throw new TemplateError(
           `'${name}' is a derived value, computed from its expression; no script writes it, so change what it reads instead`,
-          path
+          path,
         );
       });
     }
@@ -1249,7 +1340,7 @@ function validateDerived(
       collect(() => {
         throw new TemplateError(
           `'${name}' is a derived value, computed from its expression; no handler or other expression writes it, so change what it reads instead`,
-          path
+          path,
         );
       });
     }
@@ -1274,7 +1365,7 @@ function validateDerived(
 function validateIds(
   template: ComponentNode,
   passthrough: boolean,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): void {
   if (!isRecord(template.ids)) {
     // The shape check reports an `ids` that is not an object.
@@ -1286,33 +1377,33 @@ function validateIds(
   const prefixes = new Map<string, string>();
   for (const [name, definition] of entries) {
     const path = `ids.${name}`;
-    if (!isBindableName(name) || name.startsWith('$')) {
+    if (!isBindableName(name) || name.startsWith("$")) {
       collect(() => {
         throw new TemplateError(
           `An id's name is an identifier not starting with '$'; got '${name}'`,
-          path
+          path,
         );
       });
       continue;
     }
     wellFormed.push(name);
     const objectForm = isRecord(definition);
-    if (!objectForm && typeof definition !== 'string') {
+    if (!objectForm && typeof definition !== "string") {
       collect(() => {
         throw new TemplateError(
           `The id '${name}' is a prefix or { prefix, prop }; got ${describeValue(definition)}`,
-          path
+          path,
         );
       });
       continue;
     }
     if (objectForm) {
       for (const key of Object.keys(definition)) {
-        if (key !== 'prefix' && key !== 'prop') {
+        if (key !== "prefix" && key !== "prop") {
           collect(() => {
             throw new TemplateError(
               `The id '${name}' takes 'prefix' and 'prop'; '${key}' is not one of them`,
-              `${path}.${key}`
+              `${path}.${key}`,
             );
           });
         }
@@ -1320,20 +1411,20 @@ function validateIds(
     }
     const prefix: unknown = objectForm ? definition.prefix : definition;
     const prefixPath = objectForm ? `${path}.prefix` : path;
-    if (typeof prefix !== 'string' || !ID_PREFIX_PATTERN.test(prefix)) {
+    if (typeof prefix !== "string" || !ID_PREFIX_PATTERN.test(prefix)) {
       collect(() => {
         throw new TemplateError(
-          prefix === ''
-            ? `The id '${name}' has an empty prefix; give it the literal start of the id, such as '${name.replace(/Id$/, '') || 'id'}'`
-            : `The id '${name}' has the prefix ${typeof prefix === 'string' ? `'${prefix}'` : describeValue(prefix)}; a prefix is a literal string of letters, digits, '-' and '_', starting with a letter, the same in every target`,
-          prefixPath
+          prefix === ""
+            ? `The id '${name}' has an empty prefix; give it the literal start of the id, such as '${name.replace(/Id$/, "") || "id"}'`
+            : `The id '${name}' has the prefix ${typeof prefix === "string" ? `'${prefix}'` : describeValue(prefix)}; a prefix is a literal string of letters, digits, '-' and '_', starting with a letter, the same in every target`,
+          prefixPath,
         );
       });
     } else if (prefixes.has(prefix)) {
       collect(() => {
         throw new TemplateError(
           `The ids '${prefixes.get(prefix)}' and '${name}' share the prefix '${prefix}'; each id of an instance is its prefix and the instance's one generated id, so give each its own prefix`,
-          prefixPath
+          prefixPath,
         );
       });
     } else {
@@ -1342,26 +1433,26 @@ function validateIds(
     if (objectForm && definition.prop !== undefined) {
       const prop = definition.prop;
       const propPath = `${path}.prop`;
-      const propDefinition = typeof prop === 'string' ? props[prop] : undefined;
-      if (typeof prop !== 'string' || !isRecord(propDefinition)) {
+      const propDefinition = typeof prop === "string" ? props[prop] : undefined;
+      if (typeof prop !== "string" || !isRecord(propDefinition)) {
         collect(() => {
           throw new TemplateError(
-            `The id '${name}' names the prop ${typeof prop === 'string' ? `'${prop}'` : describeValue(prop)}, which the component does not declare; declare it in props as a string, such as ${typeof prop === 'string' ? prop : 'id'}: { type: 'string' }`,
-            propPath
+            `The id '${name}' names the prop ${typeof prop === "string" ? `'${prop}'` : describeValue(prop)}, which the component does not declare; declare it in props as a string, such as ${typeof prop === "string" ? prop : "id"}: { type: 'string' }`,
+            propPath,
           );
         });
       } else if (!isStringType(propDefinition.type)) {
         collect(() => {
           throw new TemplateError(
-            `The id '${name}' names the prop '${prop}', typed ${typeof propDefinition.type === 'string' ? `'${propDefinition.type}'` : describeValue(propDefinition.type)}; the consumer's value replaces the generated id, so the prop is a string`,
-            propPath
+            `The id '${name}' names the prop '${prop}', typed ${typeof propDefinition.type === "string" ? `'${propDefinition.type}'` : describeValue(propDefinition.type)}; the consumer's value replaces the generated id, so the prop is a string`,
+            propPath,
           );
         });
       } else if (isBindableDefinition(propDefinition.bindable)) {
         collect(() => {
           throw new TemplateError(
             `The id '${name}' names the two-way prop '${prop}'; its value is the component's own copy when the consumer leaves it out, which the targets start differently, so name a plain string prop`,
-            propPath
+            propPath,
           );
         });
       }
@@ -1370,8 +1461,8 @@ function validateIds(
   if (discriminatedSurfaceOf(template.children) !== undefined) {
     collect(() => {
       throw new TemplateError(
-        'A discriminated surface root declares no ids: its React props are read per branch; declare the ids in a component it renders',
-        'ids'
+        "A discriminated surface root declares no ids: its React props are read per branch; declare the ids in a component it renders",
+        "ids",
       );
     });
     return;
@@ -1380,7 +1471,7 @@ function validateIds(
   const { taken, scripts, reserved } = componentNames(
     template,
     passthrough,
-    scope
+    scope,
   );
   const derivedNames = isRecord(template.derived)
     ? Object.keys(template.derived)
@@ -1391,7 +1482,7 @@ function validateIds(
   // The declarations of each override's imports lines, which share the
   // component's module scope in their target.
   for (const { lines, path } of overrideImports(template, scope.extensions)) {
-    for (const name of topLevelDeclarations(lines.join('\n'))) {
+    for (const name of topLevelDeclarations(lines.join("\n"))) {
       if (!taken.has(name)) taken.set(name, `a declaration in ${path}`);
     }
   }
@@ -1403,14 +1494,14 @@ function validateIds(
       collect(() => {
         throw new TemplateError(
           `'${reserved}' is ${owner}, but a component with ids declares '${reserved}' itself; rename it`,
-          'ids'
+          "ids",
         );
       });
     }
   }
   // What the targets import beside the ids.
   for (const { name, description, when } of reserved) {
-    if (when === 'ids' && !taken.has(name)) taken.set(name, description);
+    if (when === "ids" && !taken.has(name)) taken.set(name, description);
   }
   const idNames = new Set(wellFormed);
   for (const name of wellFormed) {
@@ -1418,32 +1509,32 @@ function validateIds(
       taken.get(name) ??
       reservedBindingOf(reserved, name) ??
       (name === GENERATED_ID_NAME || name === GENERATED_ID_NEXT_NAME
-        ? 'a name the ids generate'
+        ? "a name the ids generate"
         : undefined);
     if (owner !== undefined) {
       collect(() => {
         throw new TemplateError(
           `The id '${name}' takes the name of ${owner}; give the id its own name`,
-          `ids.${name}`
+          `ids.${name}`,
         );
       });
     }
   }
   const localBindings: Array<{ name: string; path: string }> = [];
-  collectBindings(template.children, 'children', localBindings);
+  collectBindings(template.children, "children", localBindings);
   for (const { name, path } of localBindings) {
     if (idNames.has(name)) {
       collect(() => {
         throw new TemplateError(
           `The binding '${name}' would shadow the id '${name}'; rename the binding`,
-          path
+          path,
         );
       });
     } else if (name === GENERATED_ID_NAME || name === GENERATED_ID_NEXT_NAME) {
       collect(() => {
         throw new TemplateError(
           `The binding '${name}' takes a name a component with ids declares itself; rename the binding`,
-          path
+          path,
         );
       });
     }
@@ -1460,7 +1551,7 @@ function validateIds(
     })),
     ...derivedNames.flatMap((name) => {
       const expression = (template.derived as Record<string, unknown>)[name];
-      return typeof expression === 'string'
+      return typeof expression === "string"
         ? [{ code: expression, path: `derived.${name}` }]
         : [];
     }),
@@ -1475,7 +1566,7 @@ function validateIds(
         collect(() => {
           throw new TemplateError(
             `'${name}' is the id each target generates for itself, unset in the html target; read a declared id instead`,
-            path
+            path,
           );
         });
       }
@@ -1484,17 +1575,17 @@ function validateIds(
 
   // An id is the same through the instance's life: nothing writes it.
   const writable = new Map(
-    wellFormed.map((name) => [name, name] as [string, string])
+    wellFormed.map((name) => [name, name] as [string, string]),
   );
   for (const { script, path } of scripts) {
     const declaredInScript = scriptDeclarations(script);
     for (const name of writtenNames(script, writable).filter(
-      (written) => !declaredInScript.has(written)
+      (written) => !declaredInScript.has(written),
     )) {
       collect(() => {
         throw new TemplateError(
           `'${name}' is an id, generated once per instance; no script writes it`,
-          path
+          path,
         );
       });
     }
@@ -1504,7 +1595,7 @@ function validateIds(
       collect(() => {
         throw new TemplateError(
           `'${name}' is an id, generated once per instance; no handler or other expression writes it`,
-          path
+          path,
         );
       });
     }
@@ -1518,14 +1609,14 @@ function validateIds(
  */
 function overrideImports(
   template: ComponentNode,
-  extensions: readonly Extension[]
+  extensions: readonly Extension[],
 ): Array<{ lines: string[]; path: string }> {
   const found: Array<{ lines: string[]; path: string }> = [];
   const add = (imports: unknown, path: string): void => {
     if (Array.isArray(imports)) {
       found.push({
         lines: imports.filter(
-          (line): line is string => typeof line === 'string'
+          (line): line is string => typeof line === "string",
         ),
         path,
       });
@@ -1545,12 +1636,49 @@ function overrideImports(
 
 /** Whether a prop type is a string: `string`, alone or with `undefined`. */
 function isStringType(type: unknown): boolean {
-  if (typeof type !== 'string') return false;
-  const members = type.split('|').map((member) => member.trim());
+  if (typeof type !== "string") return false;
+  const members = type.split("|").map((member) => member.trim());
   return (
-    members.includes('string') &&
-    members.every((member) => member === 'string' || member === 'undefined')
+    members.includes("string") &&
+    members.every((member) => member === "string" || member === "undefined")
   );
+}
+
+/**
+ * Records each `stylesheetDependencies` entry that is not a component name:
+ * an empty or non-string entry, a name listed twice, or the component's own
+ * name. Whether each names a component of the kit is the kit build's check,
+ * which sees every template.
+ */
+function validateStylesheetDependencies(
+  dependencies: unknown[],
+  componentName: string,
+): void {
+  const seen = new Set<string>();
+  dependencies.forEach((dependency, index) => {
+    const path = `stylesheetDependencies[${index}]`;
+    collect(() => {
+      if (typeof dependency !== "string" || dependency.trim() === "") {
+        throw new TemplateError(
+          "A component's stylesheet dependencies are component names, such as 'Table'",
+          path,
+        );
+      }
+      if (dependency === componentName) {
+        throw new TemplateError(
+          `'${dependency}' lists itself as one of its own stylesheet dependencies`,
+          path,
+        );
+      }
+      if (seen.has(dependency)) {
+        throw new TemplateError(
+          `'${dependency}' is listed twice in stylesheetDependencies`,
+          path,
+        );
+      }
+      seen.add(dependency);
+    });
+  });
 }
 
 /** The names a component takes already, and the parts they come from. */
@@ -1577,6 +1705,8 @@ interface ComponentNames {
    * ({@link resolveReservedNames}).
    */
   reserved: ReservedName[];
+  /** Each two-way prop, with its local name and whether it is relayed. */
+  twoWayProps: Array<{ name: string; local: string; relayed: boolean }>;
 }
 
 /**
@@ -1589,7 +1719,7 @@ interface ComponentNames {
 function componentNames(
   template: ComponentNode,
   passthrough: boolean,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): ComponentNames {
   const props = isRecord(template.props) ? template.props : {};
   // The names the component takes already, each with what takes it.
@@ -1604,7 +1734,7 @@ function componentNames(
     }
   }
   template.children.forEach((node) => {
-    if (node.type === 'conditional') {
+    if (node.type === "conditional") {
       for (const branch of node.conditions) {
         declared.push(...Object.keys(branch.props ?? {}));
       }
@@ -1621,10 +1751,10 @@ function componentNames(
       take(alias, `the local name of the prop '${name}'`);
     }
   }
-  visitNodes(template.children, 'children', (node) => {
-    if (node.type !== 'slot') return;
+  visitNodes(template.children, "children", (node) => {
+    if (node.type !== "slot") return;
     if (node.name === undefined) {
-      take('children', 'the default slot');
+      take("children", "the default slot");
     } else {
       take(node.name, `the slot '${node.name}'`);
       take(normalizeSlotName(node.name), `the slot '${node.name}'`);
@@ -1648,22 +1778,22 @@ function componentNames(
       definition.bindable as unknown as Record<string, unknown>;
     const valueName = relayed ? given : current;
     const functionName = relayed ? report : setter;
-    if (typeof valueName === 'string') {
+    if (typeof valueName === "string") {
       currents.add(valueName);
       take(
         valueName,
         relayed
           ? `the given value of the relayed prop '${prop}'`
-          : `the value of the two-way prop '${prop}'`
+          : `the value of the two-way prop '${prop}'`,
       );
     }
-    if (typeof functionName === 'string') {
+    if (typeof functionName === "string") {
       setters.set(functionName, prop);
       take(
         functionName,
         relayed
           ? `the report function of the relayed prop '${prop}'`
-          : `the setter of the two-way prop '${prop}'`
+          : `the setter of the two-way prop '${prop}'`,
       );
     }
     if (!relayed) {
@@ -1677,7 +1807,7 @@ function componentNames(
   const reserved = reservedNamesIn(scope, twoWayProps);
   if (twoWayProps.length > 0) {
     for (const { name, description, when, readable } of reserved) {
-      if (when !== 'twoWay') continue;
+      if (when !== "twoWay") continue;
       take(name, description);
       if (readable === false && !generatedTwoWay.has(name)) {
         generatedTwoWay.set(name, description);
@@ -1688,17 +1818,17 @@ function componentNames(
     take(REST_NAME, "the component's leftover attributes");
   }
   if (passthrough) {
-    for (const name of ['className', 'style', 'ref', 'element']) {
+    for (const name of ["className", "style", "ref", "element"]) {
       take(name, "a passthrough root's own local");
     }
   }
   const moduleNames = topLevelDeclarations(
     (Array.isArray(template.imports) ? template.imports : [])
-      .filter((line): line is string => typeof line === 'string')
-      .join('\n')
+      .filter((line): line is string => typeof line === "string")
+      .join("\n"),
   );
   for (const name of moduleNames) {
-    take(name, 'a declaration in imports');
+    take(name, "a declaration in imports");
   }
   const scripts = componentScripts(template, scope.extensions);
   const scriptNames = new Set<string>();
@@ -1719,6 +1849,7 @@ function componentNames(
     scripts,
     scriptNames,
     reserved,
+    twoWayProps,
   };
 }
 
@@ -1745,7 +1876,7 @@ interface TwoWayName {
  * `report`; `undefined` for a malformed object.
  */
 function bindingNamesOf(
-  bindable: unknown
+  bindable: unknown,
 ): { value: string; writer: string; relayed: boolean } | undefined {
   if (!isBindableDefinition(bindable)) {
     return undefined;
@@ -1760,12 +1891,12 @@ function bindingNamesOf(
   }
   const value = relayed ? given : current;
   const writer = relayed ? report : setter;
-  return typeof value === 'string' &&
-    typeof writer === 'string' &&
+  return typeof value === "string" &&
+    typeof writer === "string" &&
     isBindableName(value) &&
     isBindableName(writer) &&
-    !value.startsWith('$') &&
-    !writer.startsWith('$') &&
+    !value.startsWith("$") &&
+    !writer.startsWith("$") &&
     value !== writer
     ? { value, writer, relayed }
     : undefined;
@@ -1777,12 +1908,12 @@ function bindingNamesOf(
  * prop, and the whole-component rules read the well-formed ones.
  */
 function wellFormedBindings(
-  template: ComponentNode
+  template: ComponentNode,
 ): Array<[string, PropDefinition]> {
   const props = isRecord(template.props) ? template.props : {};
   return Object.entries(props).filter(
     ([, definition]) =>
-      isRecord(definition) && bindingNamesOf(definition.bindable) !== undefined
+      isRecord(definition) && bindingNamesOf(definition.bindable) !== undefined,
   ) as Array<[string, PropDefinition]>;
 }
 
@@ -1806,7 +1937,7 @@ function wellFormedBindings(
 function validateTwoWayBindings(
   template: ComponentNode,
   passthrough: boolean,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): void {
   const props = isRecord(template.props) ? template.props : {};
   const bindings = wellFormedBindings(template);
@@ -1819,9 +1950,9 @@ function validateTwoWayBindings(
   for (const [prop, definition] of bindings) {
     const bindable = definition.bindable as unknown as Record<string, unknown>;
     const path = `props.${prop}.bindable`;
-    for (const field of ['defaultProp', 'changeProp'] as const) {
+    for (const field of ["defaultProp", "changeProp"] as const) {
       const target = bindable[field];
-      if (typeof target !== 'string' || target.trim() === '') {
+      if (typeof target !== "string" || target.trim() === "") {
         continue;
       }
       collect(() => {
@@ -1829,65 +1960,65 @@ function validateTwoWayBindings(
         if (!isRecord(targetDefinition)) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its ${field}, which the component's props do not declare`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
         if (target === prop) {
           throw new TemplateError(
             `The two-way prop '${prop}' names itself as its ${field}`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
         if (isBindableDefinition(targetDefinition.bindable)) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its ${field}, which is a two-way prop of its own`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
         const earlier = named.get(target);
         if (earlier !== undefined) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its ${field}, which ${earlier} names already`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
         named.set(target, `'${prop}'`);
         const type =
-          typeof targetDefinition.type === 'string'
+          typeof targetDefinition.type === "string"
             ? targetDefinition.type
-            : '';
-        if (field === 'changeProp' && !isEventType(type)) {
+            : "";
+        if (field === "changeProp" && !isEventType(type)) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its changeProp, which must be an event, a function returning void such as (${prop}: ${definition.type}) => void; its type is ${type}`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
-        if (field === 'defaultProp' && isFunctionType(type)) {
+        if (field === "defaultProp" && isFunctionType(type)) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its defaultProp, which is a function; the default prop holds the value the component starts from`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
         if (
-          field === 'defaultProp' &&
-          typeof definition.type === 'string' &&
+          field === "defaultProp" &&
+          typeof definition.type === "string" &&
           !defaultTypeMatches(definition.type, type)
         ) {
           throw new TemplateError(
             `The two-way prop '${prop}' names '${target}' as its defaultProp, whose type, ${type}, is not the two-way prop's type, ${definition.type}; the default prop seeds the two-way value, so it declares the same type (optionally with '| undefined')`,
-            `${path}.${field}`
+            `${path}.${field}`,
           );
         }
       });
     }
     if (
-      typeof bindable.defaultProp === 'string' &&
+      typeof bindable.defaultProp === "string" &&
       definition.default !== undefined
     ) {
       collect(() => {
         throw new TemplateError(
           `The two-way prop '${prop}' sets a default and names '${bindable.defaultProp}' as its defaultProp, which seeds it; give the default to '${bindable.defaultProp}'`,
-          `props.${prop}.default`
+          `props.${prop}.default`,
         );
       });
     }
@@ -1895,10 +2026,10 @@ function validateTwoWayBindings(
 
   // Every prop name the component declares, with where it is declared.
   const declared: Array<{ name: string; path: string }> = Object.keys(
-    props
+    props,
   ).map((name) => ({ name, path: `props.${name}` }));
   for (const [extensionKey, override] of Object.entries(
-    template.extensions ?? {}
+    template.extensions ?? {},
   )) {
     const overrideProps = isRecord(override) ? override.props : undefined;
     if (isRecord(overrideProps)) {
@@ -1911,7 +2042,7 @@ function validateTwoWayBindings(
     }
   }
   template.children.forEach((node, index) => {
-    if (node.type !== 'conditional') {
+    if (node.type !== "conditional") {
       return;
     }
     node.conditions.forEach((branch, branchIndex) => {
@@ -1926,7 +2057,7 @@ function validateTwoWayBindings(
   const bindingNames = reservedNamesIn(scope);
   const aliases = propAliases(
     declared.map(({ name }) => name),
-    { ...template, reservedNames: reservedBindingNames(bindingNames) }
+    { ...template, reservedNames: reservedBindingNames(bindingNames) },
   );
 
   // The names the targets generate for the bindings.
@@ -1950,7 +2081,7 @@ function validateTwoWayBindings(
           name: names.writer,
           description: `the report function of the relayed prop '${prop}'`,
           path: `${path}.report`,
-        }
+        },
       );
       continue;
     }
@@ -1969,7 +2100,7 @@ function validateTwoWayBindings(
         name: ownValueName(local),
         description: `the component's own copy of the two-way prop '${prop}'`,
         path: `props.${prop}`,
-      }
+      },
     );
   }
   // The names the build's targets declare beside the bindings: a name two
@@ -1982,10 +2113,10 @@ function validateTwoWayBindings(
       name: prop,
       local: aliases.get(prop) ?? prop,
       relayed: bindingNamesOf(definition.bindable)!.relayed,
-    }))
+    })),
   )) {
-    const at = path ?? 'props';
-    if (when !== 'twoWay' || targetNames.has(`${name} ${at}`)) continue;
+    const at = path ?? "props";
+    if (when !== "twoWay" || targetNames.has(`${name} ${at}`)) continue;
     targetNames.add(`${name} ${at}`);
     generated.push({ name, description, path: at });
   }
@@ -1997,7 +2128,7 @@ function validateTwoWayBindings(
       collect(() => {
         throw new TemplateError(
           `The name '${entry.name}' is ${entry.description} and ${first.description}; give each its own name`,
-          isChosenBindingPath(entry.path) ? entry.path : first.path
+          isChosenBindingPath(entry.path) ? entry.path : first.path,
         );
       });
       continue;
@@ -2008,17 +2139,17 @@ function validateTwoWayBindings(
     if (isChosenBindingPath(entry.path)) {
       const other =
         reservedBindingOf(bindingNames, entry.name) ??
-        ((template.rest !== undefined || passthrough) && entry.name === 'rest'
+        ((template.rest !== undefined || passthrough) && entry.name === "rest"
           ? "the component's leftover attributes"
           : passthrough &&
-              ['className', 'style', 'ref', 'element'].includes(entry.name)
+              ["className", "style", "ref", "element"].includes(entry.name)
             ? "a passthrough root's own local"
             : undefined);
       if (other !== undefined) {
         collect(() => {
           throw new TemplateError(
             `The name '${entry.name}' is ${entry.description} and ${other}, which the generated component declares itself; choose another`,
-            entry.path
+            entry.path,
           );
         });
       }
@@ -2032,42 +2163,42 @@ function validateTwoWayBindings(
       if (entry !== undefined) {
         collect(() => {
           throw new TemplateError(
-            `The prop '${name}' ${local === name ? 'takes' : `is read as '${local}',`} the name of ${entry.description}, which the generated component declares itself; rename one`,
-            path
+            `The prop '${name}' ${local === name ? "takes" : `is read as '${local}',`} the name of ${entry.description}, which the generated component declares itself; rename one`,
+            path,
           );
         });
       }
     }
   }
-  visitNodes(template.children, 'children', (node, path) => {
-    if (node.type !== 'slot') {
+  visitNodes(template.children, "children", (node, path) => {
+    if (node.type !== "slot") {
       return;
     }
     const slotNames =
       node.name === undefined
-        ? ['children']
+        ? ["children"]
         : [node.name, normalizeSlotName(node.name)];
     for (const name of new Set(slotNames)) {
       const entry = clash(name);
       if (entry !== undefined) {
         collect(() => {
           throw new TemplateError(
-            `The slot '${node.name ?? '(default)'}' takes the name '${name}' of ${entry.description}, which the generated component declares itself; rename one`,
-            path
+            `The slot '${node.name ?? "(default)"}' takes the name '${name}' of ${entry.description}, which the generated component declares itself; rename one`,
+            path,
           );
         });
       }
     }
   });
   const localBindings: Array<{ name: string; path: string }> = [];
-  collectBindings(template.children, 'children', localBindings);
+  collectBindings(template.children, "children", localBindings);
   for (const { name, path } of localBindings) {
     const entry = clash(name);
     if (entry !== undefined) {
       collect(() => {
         throw new TemplateError(
           `The binding '${name}' would shadow ${entry.description}, which the generated component declares itself; rename the binding`,
-          path
+          path,
         );
       });
     }
@@ -2080,7 +2211,7 @@ function validateTwoWayBindings(
         collect(() => {
           throw new TemplateError(
             `The script declares '${name}', the name of ${entry.description}, which the generated component declares itself; remove the script's declaration or rename the binding`,
-            path
+            path,
           );
         });
       }
@@ -2088,12 +2219,12 @@ function validateTwoWayBindings(
     // A name the script declares is reported as a declaration already.
     const declaredInScript = scriptDeclarations(script);
     for (const name of writtenNames(script, setters).filter(
-      (written) => !declaredInScript.has(written)
+      (written) => !declaredInScript.has(written),
     )) {
       collect(() => {
         throw new TemplateError(
           `'${name}' is the two-way value; write it through '${setters.get(name)}'`,
-          path
+          path,
         );
       });
     }
@@ -2105,7 +2236,7 @@ function validateTwoWayBindings(
       collect(() => {
         throw new TemplateError(
           `'${name}' is the two-way value; write it through '${setters.get(name)}'`,
-          path
+          path,
         );
       });
     }
@@ -2124,42 +2255,42 @@ function validateTypeParameters(template: ComponentNode): void {
   template.typeParameters!.forEach((parameter, index) =>
     collect(() => {
       const path = `typeParameters[${index}]`;
-      const name = typeof parameter === 'string' ? parameter : parameter?.name;
-      if (typeof name !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(name)) {
+      const name = typeof parameter === "string" ? parameter : parameter?.name;
+      if (typeof name !== "string" || !/^[A-Za-z_$][\w$]*$/.test(name)) {
         throw new TemplateError(
           `A type parameter's name must be an identifier; '${String(name)}' is not one`,
-          path
+          path,
         );
       }
       if (seen.has(name)) {
         throw new TemplateError(
           `The type parameter '${name}' is declared more than once`,
-          path
+          path,
         );
       }
       seen.add(name);
       if (name === template.name || name === `${template.name}Props`) {
         throw new TemplateError(
           `A type parameter named '${name}' would shadow the component's own type`,
-          path
+          path,
         );
       }
       const hasDefault =
-        typeof parameter !== 'string' && parameter.default !== undefined;
+        typeof parameter !== "string" && parameter.default !== undefined;
       if (hasDefault) {
         defaulted = name;
       } else if (defaulted !== undefined) {
         throw new TemplateError(
           `The type parameter '${name}' has no default but follows '${defaulted}', which has one`,
-          path
+          path,
         );
       }
-    })
+    }),
   );
 }
 
 /** The value a `rest` declaration gathers the leftover attributes into. */
-const REST_NAME = 'rest';
+const REST_NAME = "rest";
 
 /**
  * Validates a component's `rest` declaration: an intrinsic `tag`, no
@@ -2171,39 +2302,39 @@ function validateRest(
   template: ComponentNode,
   rootChildren: readonly TemplateNode[],
   passthroughs: Array<{ node: ElementNode; path: string }>,
-  slotNames: string[]
+  slotNames: string[],
 ): void {
   const tag = template.rest!.tag;
-  if (typeof tag !== 'string' || !/^[a-z][a-z0-9-]*$/.test(tag)) {
+  if (typeof tag !== "string" || !/^[a-z][a-z0-9-]*$/.test(tag)) {
     throw new TemplateError(
       `A rest declaration requires an intrinsic HTML tag; '${String(tag)}' is not one`,
-      'rest.tag'
+      "rest.tag",
     );
   }
   if (passthroughs.length > 0) {
     throw new TemplateError(
-      'A component declaring rest cannot also have a passthrough root; the two are alternatives',
-      passthroughs[0].path
+      "A component declaring rest cannot also have a passthrough root; the two are alternatives",
+      passthroughs[0].path,
     );
   }
   if (Object.keys(template.props ?? {}).includes(REST_NAME)) {
     throw new TemplateError(
       `A component declaring rest must not declare a prop named '${REST_NAME}'`,
-      `props.${REST_NAME}`
+      `props.${REST_NAME}`,
     );
   }
   if (slotNames.includes(REST_NAME)) {
     throw new TemplateError(
-      `A component declaring rest must not declare a slot named '${REST_NAME}'`
+      `A component declaring rest must not declare a slot named '${REST_NAME}'`,
     );
   }
   const bindings: Array<{ name: string; path: string }> = [];
-  collectBindings(rootChildren, 'children', bindings);
+  collectBindings(rootChildren, "children", bindings);
   const shadowing = bindings.find((binding) => binding.name === REST_NAME);
   if (shadowing !== undefined) {
     throw new TemplateError(
       `A slot scope or iteration binding named '${REST_NAME}' would shadow the component's rest attributes`,
-      shadowing.path
+      shadowing.path,
     );
   }
 }
@@ -2215,12 +2346,12 @@ function validateRest(
 function collectBindings(
   nodes: readonly TemplateNode[],
   path: string,
-  into: Array<{ name: string; path: string }>
+  into: Array<{ name: string; path: string }>,
 ): void {
   nodes.forEach((node, index) => {
     const nodePath = `${path}[${index}]`;
     switch (node.type) {
-      case 'element':
+      case "element":
         for (const name of node.slotScope ?? []) {
           into.push({ name, path: `${nodePath}.slotScope` });
         }
@@ -2237,31 +2368,31 @@ function collectBindings(
           collectBindings(
             named.content,
             `${nodePath}.slots.${named.name}`,
-            into
+            into,
           );
         }
         break;
-      case 'iteration':
+      case "iteration":
         into.push({ name: node.item, path: `${nodePath}.item` });
         if (node.index !== undefined) {
           into.push({ name: node.index, path: `${nodePath}.index` });
         }
         collectBindings(node.children, `${nodePath}.children`, into);
         break;
-      case 'fragment':
+      case "fragment":
         collectBindings(node.children, `${nodePath}.children`, into);
         break;
-      case 'slot':
+      case "slot":
         if (node.fallback) {
           collectBindings(node.fallback, `${nodePath}.fallback`, into);
         }
         break;
-      case 'conditional':
+      case "conditional":
         node.conditions.forEach((branch, branchIndex) => {
           collectBindings(
             branch.children,
             `${nodePath}.conditions[${branchIndex}].children`,
-            into
+            into,
           );
         });
         break;
@@ -2287,36 +2418,10 @@ function validateGeneratedBindings(
   rootChildren: readonly TemplateNode[],
   slots: Array<{ name: string; path: string }>,
   passthrough: boolean,
-  scope: ValidationScope
+  scope: ValidationScope,
 ): void {
   const reserved = reservedNamesIn(scope);
-  const eventModifiers = new Set<string>();
-  visitNodes(rootChildren, '', (node) => {
-    if (node.type !== 'element' && node.type !== 'fragment') {
-      return;
-    }
-    const eventLists = [
-      node.type === 'element' ? node.events : undefined,
-      ...Object.values(node.extensions ?? {}).map((override) =>
-        typeof override === 'object' && override !== null
-          ? (override as { events?: unknown }).events
-          : undefined
-      ),
-    ];
-    for (const events of eventLists) {
-      if (!Array.isArray(events)) {
-        continue;
-      }
-      for (const event of events) {
-        const modifiers: unknown = event?.modifiers;
-        if (Array.isArray(modifiers)) {
-          for (const modifier of modifiers) {
-            eventModifiers.add(String(modifier));
-          }
-        }
-      }
-    }
-  });
+  const eventModifiers = eventModifiersOf(rootChildren);
   const clash = (name: string): string | undefined => {
     const generated = reservedBindingOf(reserved, name, eventModifiers);
     if (generated !== undefined) {
@@ -2332,13 +2437,13 @@ function validateGeneratedBindings(
       props.push({ name, path: `props.${name}` });
     }
     for (const [extensionKey, override] of Object.entries(
-      template.extensions ?? {}
+      template.extensions ?? {},
     )) {
       const overrideProps =
-        typeof override === 'object' && override !== null
+        typeof override === "object" && override !== null
           ? (override as { props?: unknown }).props
           : undefined;
-      if (typeof overrideProps === 'object' && overrideProps !== null) {
+      if (typeof overrideProps === "object" && overrideProps !== null) {
         for (const name of Object.keys(overrideProps)) {
           props.push({
             name,
@@ -2348,9 +2453,9 @@ function validateGeneratedBindings(
       }
     }
   }
-  const rootPath = Array.isArray(template) ? '' : 'children';
+  const rootPath = Array.isArray(template) ? "" : "children";
   rootChildren.forEach((node, index) => {
-    if (node.type !== 'conditional') {
+    if (node.type !== "conditional") {
       return;
     }
     node.conditions.forEach((branch, branchIndex) => {
@@ -2368,7 +2473,7 @@ function validateGeneratedBindings(
       collect(() => {
         throw new TemplateError(
           `The prop '${name}' takes the name of ${generated}, which the generated component declares itself; rename the prop`,
-          path
+          path,
         );
       });
     }
@@ -2379,7 +2484,7 @@ function validateGeneratedBindings(
       collect(() => {
         throw new TemplateError(
           `The slot '${name}' takes the name of ${generated}, which the generated component declares itself; rename the slot`,
-          path
+          path,
         );
       });
     }
@@ -2392,10 +2497,252 @@ function validateGeneratedBindings(
       collect(() => {
         throw new TemplateError(
           `The binding '${name}' would shadow ${generated}, which the generated component declares itself; rename the binding`,
-          path
+          path,
         );
       });
     }
+  }
+}
+
+/**
+ * The event modifiers a component's events use, on its elements and
+ * fragments and in their extension overrides' `events`.
+ */
+function eventModifiersOf(rootChildren: readonly TemplateNode[]): Set<string> {
+  const eventModifiers = new Set<string>();
+  visitNodes(rootChildren, "", (node) => {
+    if (node.type !== "element" && node.type !== "fragment") {
+      return;
+    }
+    const eventLists = [
+      node.type === "element" ? node.events : undefined,
+      ...Object.values(node.extensions ?? {}).map((override) =>
+        typeof override === "object" && override !== null
+          ? (override as { events?: unknown }).events
+          : undefined,
+      ),
+    ];
+    for (const events of eventLists) {
+      if (!Array.isArray(events)) {
+        continue;
+      }
+      for (const event of events) {
+        const modifiers: unknown = event?.modifiers;
+        if (Array.isArray(modifiers)) {
+          for (const modifier of modifiers) {
+            eventModifiers.add(String(modifier));
+          }
+        }
+      }
+    }
+  });
+  return eventModifiers;
+}
+
+/** A reserved name, with the key of the extension declaring it. */
+interface OwnedReservedName extends ReservedName {
+  /** The extension's key; `undefined` for the engine's own names. */
+  owner: string | undefined;
+}
+
+/**
+ * Validates that nothing the component's own code declares takes a name
+ * the generated component declares itself (rule 22): no top-level
+ * declaration of the component `script`, an extension override's `script`
+ * or an override block's, and no declaration or import binding of an
+ * `imports` entry, the component's or an override's - a default, namespace
+ * or named import, under its `as` name, a script's import statements read
+ * the same way; a type-only import is left to the type check. A
+ * declaration would declare the
+ * name twice in the module or the component, or shadow the generated one.
+ * The component's own `script` and `imports` are read against every
+ * target's names; an override's against the engine's and its own
+ * target's alone, since only that target renders it. A name a target declares only
+ * where an event uses a modifier, or for derived values, ids or two-way
+ * props, counts only in a component that has them; a script's clash with a
+ * two-way name is rule 27's error, reported once there. A value import of
+ * the very export a target imports under that name, from the module it
+ * imports it from (`importedFrom`), binds what the target would, and the
+ * target leaves its own import out, so it is no clash. A property name - an
+ * object key, a destructured key bound under another name - binds nothing.
+ */
+function validateDeclaredNames(
+  template: ComponentNode,
+  passthrough: boolean,
+  scope: ValidationScope,
+): void {
+  const { twoWayProps } = componentNames(template, passthrough, scope);
+  const context: ReservedNameContext = { template, twoWayProps };
+  const engine: OwnedReservedName[] = resolveReservedNames([], context).map(
+    (entry) => ({ ...entry, owner: undefined }),
+  );
+  // Each extension's names, by its key. A name processing reserves for the
+  // build (a class scope's binding, a class list function) has its own
+  // processing check, which reads the component as the target renders it.
+  const owned = new Map<string, OwnedReservedName[]>();
+  for (const extension of [...scope.extensions, ...scope.reserveNamesOf]) {
+    if (isProcessingReservation(extension) || owned.has(extension.key)) {
+      continue;
+    }
+    owned.set(
+      extension.key,
+      extensionReservedNames(extension, context).map((entry) => ({
+        ...entry,
+        owner: extension.key,
+      })),
+    );
+  }
+  const everyName = [engine, ...owned.values()].flat();
+  const eventModifiers = eventModifiersOf(template.children);
+  const hasEntries = (value: unknown): boolean =>
+    isRecord(value) && Object.keys(value).length > 0;
+  const features = {
+    derived: hasEntries(template.derived),
+    ids: hasEntries(template.ids),
+    twoWay: twoWayProps.length > 0,
+  };
+  // The names a source at a path is read against: an override's are the
+  // engine's and its own target's.
+  const namesFor = (path: string): OwnedReservedName[] => {
+    const key = /^extensions\.([^.]+)\./.exec(path)?.[1];
+    return key === undefined
+      ? everyName
+      : [...engine, ...(owned.get(key) ?? [])];
+  };
+  // The first reserved name a declared name takes, among those that count.
+  const clashOf = (
+    names: readonly OwnedReservedName[],
+    name: string,
+    fromScript: boolean,
+    binding?: { imported: string; module: string },
+  ): OwnedReservedName | undefined => {
+    const lookup = /^Tag\d+$/.test(name) ? "Tag" : name;
+    // Rule 27 reports a script's declaration of a two-way name already.
+    if (
+      fromScript &&
+      features.twoWay &&
+      everyName.some(
+        (entry) => entry.name === lookup && entry.when === "twoWay",
+      )
+    ) {
+      return undefined;
+    }
+    return names.find((entry) => {
+      if (entry.name !== lookup) return false;
+      const { when } = entry;
+      if (typeof when === "object") {
+        if (
+          !when.eventModifiers.some((modifier) => eventModifiers.has(modifier))
+        ) {
+          return false;
+        }
+      } else if (when === "twoWay") {
+        if (fromScript || !features.twoWay) return false;
+      } else if (when !== undefined && !features[when]) {
+        return false;
+      }
+      return !(
+        binding !== undefined &&
+        entry.importedFrom !== undefined &&
+        binding.module === entry.importedFrom &&
+        binding.imported === entry.name
+      );
+    });
+  };
+  const report = (
+    entry: OwnedReservedName,
+    name: string,
+    subject: string,
+    remedy: string,
+    path: string,
+  ): void => {
+    const declarer =
+      entry.owner === undefined
+        ? "the generated component"
+        : `the '${entry.owner}' target's generated component`;
+    collect(() => {
+      throw new TemplateError(
+        `${subject} '${name}', the name of ${entry.description}, which ${declarer} declares itself; ${remedy}`,
+        path,
+      );
+    });
+  };
+
+  // Reads one script or `imports` entry: its import statements binding by
+  // binding, a type-only binding left to the type check, and every other
+  // top-level declaration.
+  const check = (code: string, path: string, fromScript: boolean): void => {
+    const names = namesFor(path);
+    const subject = fromScript ? "The script" : "The imports entry";
+    const { importStatements, declarations } = partitionImports([code]);
+    const reported = new Set<string>();
+    for (const statement of importStatements) {
+      for (const binding of importBindings(statement)) {
+        if (binding.typeOnly || reported.has(binding.local)) continue;
+        const entry = clashOf(names, binding.local, fromScript, binding);
+        if (entry === undefined) continue;
+        reported.add(binding.local);
+        report(
+          entry,
+          binding.local,
+          `${subject} imports`,
+          binding.imported === "*" || binding.imported === "default"
+            ? "rename the binding"
+            : entry.importedFrom !== undefined &&
+                binding.imported === entry.name
+              ? `import it from '${entry.importedFrom}' as the target does, or under another name ({ ${binding.imported} as ... })`
+              : `import it under another name ({ ${binding.imported} as ... })`,
+          path,
+        );
+      }
+    }
+    const declared = fromScript
+      ? scriptDeclarations(declarations.join("\n"))
+      : topLevelDeclarations(declarations.join("\n"));
+    for (const name of declared) {
+      if (reported.has(name)) continue;
+      const entry = clashOf(names, name, fromScript);
+      if (entry === undefined) continue;
+      reported.add(name);
+      report(
+        entry,
+        name,
+        `${subject} declares`,
+        "rename the declaration",
+        path,
+      );
+    }
+  };
+
+  for (const { script, path } of componentScripts(template, scope.extensions)) {
+    check(script, path, true);
+  }
+  // Each `imports` list as written, so an entry's path keeps its index.
+  const importsSources: Array<{ lines: unknown; path: string }> = [
+    { lines: template.imports, path: "imports" },
+  ];
+  for (const [key, override] of Object.entries(template.extensions ?? {})) {
+    if (!isRecord(override)) continue;
+    importsSources.push({
+      lines: override.imports,
+      path: `extensions.${key}.imports`,
+    });
+    for (const { block, path } of overrideBlocksOf(
+      template,
+      scope.extensions,
+      key,
+    )) {
+      if (isRecord(block)) {
+        importsSources.push({ lines: block.imports, path: `${path}.imports` });
+      }
+    }
+  }
+  for (const { lines, path } of importsSources) {
+    if (!Array.isArray(lines)) continue;
+    lines.forEach((line: unknown, index) => {
+      if (typeof line !== "string") return;
+      check(line, `${path}[${index}]`, false);
+    });
   }
 }
 
@@ -2408,7 +2755,7 @@ function validateGeneratedBindings(
  */
 function validateDynamicTag(
   dynamicTags: Array<{ node: ElementNode; path: string }>,
-  rendered: readonly TemplateNode[]
+  rendered: readonly TemplateNode[],
 ): void {
   for (const { node, path } of dynamicTags) {
     const isRoot = rendered.length === 1 && rendered[0] === node;
@@ -2420,7 +2767,7 @@ function validateDynamicTag(
       collect(() => {
         throw new TemplateError(
           "A component-valued dynamic tag is allowed only on the component's single root rendered element",
-          path
+          path,
         );
       });
     }
@@ -2437,7 +2784,7 @@ function validatePassthrough(
   template: Template,
   rootChildren: readonly TemplateNode[],
   passthroughs: Array<{ node: ElementNode; path: string }>,
-  slotNames: string[]
+  slotNames: string[],
 ): void {
   if (passthroughs.length === 0) {
     return;
@@ -2454,61 +2801,61 @@ function validatePassthrough(
   const surface = discriminatedSurfaceOf(rootChildren);
   if (surface !== undefined) {
     const branchElements = new Set(
-      surface.branches.map((entry) => entry.element)
+      surface.branches.map((entry) => entry.element),
     );
     for (const { node, path } of passthroughs) {
       if (!branchElements.has(node)) {
         throw new TemplateError(
           "A passthrough element must be the component's single root rendered element, or a branch root of its discriminated surface root",
-          path
+          path,
         );
       }
       const tagName = staticTagOf(node.tag);
       if (!/^[a-z]/.test(tagName)) {
         throw new TemplateError(
           `A passthrough element requires an intrinsic HTML tag; '${tagName}' is a component reference`,
-          path
+          path,
         );
       }
     }
 
     const branchProps = surface.branches.flatMap((entry) =>
-      Object.keys(entry.branch.props ?? {})
+      Object.keys(entry.branch.props ?? {}),
     );
     const surfacePath = passthroughs[0].path;
     for (const propName of [...sharedProps, ...branchProps]) {
       if (reserved.has(propName)) {
         throw new TemplateError(
-          `A passthrough component must not declare the reserved prop '${propName}'; the surface contract owns ${RESERVED_PASSTHROUGH_PROPS.join(', ')}`,
-          surfacePath
+          `A passthrough component must not declare the reserved prop '${propName}'; the surface contract owns ${RESERVED_PASSTHROUGH_PROPS.join(", ")}`,
+          surfacePath,
         );
       }
     }
     for (const slotName of slotNames) {
       if (reserved.has(slotName)) {
         throw new TemplateError(
-          `A passthrough component must not declare a slot named '${slotName}'; the surface contract reserves ${RESERVED_PASSTHROUGH_PROPS.join(', ')}`,
-          surfacePath
+          `A passthrough component must not declare a slot named '${slotName}'; the surface contract reserves ${RESERVED_PASSTHROUGH_PROPS.join(", ")}`,
+          surfacePath,
         );
       }
     }
     validateDiscriminants(
       surface,
       sharedProps,
-      surfacePath.replace(/\.conditions\[\d+\]\.children\[\d+\]$/, '')
+      surfacePath.replace(/\.conditions\[\d+\]\.children\[\d+\]$/, ""),
     );
     return;
   }
 
   if (passthroughs.length > 1) {
     throw new TemplateError(
-      'At most one element per component may set passthrough',
-      passthroughs[1].path
+      "At most one element per component may set passthrough",
+      passthroughs[1].path,
     );
   }
 
   const { node, path } = passthroughs[0];
-  const rendered = rootChildren.filter((child) => child.type !== 'comment');
+  const rendered = rootChildren.filter((child) => child.type !== "comment");
   const conditional = conditionalPassthroughOf(rootChildren);
   if (conditional === undefined) {
     validateConditionalPassthroughShape(rendered, node, path);
@@ -2519,17 +2866,17 @@ function validatePassthrough(
   ) {
     throw new TemplateError(
       "A passthrough element must be the component's single root rendered element",
-      path
+      path,
     );
   }
   if (conditional !== undefined) {
-    const rootPath = Array.isArray(template) ? '' : 'children';
+    const rootPath = Array.isArray(template) ? "" : "children";
     const rootIndex = rootChildren.indexOf(conditional.conditional);
     conditional.conditional.conditions.forEach((branch, index) => {
       if (branch.props !== undefined) {
         throw new TemplateError(
           "A conditional passthrough root's branch cannot declare props; branch props type the branches of a discriminated surface root. Declare the props among the component's own",
-          `${rootPath}[${rootIndex}].conditions[${index}].props`
+          `${rootPath}[${rootIndex}].conditions[${index}].props`,
         );
       }
     });
@@ -2538,23 +2885,23 @@ function validatePassthrough(
   if (!/^[a-z]/.test(tagName)) {
     throw new TemplateError(
       `A passthrough element requires an intrinsic HTML tag; '${tagName}' is a component reference`,
-      path
+      path,
     );
   }
 
   for (const propName of sharedProps) {
     if (reserved.has(propName)) {
       throw new TemplateError(
-        `A passthrough component must not declare the reserved prop '${propName}'; the surface contract owns ${RESERVED_PASSTHROUGH_PROPS.join(', ')}`,
-        path
+        `A passthrough component must not declare the reserved prop '${propName}'; the surface contract owns ${RESERVED_PASSTHROUGH_PROPS.join(", ")}`,
+        path,
       );
     }
   }
   for (const slotName of slotNames) {
     if (reserved.has(slotName)) {
       throw new TemplateError(
-        `A passthrough component must not declare a slot named '${slotName}'; the surface contract reserves ${RESERVED_PASSTHROUGH_PROPS.join(', ')}`,
-        path
+        `A passthrough component must not declare a slot named '${slotName}'; the surface contract reserves ${RESERVED_PASSTHROUGH_PROPS.join(", ")}`,
+        path,
       );
     }
   }
@@ -2570,14 +2917,14 @@ function validatePassthrough(
 function validateConditionalPassthroughShape(
   rendered: readonly TemplateNode[],
   node: ElementNode,
-  path: string
+  path: string,
 ): void {
-  if (rendered.length !== 1 || rendered[0].type !== 'conditional') {
+  if (rendered.length !== 1 || rendered[0].type !== "conditional") {
     return;
   }
   const { conditions } = rendered[0];
   const holder = conditions.findIndex((branch) =>
-    branch.children.includes(node)
+    branch.children.includes(node),
   );
   if (holder === -1) {
     return;
@@ -2585,21 +2932,21 @@ function validateConditionalPassthroughShape(
   if (holder > 0) {
     throw new TemplateError(
       "A conditional passthrough root renders its passthrough element in the 'if' branch; write the condition so that branch is the one that shows it",
-      path
+      path,
     );
   }
   if (
-    conditions[0].children.filter((child) => child.type !== 'comment')
+    conditions[0].children.filter((child) => child.type !== "comment")
       .length !== 1
   ) {
     throw new TemplateError(
       "A conditional passthrough root's 'if' branch must render the passthrough element alone; put a companion inside the element",
-      path
+      path,
     );
   }
   throw new TemplateError(
     "A conditional passthrough root takes at most one more branch, an 'else' that renders nothing; for a branch that renders another element, make every branch render a passthrough element (a discriminated surface root)",
-    path
+    path,
   );
 }
 
@@ -2614,11 +2961,11 @@ function validateRouting(
   template: Template,
   rootChildren: readonly TemplateNode[],
   rootPath: string,
-  passthroughs: Array<{ node: ElementNode; path: string }>
+  passthroughs: Array<{ node: ElementNode; path: string }>,
 ): void {
   const routed: Array<{ node: ElementNode; path: string }> = [];
   visitNodes(rootChildren, rootPath, (node, path) => {
-    if (node.type === 'element' && isPassthroughRouting(node.passthrough)) {
+    if (node.type === "element" && isPassthroughRouting(node.passthrough)) {
       routed.push({ node, path });
     }
   });
@@ -2626,30 +2973,30 @@ function validateRouting(
     return;
   }
   const first = routed[0];
-  const rendered = rootChildren.filter((child) => child.type !== 'comment');
+  const rendered = rootChildren.filter((child) => child.type !== "comment");
   if (rendered.length === 1 && rendered[0] === first.node) {
     throw new TemplateError(
       "passthrough: { attributes } routes the root's attributes to an element below it; the root itself sets passthrough: true",
-      `${first.path}.passthrough`
+      `${first.path}.passthrough`,
     );
   }
   if (!Array.isArray(template) && template.rest !== undefined) {
     throw new TemplateError(
-      'passthrough: { attributes } routes the attributes of a passthrough root, and a component declaring rest has none; spread rest where the attributes land instead',
-      `${first.path}.passthrough`
+      "passthrough: { attributes } routes the attributes of a passthrough root, and a component declaring rest has none; spread rest where the attributes land instead",
+      `${first.path}.passthrough`,
     );
   }
   if (discriminatedSurfaceOf(rootChildren) !== undefined) {
     throw new TemplateError(
-      'passthrough: { attributes } is not supported under a discriminated surface root',
-      `${first.path}.passthrough`
+      "passthrough: { attributes } is not supported under a discriminated surface root",
+      `${first.path}.passthrough`,
     );
   }
   const root = passthroughs.length === 1 ? passthroughs[0] : undefined;
   if (conditionalPassthroughOf(rootChildren) !== undefined) {
     throw new TemplateError(
-      'passthrough: { attributes } is not supported under a conditional passthrough root',
-      `${first.path}.passthrough`
+      "passthrough: { attributes } is not supported under a conditional passthrough root",
+      `${first.path}.passthrough`,
     );
   }
   if (
@@ -2658,48 +3005,48 @@ function validateRouting(
     rendered[0] !== root.node
   ) {
     throw new TemplateError(
-      'passthrough: { attributes } routes the attributes of a passthrough root to an element below it, and this component has no passthrough root',
-      `${first.path}.passthrough`
+      "passthrough: { attributes } routes the attributes of a passthrough root to an element below it, and this component has no passthrough root",
+      `${first.path}.passthrough`,
     );
   }
   if (isDynamicTag(root.node.tag)) {
     throw new TemplateError(
-      'passthrough: { attributes } is not supported below a passthrough root with a dynamic tag',
-      `${first.path}.passthrough`
+      "passthrough: { attributes } is not supported below a passthrough root with a dynamic tag",
+      `${first.path}.passthrough`,
     );
   }
   if (!first.path.startsWith(`${root.path}.`)) {
     throw new TemplateError(
       "passthrough: { attributes } must sit on an element below the component's passthrough root",
-      `${first.path}.passthrough`
+      `${first.path}.passthrough`,
     );
   }
   if (routed.length > 1) {
     throw new TemplateError(
-      'At most one element per component may route passthrough attributes',
-      `${routed[1].path}.passthrough`
+      "At most one element per component may route passthrough attributes",
+      `${routed[1].path}.passthrough`,
     );
   }
-  if (typeof first.node.tag !== 'string') {
+  if (typeof first.node.tag !== "string") {
     throw new TemplateError(
-      'An element routing passthrough attributes requires a static tag, not a dynamic one',
-      `${first.path}.tag`
+      "An element routing passthrough attributes requires a static tag, not a dynamic one",
+      `${first.path}.tag`,
     );
   }
   if (!/^[a-z]/.test(first.node.tag)) {
     throw new TemplateError(
       `An element routing passthrough attributes requires an intrinsic HTML tag; '${first.node.tag}' is a component reference`,
-      `${first.path}.tag`
+      `${first.path}.tag`,
     );
   }
   if (
     isPassthroughRouting(first.node.passthrough) &&
-    first.node.passthrough.handle === 'routed' &&
+    first.node.passthrough.handle === "routed" &&
     isInsideIteration(rootChildren, first.node)
   ) {
     throw new TemplateError(
       "handle: 'routed' moves the DOM handle to one element, and this element renders once per item of an iteration; keep the handle on the root",
-      `${first.path}.passthrough.handle`
+      `${first.path}.passthrough.handle`,
     );
   }
 }
@@ -2726,14 +3073,14 @@ function validateRouting(
 function validateDiscriminants(
   surface: DiscriminatedSurface,
   sharedProps: readonly string[],
-  conditionalPath: string
+  conditionalPath: string,
 ): void {
   surface.branches.forEach(({ branch }, index) => {
-    if (branch.statement === 'else') {
+    if (branch.statement === "else") {
       return;
     }
     const path = `${conditionalPath}.conditions[${index}]`;
-    const condition = (branch.condition ?? '').trim();
+    const condition = (branch.condition ?? "").trim();
     const discriminant = discriminantOf(branch);
     const looseNull = LOOSE_NULL_CONDITION.exec(condition);
     const name =
@@ -2743,20 +3090,20 @@ function validateDiscriminants(
     if (name === undefined) {
       throw new TemplateError(
         `A discriminated surface root's condition must be the bare name of a prop typed as literals, or '<prop> !== undefined'; '${condition}' is neither`,
-        path
+        path,
       );
     }
     if (sharedProps.includes(name)) {
       throw new TemplateError(
         `The discriminant '${name}' must be declared in each branch's props, not in the component's shared props`,
-        path
+        path,
       );
     }
     const own = branch.props?.[name];
     if (own === undefined) {
       throw new TemplateError(
         `The discriminant '${name}' must be declared in the props of the branch it picks`,
-        path
+        path,
       );
     }
 
@@ -2768,27 +3115,27 @@ function validateDiscriminants(
           validatePresenceDiscriminant(surface, index, name, own, path);
         }
         throw new TemplateError(
-          `The discriminated surface root's condition '${condition}' is a loose null test, which no discriminant accepts: presence is written '${name} !== undefined', the test every target renders; ${discriminantAdvice(name, own.type, 'loose-null')}`,
-          path
+          `The discriminated surface root's condition '${condition}' is a loose null test, which no discriminant accepts: presence is written '${name} !== undefined', the test every target renders; ${discriminantAdvice(name, own.type, "loose-null")}`,
+          path,
         );
       }
       throw new TemplateError(
         `The discriminated surface root's condition '${name}' tests a prop typed '${own.type}', which ${
           isLiteralUnion(own.type)
-            ? 'has a falsy literal member'
-            : 'is not a literal type'
-        }: an empty, zero or false value would pick a later branch, and React's props union cannot narrow on it; ${discriminantAdvice(name, own.type, 'bare')}`,
-        path
+            ? "has a falsy literal member"
+            : "is not a literal type"
+        }: an empty, zero or false value would pick a later branch, and React's props union cannot narrow on it; ${discriminantAdvice(name, own.type, "bare")}`,
+        path,
       );
     }
 
-    if (discriminant.kind === 'literal') {
+    if (discriminant.kind === "literal") {
       surface.branches.forEach((entry, entryIndex) => {
         const definition = entry.branch.props?.[name];
         if (definition === undefined) {
           throw new TemplateError(
             `Every branch of a discriminated surface root must declare the discriminant '${name}' in its props`,
-            path
+            path,
           );
         }
         if (entryIndex > index && !isFalsyLiteralType(definition.type)) {
@@ -2796,7 +3143,7 @@ function validateDiscriminants(
             isTruthyLiteralType(definition.type)
               ? `The literal discriminant '${name}' picks more than one branch, typed '${own.type}' in one and '${definition.type}' in a later one, and a truthiness test cannot tell them apart; give each branch a boolean discriminant of its own, typed 'true' in that branch and 'false' in the branches after it`
               : `The literal discriminant '${name}' must be typed as falsy literals (such as 'false') in the branches after the one it picks; '${definition.type}' does not narrow`,
-            path
+            path,
           );
         }
       });
@@ -2821,28 +3168,28 @@ function validatePresenceDiscriminant(
   index: number,
   name: string,
   own: PropDefinition,
-  path: string
+  path: string,
 ): void {
   if (hasBooleanMember(own.type)) {
     throw new TemplateError(
       `The presence discriminant '${name}' is typed '${own.type}', which has a boolean member; Vue casts a boolean prop that is left out to false, so the test would always pick this branch. Write the bare name '${name}' and type it 'true' in this branch and 'false' in the branches after it`,
-      path
+      path,
     );
   }
   if (own.required !== true) {
     throw new TemplateError(
       `The presence discriminant '${name}' must be required in the branch it picks`,
-      path
+      path,
     );
   }
   if (
     unionMembersOf(own.type).some(
-      (member) => member === 'undefined' || member === 'null'
+      (member) => member === "undefined" || member === "null",
     )
   ) {
     throw new TemplateError(
       `The presence discriminant '${name}' must be typed without 'undefined' or 'null' in the branch it picks; '${own.type}' is not`,
-      path
+      path,
     );
   }
   surface.branches.forEach((entry, entryIndex) => {
@@ -2850,11 +3197,11 @@ function validatePresenceDiscriminant(
     if (
       entryIndex !== index &&
       definition !== undefined &&
-      unionMembersOf(definition.type).some((member) => member !== 'undefined')
+      unionMembersOf(definition.type).some((member) => member !== "undefined")
     ) {
       throw new TemplateError(
         `The presence discriminant '${name}' may be declared only in the branch it picks; another branch leaves it out or types it 'undefined', not '${definition.type}'`,
-        path
+        path,
       );
     }
   });
@@ -2866,7 +3213,7 @@ function isLiteralUnion(type: string): boolean {
   return (
     members.length > 0 &&
     members.every(
-      (member) => isTruthyLiteralType(member) || isFalsyLiteralType(member)
+      (member) => isTruthyLiteralType(member) || isFalsyLiteralType(member),
     )
   );
 }
@@ -2886,18 +3233,18 @@ function isLiteralUnion(type: string): boolean {
 function discriminantAdvice(
   name: string,
   type: string,
-  form: 'bare' | 'loose-null'
+  form: "bare" | "loose-null",
 ): string {
   const literalTyping = `type '${name}' as 'true' in this branch and 'false' in the branches after it`;
   if (hasBooleanMember(type)) {
-    return form === 'bare'
+    return form === "bare"
       ? literalTyping
       : `write the bare name '${name}' and ${literalTyping}`;
   }
-  if (form === 'bare' && isLiteralUnion(type)) {
+  if (form === "bare" && isLiteralUnion(type)) {
     const falsy = unionMembersOf(type)
       .filter((member) => isFalsyLiteralType(member))
-      .join(', ');
+      .join(", ");
     return `drop ${falsy} from its type in this branch, so it is typed as truthy literals only and the branches after it type it as falsy ones`;
   }
   return `write '${name} !== undefined' to pick this branch by whether the prop is given, or ${literalTyping}`;
@@ -2913,12 +3260,12 @@ function collectSurfaceNodes(
   path: string,
   passthroughs: Array<{ node: ElementNode; path: string }>,
   slots: Array<{ name: string; path: string }>,
-  dynamicTags: Array<{ node: ElementNode; path: string }>
+  dynamicTags: Array<{ node: ElementNode; path: string }>,
 ): void {
   nodes.forEach((node, index) => {
-    const nodePath = path === '' ? `[${index}]` : `${path}[${index}]`;
+    const nodePath = path === "" ? `[${index}]` : `${path}[${index}]`;
     switch (node.type) {
-      case 'element':
+      case "element":
         if (node.passthrough === true) {
           passthroughs.push({ node, path: nodePath });
         }
@@ -2931,7 +3278,7 @@ function collectSurfaceNodes(
             `${nodePath}.children`,
             passthroughs,
             slots,
-            dynamicTags
+            dynamicTags,
           );
         }
         for (const named of normalizeNamedSlots(node.slots)) {
@@ -2940,21 +3287,21 @@ function collectSurfaceNodes(
             `${nodePath}.slots.${named.name}`,
             passthroughs,
             slots,
-            dynamicTags
+            dynamicTags,
           );
         }
         break;
-      case 'fragment':
-      case 'iteration':
+      case "fragment":
+      case "iteration":
         collectSurfaceNodes(
           node.children,
           `${nodePath}.children`,
           passthroughs,
           slots,
-          dynamicTags
+          dynamicTags,
         );
         break;
-      case 'slot':
+      case "slot":
         if (node.name !== undefined) {
           slots.push({ name: node.name, path: nodePath });
         }
@@ -2964,18 +3311,18 @@ function collectSurfaceNodes(
             `${nodePath}.fallback`,
             passthroughs,
             slots,
-            dynamicTags
+            dynamicTags,
           );
         }
         break;
-      case 'conditional':
+      case "conditional":
         node.conditions.forEach((branch, branchIndex) => {
           collectSurfaceNodes(
             branch.children,
             `${nodePath}.conditions[${branchIndex}].children`,
             passthroughs,
             slots,
-            dynamicTags
+            dynamicTags,
           );
         });
         break;
@@ -2986,7 +3333,7 @@ function collectSurfaceNodes(
 }
 
 function describeType(node: unknown): string {
-  if (typeof node !== 'object' || node === null) {
+  if (typeof node !== "object" || node === null) {
     return String(node);
   }
   return String((node as { type?: unknown }).type);
@@ -2995,50 +3342,50 @@ function describeType(node: unknown): string {
 function validateNode(
   node: TemplateNode,
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
-  if (typeof node !== 'object' || node === null || !NODE_TYPES.has(node.type)) {
+  if (typeof node !== "object" || node === null || !NODE_TYPES.has(node.type)) {
     throw new TemplateError(`Unknown node type '${describeType(node)}'`, path);
   }
 
   // A malformed field is reported here; a later check of this node that
   // cannot read it is then dropped by the caller's collect.
-  if (node.type !== 'component') {
+  if (node.type !== "component") {
     recordShape(node, node.type, path);
   }
 
   switch (node.type) {
-    case 'component':
+    case "component":
       throw new TemplateError(
-        'Component nodes are only allowed at the template root',
-        path
+        "Component nodes are only allowed at the template root",
+        path,
       );
-    case 'element':
+    case "element":
       validateElement(node, path, context);
       break;
-    case 'text':
+    case "text":
       validateText(node, path);
       break;
-    case 'comment':
+    case "comment":
       break;
-    case 'fragment':
+    case "fragment":
       validateFragmentOverrides(node, path);
       validateChildren(node.children, `${path}.children`, context);
       break;
-    case 'slot':
-      if (node.name === 'default') {
+    case "slot":
+      if (node.name === "default") {
         collect(() => {
           throw new TemplateError(
             "A slot cannot be named 'default'; omit 'name' for the default slot",
-            `${path}.name`
+            `${path}.name`,
           );
         });
       }
       if (context.insideSlotFallback) {
         collect(() => {
           throw new TemplateError(
-            'Slot fallbacks must not contain slot nodes',
-            path
+            "Slot fallbacks must not contain slot nodes",
+            path,
           );
         });
       }
@@ -3054,20 +3401,21 @@ function validateNode(
         collect(() => {
           throw new TemplateError(
             "'scopeRequired' needs a scope to require: give the slot 'exposes', or drop 'scopeRequired'",
-            `${path}.scopeRequired`
+            `${path}.scopeRequired`,
           );
         });
       }
       if (node.fallback !== undefined) {
         validateChildren(node.fallback, `${path}.fallback`, {
+          ...context,
           insideSlotFallback: true,
         });
       }
       break;
-    case 'conditional':
+    case "conditional":
       validateConditional(node, path, context);
       break;
-    case 'iteration':
+    case "iteration":
       validateIteration(node, path, context);
       break;
   }
@@ -3080,7 +3428,7 @@ function validateNode(
 function validateChildren(
   children: readonly TemplateNode[],
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
   children.forEach((child, index) => {
     collect(() => validateNode(child, `${path}[${index}]`, context));
@@ -3090,19 +3438,19 @@ function validateChildren(
 function validateElement(
   node: ElementNode,
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
   if (isDynamicTag(node.tag)) {
     const tag = node.tag;
-    recordShape(tag, 'dynamicTag', `${path}.tag`);
+    recordShape(tag, "dynamicTag", `${path}.tag`);
     collect(() =>
-      validateExpression(tag.$expression, `${path}.tag.$expression`)
+      validateExpression(tag.$expression, `${path}.tag.$expression`),
     );
-    if (typeof tag.default !== 'string' || tag.default.trim() === '') {
+    if (typeof tag.default !== "string" || tag.default.trim() === "") {
       collect(() => {
         throw new TemplateError(
           "A dynamic tag requires a non-empty 'default' tag",
-          `${path}.tag.default`
+          `${path}.tag.default`,
         );
       });
     }
@@ -3127,7 +3475,7 @@ function validateElement(
         collect(() => {
           throw new TemplateError(
             `The attribute '${name}' is null, which only a per-target attributes override takes, to remove the node's attribute in that target (extensions.react.attributes and the like); leave the attribute out instead`,
-            `${attributesPath}.${name}`
+            `${attributesPath}.${name}`,
           );
         });
       }
@@ -3135,18 +3483,19 @@ function validateElement(
   }
 
   validateReservedExtensionKeys(node.extensions, path);
+  validateNaming(node.naming, `${path}.naming`);
 
   if (isPassthroughRouting(node.passthrough)) {
     const routing = node.passthrough;
     const routingPath = `${path}.passthrough`;
-    if (!recordShape(routing, 'passthroughRouting', routingPath).malformed) {
+    if (!recordShape(routing, "passthroughRouting", routingPath).malformed) {
       validateRoutingEntries(routing.attributes, `${routingPath}.attributes`);
       const handle: unknown = routing.handle;
-      if (handle !== undefined && handle !== 'root' && handle !== 'routed') {
+      if (handle !== undefined && handle !== "root" && handle !== "routed") {
         collect(() => {
           throw new TemplateError(
             `A passthrough routing object's 'handle' is 'routed', which moves the DOM handle to this element, or 'root', the default; got ${describeValue(handle)}`,
-            `${routingPath}.handle`
+            `${routingPath}.handle`,
           );
         });
       }
@@ -3163,13 +3512,17 @@ function validateElement(
     const conditionalPath = `${path}.conditionalAttributes[${index}]`;
     if (
       !isRecord(conditional) ||
-      recordShape(conditional, 'conditionalAttributes', conditionalPath)
+      recordShape(conditional, "conditionalAttributes", conditionalPath)
         .malformed
     ) {
       return;
     }
     collect(() => validateConditionalAttributes(conditional, conditionalPath));
   });
+
+  if (Array.isArray(node.variants)) {
+    validateVariants(node, path, context);
+  }
 
   if (node.events !== undefined) {
     validateEvents(node.events, `${path}.events`);
@@ -3178,17 +3531,17 @@ function validateElement(
   // An extension override's events render in place of the node's, so their
   // modifiers meet the same vocabulary.
   for (const [extensionKey, override] of Object.entries(
-    node.extensions ?? {}
+    node.extensions ?? {},
   )) {
     const events =
-      typeof override === 'object' && override !== null
+      typeof override === "object" && override !== null
         ? (override as { events?: unknown }).events
         : undefined;
     if (Array.isArray(events)) {
       events.forEach((event, index) => {
         validateEventModifiers(
           (event as { modifiers?: unknown } | null)?.modifiers,
-          `${path}.extensions.${extensionKey}.events[${index}].modifiers`
+          `${path}.extensions.${extensionKey}.events[${index}].modifiers`,
         );
       });
     }
@@ -3199,7 +3552,7 @@ function validateElement(
     collect(() => {
       throw new TemplateError(
         `Void element '<${effectiveTag}>' must not have children`,
-        path
+        path,
       );
     });
   }
@@ -3208,13 +3561,350 @@ function validateElement(
     collect(() => validateSlotScope(node, effectiveTag, path));
   }
 
+  const childContext: ValidationContext = context.insideElement
+    ? context
+    : { ...context, insideElement: true };
+
   if (node.slots !== undefined) {
-    collect(() => validateSlots(node, effectiveTag, path, context));
+    collect(() => validateSlots(node, effectiveTag, path, childContext));
   }
 
   if (node.children !== undefined) {
-    validateChildren(node.children, `${path}.children`, context);
+    validateChildren(node.children, `${path}.children`, childContext);
   }
+}
+
+/**
+ * Validates an element's `variants`: each entry a condition
+ * variant or a prop variant with the keys of its form, each arm a modifier
+ * or a state with literal `class` and `style`, a prop variant's prop
+ * declared, not a boolean, and its values among the prop's string or number
+ * literals, no modifier named by the arms of two entries, no modifier or
+ * state given two styles or turned on by a variant and its own `otherwise`.
+ * An arm's style needs no class of the arm: where the build gives it none,
+ * a generated marker carries its rule. Two entries whose
+ * arms meet in one modifier through a prop variant's default, its value
+ * key, are checked in processing, where the build's styling extensions say
+ * whether both are written as one class.
+ */
+function validateVariants(
+  node: ElementNode,
+  path: string,
+  context: ValidationContext,
+): void {
+  // The first arm to turn on each modifier, within its variant, and each
+  // state, anywhere on the node.
+  const claims = new Map<
+    string,
+    { index: number; path: string; style: string | undefined }
+  >();
+  // The first arm to name each modifier itself. A prop variant arm's
+  // default modifier is no part of it: whether two variants' modifiers
+  // meet in one class depends on the build's styling extensions, which
+  // processing checks.
+  const namedModifiers = new Map<string, { index: number; path: string }>();
+  const claim = (
+    part: "modifier" | "state",
+    name: string | undefined,
+    index: number,
+    armPath: string,
+    style: string | undefined,
+    isOtherwise = false,
+    isNamed = true,
+  ): void => {
+    if (name === undefined) return;
+    let message: string | undefined;
+    if (part === "modifier" && isNamed) {
+      const named = namedModifiers.get(name);
+      if (named === undefined) {
+        namedModifiers.set(name, { index, path: armPath });
+      } else if (named.index !== index) {
+        message = `The modifier '${name}' is turned on by two variants, here and at ${named.path}, so their styles would share one rule; give one arm a 'modifier' of its own`;
+      }
+    }
+    const key =
+      part === "modifier" ? `modifier:${index}:${name}` : `state:${name}`;
+    const first = claims.get(key);
+    if (first === undefined) {
+      claims.set(key, { index, path: armPath, style });
+    } else if (message !== undefined) {
+      // Reported above.
+    } else if (first.index === index && isOtherwise) {
+      message = `The 'otherwise' arm turns on the ${part} '${name}' that its own variant turns on, at ${first.path}, so the node would carry it whatever the condition; give one of them a ${part} of its own`;
+    } else if (
+      style !== undefined &&
+      first.style !== undefined &&
+      style !== first.style
+    ) {
+      message = `The ${part} '${name}' is turned on by two arms, here and at ${first.path}, with different styles, and its class has one rule; give both arms the same style, or one of them a ${part} of its own`;
+    }
+    if (message !== undefined) {
+      const text = message;
+      collect(() => {
+        throw new TemplateError(text, armPath);
+      });
+    }
+  };
+  const claimArm = (
+    arm: VariantArmCheck,
+    index: number,
+    armPath: string,
+    isOtherwise = false,
+    namesModifier = true,
+  ): void => {
+    claim(
+      "modifier",
+      arm.modifier,
+      index,
+      armPath,
+      arm.style,
+      isOtherwise,
+      namesModifier,
+    );
+    claim("state", arm.state, index, armPath, arm.style, isOtherwise);
+  };
+  (node.variants as unknown[]).forEach((variant, index) => {
+    const variantPath = `${path}.variants[${index}]`;
+    if (!isRecord(variant)) {
+      // The node's shape check reports an entry that is not an object.
+      return;
+    }
+    const hasProp = variant.prop !== undefined;
+    const hasCondition = variant.condition !== undefined;
+    if (hasProp === hasCondition) {
+      collect(() => {
+        throw new TemplateError(
+          hasProp
+            ? "A variant takes a 'condition' or a 'prop' with 'values', not both"
+            : "A variant requires a 'condition', or a 'prop' with 'values'",
+          variantPath,
+        );
+      });
+      return;
+    }
+
+    if (hasCondition) {
+      if (recordShape(variant, "conditionVariant", variantPath).malformed) {
+        return;
+      }
+      collect(() =>
+        validateExpression(variant.condition, `${variantPath}.condition`),
+      );
+      const arm = validateVariantArm(variant, variantPath, context);
+      claimArm(arm, index, variantPath);
+      if (isRecord(variant.otherwise)) {
+        const otherwisePath = `${variantPath}.otherwise`;
+        if (
+          !recordShape(variant.otherwise, "variantArm", otherwisePath).malformed
+        ) {
+          const otherwise = validateVariantArm(
+            variant.otherwise,
+            otherwisePath,
+            context,
+          );
+          claimArm(otherwise, index, otherwisePath, true);
+        }
+      }
+      return;
+    }
+
+    if (recordShape(variant, "propVariant", variantPath).malformed) {
+      return;
+    }
+    const prop = variant.prop as string;
+    const propPath = `${variantPath}.prop`;
+    let kind: VariantPropKind = { kind: "unknown" };
+    if (!IDENTIFIER_PATTERN.test(prop)) {
+      collect(() => {
+        throw new TemplateError(
+          `A variant's 'prop' must be the name of a prop or a derived value, an identifier; got ${describeValue(prop)}. Write any other test as a 'condition'`,
+          propPath,
+        );
+      });
+    } else if (context.component !== undefined) {
+      const declared = variantPropKindOf(context.component, prop);
+      if (declared === undefined) {
+        collect(() => {
+          throw new TemplateError(
+            `The variant's prop '${prop}' is not declared: 'prop' names a prop or a derived value of the component. Write any other test as a 'condition'`,
+            propPath,
+          );
+        });
+      } else if (declared.kind === "boolean") {
+        collect(() => {
+          throw new TemplateError(
+            `The variant's prop '${prop}' is typed ${declared.type}, and a prop variant compares its prop with each value as a string or a number, so no arm would hold. Write a condition variant: { condition: '${prop}', ..., otherwise: { ... } }`,
+            propPath,
+          );
+        });
+      } else {
+        kind = declared;
+      }
+    }
+    for (const [value, arm] of Object.entries(
+      variant.values as Record<string, unknown>,
+    )) {
+      const armPath = `${variantPath}.values.${value}`;
+      if (!isRecord(arm)) {
+        collect(() => {
+          throw new TemplateError(
+            `Each value of a prop variant takes an arm, an object such as { style: { ... } } or {}; got ${describeValue(arm)}`,
+            armPath,
+          );
+        });
+        continue;
+      }
+      if (
+        kind.kind !== "unknown" &&
+        (kind.kind === "number"
+          ? !isNumberVariantValue(kind, value)
+          : kind.literals !== undefined && !kind.literals.has(value))
+      ) {
+        const typed = kind.type;
+        collect(() => {
+          throw new TemplateError(
+            `The variant value '${value}' is not a value of the prop '${prop}', typed ${typed}`,
+            armPath,
+          );
+        });
+      }
+      if (recordShape(arm, "variantArm", armPath).malformed) {
+        continue;
+      }
+      const checked = validateVariantArm(arm, armPath, context);
+      // A prop variant's arm is named by its value unless it names a state.
+      const modifier =
+        checked.modifier ??
+        (checked.state === undefined && value !== "" ? value : undefined);
+      claimArm(
+        { ...checked, modifier },
+        index,
+        armPath,
+        false,
+        checked.modifier !== undefined,
+      );
+    }
+  });
+}
+
+/** What the cross-arm variant rules read of one arm. */
+interface VariantArmCheck {
+  modifier: string | undefined;
+  state: string | undefined;
+  /** The arm's style, serialized, when it has one. */
+  style: string | undefined;
+}
+
+/**
+ * Validates one variant arm's own keys: `modifier` and `state` non-empty and
+ * not both set, `class` a string or a list of strings and `style` a style
+ * object, both literal, and each `extensions` block of an extension in the
+ * build holding only keys that extension reads from an arm.
+ */
+function validateVariantArm(
+  arm: Record<string, unknown>,
+  path: string,
+  context: ValidationContext,
+): VariantArmCheck {
+  // A block of an extension in the build must be one the extension reads
+  // from an arm; a block of any other extension is inert.
+  for (const [key, block] of Object.entries(
+    isRecord(arm.extensions) ? arm.extensions : {},
+  )) {
+    const extension = context.extensions?.find(
+      (candidate) => candidate.key === key,
+    );
+    if (extension === undefined) continue;
+    const blockPath = `${path}.extensions.${key}`;
+    const known = extension.overrideKeys?.variant;
+    if (known === undefined) {
+      collect(() => {
+        throw new TemplateError(
+          `The ${key} extension reads nothing from a variant arm, so this block would have no effect; remove it`,
+          blockPath,
+        );
+      });
+      continue;
+    }
+    for (const blockKey of Object.keys(isRecord(block) ? block : {})) {
+      if (known.includes(blockKey)) continue;
+      collect(() => {
+        throw new TemplateError(
+          `The ${key} extension reads no '${blockKey}' key from a variant arm, so it would have no effect; on a variant arm it reads ${known.length === 0 ? "nothing" : known.join(", ")}`,
+          `${blockPath}.${blockKey}`,
+        );
+      });
+    }
+  }
+  for (const key of ["modifier", "state"] as const) {
+    const part = arm[key];
+    if (typeof part === "string" && part.trim() === "") {
+      collect(() => {
+        throw new TemplateError(
+          `A variant's '${key}' must be a non-empty string; leave the key out for an arm without one`,
+          `${path}.${key}`,
+        );
+      });
+    }
+  }
+  const modifier =
+    typeof arm.modifier === "string" && arm.modifier.trim() !== ""
+      ? arm.modifier
+      : undefined;
+  const state =
+    typeof arm.state === "string" && arm.state.trim() !== ""
+      ? arm.state
+      : undefined;
+  if (modifier !== undefined && state !== undefined) {
+    collect(() => {
+      throw new TemplateError(
+        `A variant arm turns on a modifier or a state, not both; got the modifier '${modifier}' and the state '${state}'`,
+        path,
+      );
+    });
+  }
+  const rules: AttributeRules = {
+    expressionsAllowed: false,
+    place: "a variant",
+  };
+  const classValue = arm.class;
+  if (classValue !== undefined) {
+    const entries: unknown[] = Array.isArray(classValue)
+      ? classValue
+      : [classValue];
+    if (
+      (typeof classValue !== "string" && !Array.isArray(classValue)) ||
+      entries.some(
+        (entry) => typeof entry !== "string" && !isExpressionBinding(entry),
+      )
+    ) {
+      collect(() => {
+        throw new TemplateError(
+          `A variant's 'class' must be a string or a list of strings; got ${describeValue(classValue)}`,
+          `${path}.class`,
+        );
+      });
+    } else {
+      collect(() =>
+        validateClass(
+          classValue as Attributes["class"],
+          `${path}.class`,
+          rules,
+        ),
+      );
+    }
+  }
+  if (arm.style !== undefined) {
+    collect(() =>
+      validateStyle(arm.style as Attributes["style"], `${path}.style`, rules),
+    );
+  }
+  const hasStyle = isRecord(arm.style) && Object.keys(arm.style).length > 0;
+  return {
+    modifier,
+    state,
+    style: hasStyle ? JSON.stringify(arm.style) : undefined,
+  };
 }
 
 /**
@@ -3225,7 +3915,7 @@ function validateElement(
 function validateEvents(events: readonly unknown[], path: string): void {
   events.forEach((event, index) => {
     const eventPath = `${path}[${index}]`;
-    if (!isRecord(event) || recordShape(event, 'event', eventPath).malformed) {
+    if (!isRecord(event) || recordShape(event, "event", eventPath).malformed) {
       return;
     }
     collect(() => validateExpression(event.handler, `${eventPath}.handler`));
@@ -3236,8 +3926,8 @@ function validateEvents(events: readonly unknown[], path: string): void {
     if (keyModifiers.length > 1) {
       collect(() => {
         throw new TemplateError(
-          'At most one key modifier is allowed per event definition; write multiple accepted keys as separate event entries',
-          `${eventPath}.modifiers`
+          "At most one key modifier is allowed per event definition; write multiple accepted keys as separate event entries",
+          `${eventPath}.modifiers`,
         );
       });
     }
@@ -3250,14 +3940,14 @@ function validateEvents(events: readonly unknown[], path: string): void {
  */
 const HTML_BLOCK_MESSAGE =
   "'html' is reserved: it names core's own HTML output, not an extension, so no node's extensions take an html block. " +
-  'A wrapper only some scripted targets render is a fragment whose blocks name it, ' +
+  "A wrapper only some scripted targets render is a fragment whose blocks name it, " +
   "{ type: 'fragment', extensions: { react: { tag: 'Portal' } }, children: [...] }, " +
-  'and the HTML output renders its children alone';
+  "and the HTML output renders its children alone";
 
 /** Rejects an `html` block in an element's `extensions` (see {@link HTML_BLOCK_MESSAGE}). */
 function validateReservedExtensionKeys(
   extensions: unknown,
-  path: string
+  path: string,
 ): void {
   if (isRecord(extensions) && extensions.html !== undefined) {
     collect(() => {
@@ -3284,7 +3974,7 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
       continue;
     }
     const overridePath = `${path}.extensions.${extensionKey}`;
-    if (extensionKey === 'html') {
+    if (extensionKey === "html") {
       collect(() => {
         throw new TemplateError(HTML_BLOCK_MESSAGE, overridePath);
       });
@@ -3294,16 +3984,16 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
       collect(() => {
         throw new TemplateError(
           `A fragment's ${extensionKey} block must be an object naming the wrapper that target renders, { tag: 'Portal' }; got ${describeValue(override)}`,
-          overridePath
+          overridePath,
         );
       });
       continue;
     }
-    if (recordShape(override, 'fragmentOverride', overridePath).malformed) {
+    if (recordShape(override, "fragmentOverride", overridePath).malformed) {
       continue;
     }
     const { tag, attributes, events } = override;
-    if (typeof tag !== 'string' || tag.trim() === '') {
+    if (typeof tag !== "string" || tag.trim() === "") {
       collect(() => {
         throw new TemplateError(
           `A fragment's ${extensionKey} block renders a wrapper only with a 'tag': ` +
@@ -3311,14 +4001,14 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
             (tag === undefined
               ? `, or drop the block for no wrapper in ${extensionKey}`
               : `; got ${describeValue(tag)}`),
-          `${overridePath}.tag`
+          `${overridePath}.tag`,
         );
       });
     } else if (VOID_ELEMENTS.has(tag) && node.children.length > 0) {
       collect(() => {
         throw new TemplateError(
           `Void element '<${tag}>' must not have children; a fragment whose ${extensionKey} wrapper is '<${tag}>' has children`,
-          `${overridePath}.tag`
+          `${overridePath}.tag`,
         );
       });
     }
@@ -3329,21 +4019,21 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
           collect(() => {
             throw new TemplateError(
               `The attribute '${name}' is null, but a fragment has no attribute of its own to remove; leave it out of the wrapper's attributes`,
-              `${overridePath}.attributes.${name}`
+              `${overridePath}.attributes.${name}`,
             );
           });
-        } else if (name === 'style' && value !== undefined) {
+        } else if (name === "style" && value !== undefined) {
           collect(() => {
             throw new TemplateError(
               "A fragment's wrapper takes a class in its attributes, not a style: style an element inside the fragment, or give the wrapper a class the stylesheet styles",
-              `${overridePath}.attributes.style`
+              `${overridePath}.attributes.style`,
             );
           });
-        } else if (name === '$spread' && value !== undefined) {
+        } else if (name === "$spread" && value !== undefined) {
           collect(() => {
             throw new TemplateError(
               "A fragment's wrapper takes no '$spread': spread onto an element inside the fragment instead",
-              `${overridePath}.attributes.$spread`
+              `${overridePath}.attributes.$spread`,
             );
           });
         } else {
@@ -3361,6 +4051,52 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
 }
 
 /**
+ * Validates an element's `naming`: `false`, or an object taking
+ * `component`, `part`, `modifiers` and `states`, the first two non-empty
+ * strings and the last two lists of non-empty strings. A value of any
+ * other kind is reported with the node's shape.
+ */
+function validateNaming(naming: unknown, path: string): void {
+  if (naming === true) {
+    collect(() => {
+      throw new TemplateError(
+        "An element's 'naming' is an object of the node's name, or false for an element that takes no name; got true. Leave the key out for a node named by its component, or write naming: {} to name the node as the component itself",
+        path,
+      );
+    });
+    return;
+  }
+  if (!isRecord(naming) || recordShape(naming, "naming", path).malformed) {
+    return;
+  }
+  for (const key of ["component", "part"] as const) {
+    const part = naming[key];
+    if (typeof part === "string" && part.trim() === "") {
+      collect(() => {
+        throw new TemplateError(
+          `A naming '${key}' must be a non-empty string; leave the key out for a node without one`,
+          `${path}.${key}`,
+        );
+      });
+    }
+  }
+  for (const key of ["modifiers", "states"] as const) {
+    const parts = naming[key];
+    if (!Array.isArray(parts)) continue;
+    parts.forEach((part: unknown, index) => {
+      if (typeof part !== "string" || part.trim() === "") {
+        collect(() => {
+          throw new TemplateError(
+            `Each entry of a naming's '${key}' must be a non-empty string; got ${describeValue(part)}`,
+            `${path}.${key}[${index}]`,
+          );
+        });
+      }
+    });
+  }
+}
+
+/**
  * Validates a passthrough routing object's `attributes`: a
  * non-empty array of distinct entries, each `'*'`, `'aria-*'`, `'on*'` or a
  * lowercase HTML attribute name that the surface contract does not keep on
@@ -3371,7 +4107,7 @@ function validateRoutingEntries(entries: unknown, path: string): void {
     collect(() => {
       throw new TemplateError(
         "A passthrough routing object requires 'attributes', a non-empty array of attribute names ('*', 'aria-*', 'on*' or HTML names such as 'required')",
-        path
+        path,
       );
     });
     return;
@@ -3380,16 +4116,16 @@ function validateRoutingEntries(entries: unknown, path: string): void {
   entries.forEach((entry: unknown, index) => {
     const entryPath = `${path}[${index}]`;
     collect(() => {
-      if (typeof entry !== 'string') {
+      if (typeof entry !== "string") {
         throw new TemplateError(
           `A routed attribute must be a string; got ${describeValue(entry)}`,
-          entryPath
+          entryPath,
         );
       }
       if (seen.has(entry)) {
         throw new TemplateError(
           `The routed attribute '${entry}' is listed twice`,
-          entryPath
+          entryPath,
         );
       }
       seen.add(entry);
@@ -3405,17 +4141,17 @@ function validateRoutingEntries(entries: unknown, path: string): void {
           /^[A-Za-z][A-Za-z0-9-]*$/.test(entry)
             ? `The routed attribute '${entry}' must be written in its HTML spelling, '${entry.toLowerCase()}'; each target matches it in its own spelling`
             : `The routed attribute '${entry}' is not '*', 'aria-*', 'on*' or an HTML attribute name`,
-          entryPath
+          entryPath,
         );
       }
       if (RESERVED_ROUTED_NAMES.includes(entry)) {
         throw new TemplateError(
-          ['ref', 'element'].includes(entry)
+          ["ref", "element"].includes(entry)
             ? `'${entry}' cannot be routed: it is the DOM handle, which handle: 'routed' moves to this element`
-            : ['class', 'classname', 'style'].includes(entry)
+            : ["class", "classname", "style"].includes(entry)
               ? `'${entry}' cannot be routed: the consumer's class and style stay on the passthrough root`
               : `'${entry}' cannot be routed: it is not one of the consumer's attributes`,
-          entryPath
+          entryPath,
         );
       }
     });
@@ -3423,34 +4159,20 @@ function validateRoutingEntries(entries: unknown, path: string): void {
 }
 
 /**
- * Validates one `conditionalAttributes` entry: its condition, its literal
- * attributes, and a class beside any style.
+ * Validates one `conditionalAttributes` entry: its condition and its literal
+ * attributes. A style needs no class beside it: without one, a generated
+ * marker the entry sets under its condition carries its rule.
  */
 function validateConditionalAttributes(
-  conditional: NonNullable<ElementNode['conditionalAttributes']>[number],
-  conditionalPath: string
+  conditional: NonNullable<ElementNode["conditionalAttributes"]>[number],
+  conditionalPath: string,
 ): void {
   collect(() =>
-    validateExpression(conditional.condition, `${conditionalPath}.condition`)
+    validateExpression(conditional.condition, `${conditionalPath}.condition`),
   );
   validateAttributes(conditional.attributes, `${conditionalPath}.attributes`, {
     expressionsAllowed: false,
   });
-  // A conditional style renders as the stylesheet rule of the entry's
-  // first class, which the condition toggles; without a class it has no
-  // selector and nothing to toggle.
-  const style = conditional.attributes.style;
-  if (
-    typeof style === 'object' &&
-    style !== null &&
-    Object.keys(style).length > 0 &&
-    normalizeClassList(conditional.attributes.class).length === 0
-  ) {
-    throw new TemplateError(
-      "A conditionalAttributes style needs a class in the same entry: the style becomes that class's rule, which the condition toggles",
-      `${conditionalPath}.attributes`
-    );
-  }
 }
 
 /**
@@ -3463,7 +4185,7 @@ function validateConditionalAttributes(
  */
 function validateRepeatedSlots(
   nodes: readonly TemplateNode[],
-  path: string
+  path: string,
 ): void {
   const first = new Map<
     string | undefined,
@@ -3475,7 +4197,7 @@ function validateRepeatedSlots(
     }
   >();
   visitNodes(nodes, path, (node, nodePath) => {
-    if (node.type !== 'slot') {
+    if (node.type !== "slot") {
       return;
     }
     if (node.exposes !== undefined && !isWellFormedExposes(node.exposes)) {
@@ -3483,14 +4205,14 @@ function validateRepeatedSlots(
     }
     const bindings = normalizeExposes(node.exposes);
     const names = JSON.stringify(
-      bindings.map((binding) => binding.name).sort()
+      bindings.map((binding) => binding.name).sort(),
     );
     const types = new Map(
       bindings.flatMap((binding) =>
         binding.type === undefined
           ? []
-          : [[binding.name, binding.type.trim()] as const]
-      )
+          : [[binding.name, binding.type.trim()] as const],
+      ),
     );
     const scopeRequired = node.scopeRequired === true;
     const earlier = first.get(node.name);
@@ -3499,30 +4221,30 @@ function validateRepeatedSlots(
       return;
     }
     const label =
-      node.name === undefined ? 'The default slot' : `The slot '${node.name}'`;
+      node.name === undefined ? "The default slot" : `The slot '${node.name}'`;
     const retyped = [...types].find(
       ([name, type]) =>
-        earlier.types.has(name) && earlier.types.get(name) !== type
+        earlier.types.has(name) && earlier.types.get(name) !== type,
     );
     if (earlier.names !== names) {
       collect(() => {
         throw new TemplateError(
           `${label} exposes other bindings here than at ${earlier.path}; every place a slot renders exposes the same names`,
-          `${nodePath}.exposes`
+          `${nodePath}.exposes`,
         );
       });
     } else if (retyped !== undefined) {
       collect(() => {
         throw new TemplateError(
           `${label} types '${retyped[0]}' as '${retyped[1]}' here and '${earlier.types.get(retyped[0])}' at ${earlier.path}; every place a slot renders gives a binding the same type`,
-          `${nodePath}.exposes.${retyped[0]}.type`
+          `${nodePath}.exposes.${retyped[0]}.type`,
         );
       });
     } else if (earlier.scopeRequired !== scopeRequired) {
       collect(() => {
         throw new TemplateError(
           `${label} sets 'scopeRequired' differently here than at ${earlier.path}; every place a slot renders sets it alike`,
-          `${nodePath}.scopeRequired`
+          `${nodePath}.scopeRequired`,
         );
       });
     }
@@ -3541,8 +4263,8 @@ function isWellFormedExposes(exposes: unknown): boolean {
     Object.entries(exposes).every(
       ([name, binding]) =>
         IDENTIFIER_PATTERN.test(name) &&
-        (typeof binding === 'string' ||
-          (isRecord(binding) && typeof binding.value === 'string'))
+        (typeof binding === "string" ||
+          (isRecord(binding) && typeof binding.value === "string")),
     )
   );
 }
@@ -3550,7 +4272,7 @@ function isWellFormedExposes(exposes: unknown): boolean {
 /** Whether a slot's `exposes` names at least one value. */
 function hasExposedValues(exposes: unknown): boolean {
   return (
-    typeof exposes === 'object' &&
+    typeof exposes === "object" &&
     exposes !== null &&
     !Array.isArray(exposes) &&
     Object.keys(exposes).length > 0
@@ -3565,13 +4287,13 @@ function hasExposedValues(exposes: unknown): boolean {
  */
 function validateExposes(exposes: unknown, path: string): void {
   if (
-    typeof exposes !== 'object' ||
+    typeof exposes !== "object" ||
     exposes === null ||
     Array.isArray(exposes)
   ) {
     throw new TemplateError(
       "'exposes' must be a record of binding names to expressions",
-      path
+      path,
     );
   }
   for (const [name, binding] of Object.entries(exposes)) {
@@ -3579,35 +4301,35 @@ function validateExposes(exposes: unknown, path: string): void {
     if (!IDENTIFIER_PATTERN.test(name)) {
       throw new TemplateError(
         `An 'exposes' key must be a valid identifier; '${name}' is not`,
-        bindingPath
+        bindingPath,
       );
     }
-    if (typeof binding === 'string') {
+    if (typeof binding === "string") {
       validateExpression(binding, bindingPath);
       continue;
     }
     if (
-      typeof binding !== 'object' ||
+      typeof binding !== "object" ||
       binding === null ||
       Array.isArray(binding)
     ) {
       throw new TemplateError(
         "An 'exposes' value must be an expression string or a { value, type? } object",
-        bindingPath
+        bindingPath,
       );
     }
     validateExpression(
       (binding as { value?: unknown }).value,
-      `${bindingPath}.value`
+      `${bindingPath}.value`,
     );
     const type = (binding as { type?: unknown }).type;
     if (
       type !== undefined &&
-      (typeof type !== 'string' || type.trim() === '')
+      (typeof type !== "string" || type.trim() === "")
     ) {
       throw new TemplateError(
         "An 'exposes' type must be a non-empty string",
-        `${bindingPath}.type`
+        `${bindingPath}.type`,
       );
     }
   }
@@ -3624,7 +4346,7 @@ function validateEventModifiers(modifiers: unknown, path: string): void {
   }
   if (!Array.isArray(modifiers)) {
     collect(() => {
-      throw new TemplateError('`modifiers` must be an array', path);
+      throw new TemplateError("`modifiers` must be an array", path);
     });
     return;
   }
@@ -3632,9 +4354,9 @@ function validateEventModifiers(modifiers: unknown, path: string): void {
     if (!isEventModifier(modifier)) {
       collect(() => {
         throw new TemplateError(
-          `Unknown event modifier ${JSON.stringify(modifier)}; the supported modifiers are ${EVENT_MODIFIERS.join(', ')}. ` +
-            'Guard any other key inside the handler',
-          `${path}[${index}]`
+          `Unknown event modifier ${JSON.stringify(modifier)}; the supported modifiers are ${EVENT_MODIFIERS.join(", ")}. ` +
+            "Guard any other key inside the handler",
+          `${path}[${index}]`,
         );
       });
     }
@@ -3649,33 +4371,33 @@ function validateEventModifiers(modifiers: unknown, path: string): void {
 function validateSlotScope(
   node: ElementNode,
   effectiveTag: string,
-  path: string
+  path: string,
 ): void {
   const slotScopePath = `${path}.slotScope`;
   if (/^[a-z]/.test(effectiveTag)) {
     throw new TemplateError(
       `'slotScope' is allowed only on a component-reference node; '${effectiveTag}' is an intrinsic element`,
-      slotScopePath
+      slotScopePath,
     );
   }
   if (!Array.isArray(node.slotScope) || node.slotScope.length === 0) {
     throw new TemplateError(
       "'slotScope' must be a non-empty array of binding identifiers",
-      slotScopePath
+      slotScopePath,
     );
   }
   node.slotScope.forEach((name, index) => {
-    if (typeof name !== 'string' || !IDENTIFIER_PATTERN.test(name)) {
+    if (typeof name !== "string" || !IDENTIFIER_PATTERN.test(name)) {
       throw new TemplateError(
         "Each 'slotScope' entry must be a valid identifier",
-        `${slotScopePath}[${index}]`
+        `${slotScopePath}[${index}]`,
       );
     }
   });
   if ((node.children?.length ?? 0) === 0) {
     throw new TemplateError(
       "'slotScope' requires children to bring into scope",
-      slotScopePath
+      slotScopePath,
     );
   }
 }
@@ -3692,23 +4414,23 @@ function validateSlots(
   node: ElementNode,
   effectiveTag: string,
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
   const slotsPath = `${path}.slots`;
   if (/^[a-z]/.test(effectiveTag)) {
     throw new TemplateError(
       `'slots' is allowed only on a component-reference node; '${effectiveTag}' is an intrinsic element`,
-      slotsPath
+      slotsPath,
     );
   }
   if (
-    typeof node.slots !== 'object' ||
+    typeof node.slots !== "object" ||
     node.slots === null ||
     Array.isArray(node.slots)
   ) {
     throw new TemplateError(
       "'slots' must be a record of slot names to projected content",
-      slotsPath
+      slotsPath,
     );
   }
   for (const [name, value] of Object.entries(node.slots)) {
@@ -3716,22 +4438,22 @@ function validateSlots(
     if (!Array.isArray(value) && !isRecord(value)) {
       throw new TemplateError(
         `The slot '${name}' must project an array of content nodes or a { content, slotScope? } object; got ${describeValue(value)}`,
-        slotPath
+        slotPath,
       );
     }
     if (isRecord(value)) {
-      recordShape(value, 'namedSlot', slotPath);
+      recordShape(value, "namedSlot", slotPath);
       if (value.slotScope !== undefined && !Array.isArray(value.slotScope)) {
         throw new TemplateError(
           `A named slot's 'slotScope' must be an array of binding identifiers; got ${describeValue(value.slotScope)}`,
-          `${slotPath}.slotScope`
+          `${slotPath}.slotScope`,
         );
       }
     }
   }
   for (const named of normalizeNamedSlots(node.slots)) {
     collect(() =>
-      validateNamedSlot(named, `${slotsPath}.${named.name}`, context)
+      validateNamedSlot(named, `${slotsPath}.${named.name}`, context),
     );
   }
 }
@@ -3740,31 +4462,31 @@ function validateSlots(
 function validateNamedSlot(
   named: ReturnType<typeof normalizeNamedSlots>[number],
   slotPath: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
-  if (named.name.trim() === '') {
+  if (named.name.trim() === "") {
     throw new TemplateError(
       "A 'slots' key must be a non-empty slot name",
-      slotPath
+      slotPath,
     );
   }
-  if (named.name === 'default') {
+  if (named.name === "default") {
     throw new TemplateError(
       "'slots' fills named slots only; project the default slot through the element's children, with 'slotScope' for a scoped one",
-      slotPath
+      slotPath,
     );
   }
   if (!Array.isArray(named.content) || named.content.length === 0) {
     throw new TemplateError(
       `The slot '${named.name}' must project a non-empty array of content nodes`,
-      `${slotPath}.content`
+      `${slotPath}.content`,
     );
   }
   named.slotScope.forEach((name, index) => {
-    if (typeof name !== 'string' || !IDENTIFIER_PATTERN.test(name)) {
+    if (typeof name !== "string" || !IDENTIFIER_PATTERN.test(name)) {
       throw new TemplateError(
         "Each 'slotScope' entry must be a valid identifier",
-        `${slotPath}.slotScope[${index}]`
+        `${slotPath}.slotScope[${index}]`,
       );
     }
   });
@@ -3773,27 +4495,32 @@ function validateNamedSlot(
 
 interface AttributeRules {
   /**
-   * False inside `conditionalAttributes`, where `class` and `style` are
-   * literal-only - the condition is their dynamism.
+   * False inside `conditionalAttributes` and a variant, where `class` and
+   * `style` are literal-only - the condition is their dynamism.
    */
   expressionsAllowed: boolean;
+  /**
+   * Where the literal-only values sit, for the error naming it; defaults to
+   * `conditionalAttributes`.
+   */
+  place?: string;
 }
 
 function validateAttributes(
   attributes: Attributes,
   path: string,
-  rules: AttributeRules
+  rules: AttributeRules,
 ): void {
   for (const [name, value] of Object.entries(attributes)) {
     if (value === undefined) {
       continue;
     }
     collect(() => {
-      if (name === 'class') {
-        validateClass(value as Attributes['class'], `${path}.class`, rules);
-      } else if (name === 'style') {
-        validateStyle(value as Attributes['style'], `${path}.style`, rules);
-      } else if (name === '$spread') {
+      if (name === "class") {
+        validateClass(value as Attributes["class"], `${path}.class`, rules);
+      } else if (name === "style") {
+        validateStyle(value as Attributes["style"], `${path}.style`, rules);
+      } else if (name === "$spread") {
         validateSpread(value, `${path}.$spread`, rules);
       } else if (isExpressionBinding(value)) {
         validateExpression(value.$expression, `${path}.${name}`);
@@ -3812,19 +4539,19 @@ function validateAttributes(
 function validateSpread(
   value: unknown,
   path: string,
-  rules: AttributeRules
+  rules: AttributeRules,
 ): void {
   if (!rules.expressionsAllowed) {
     throw new TemplateError(
       "'$spread' is not allowed inside conditionalAttributes",
-      path
+      path,
     );
   }
   const entries = Array.isArray(value) ? value : [value];
   if (entries.length === 0) {
     throw new TemplateError(
       "'$spread' must carry an expression binding or a non-empty array of them",
-      path
+      path,
     );
   }
   entries.forEach((entry, index) => {
@@ -3832,7 +4559,7 @@ function validateSpread(
     if (!isExpressionBinding(entry)) {
       throw new TemplateError(
         "'$spread' values must be { $expression } bindings, not static values",
-        entryPath
+        entryPath,
       );
     }
     validateExpression(entry.$expression, entryPath);
@@ -3840,9 +4567,9 @@ function validateSpread(
 }
 
 function validateClass(
-  value: Attributes['class'],
+  value: Attributes["class"],
   path: string,
-  rules: AttributeRules
+  rules: AttributeRules,
 ): void {
   const entries = Array.isArray(value) ? value : [value];
   entries.forEach((entry, index) => {
@@ -3852,8 +4579,8 @@ function validateClass(
     const entryPath = Array.isArray(value) ? `${path}[${index}]` : path;
     if (!rules.expressionsAllowed) {
       throw new TemplateError(
-        "Expression bindings are not allowed on 'class' inside conditionalAttributes; the condition is the dynamism",
-        entryPath
+        `Expression bindings are not allowed on 'class' inside ${rules.place ?? "conditionalAttributes"}; the condition is the dynamism`,
+        entryPath,
       );
     }
     validateExpression(entry.$expression, entryPath);
@@ -3861,27 +4588,27 @@ function validateClass(
 }
 
 function validateStyle(
-  value: Attributes['style'],
+  value: Attributes["style"],
   path: string,
-  rules: AttributeRules
+  rules: AttributeRules,
 ): void {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TemplateError(
       `'style' must be a style object, such as { paddingLeft: '2ch' }; ${
-        typeof value === 'string' ? 'a string' : `'${String(value)}'`
+        typeof value === "string" ? "a string" : `'${String(value)}'`
       } is not one`,
-      path
+      path,
     );
   }
-  if ('$expression' in value) {
+  if ("$expression" in value) {
     // A whole-object style expression may coexist with static properties,
     // includes, nested selectors, and per-property expressions: validate it
     // here, then fall through to validate the remaining keys as an ordinary
     // style object (which skips the string-valued `$expression` key).
     if (!rules.expressionsAllowed) {
       throw new TemplateError(
-        "Expression bindings are not allowed on 'style' inside conditionalAttributes; the condition is the dynamism",
-        path
+        `Expression bindings are not allowed on 'style' inside ${rules.place ?? "conditionalAttributes"}; the condition is the dynamism`,
+        path,
       );
     }
     validateExpression((value as { $expression: unknown }).$expression, path);
@@ -3893,11 +4620,11 @@ function validateStyleObject(
   style: object,
   path: string,
   rules: AttributeRules,
-  insideSelectorBlock: boolean
+  insideSelectorBlock: boolean,
 ): void {
   for (const [key, value] of Object.entries(style)) {
     collect(() =>
-      validateStyleEntry(key, value, path, rules, insideSelectorBlock)
+      validateStyleEntry(key, value, path, rules, insideSelectorBlock),
     );
   }
 }
@@ -3908,31 +4635,57 @@ function validateStyleEntry(
   value: unknown,
   path: string,
   rules: AttributeRules,
-  insideSelectorBlock: boolean
+  insideSelectorBlock: boolean,
 ): void {
-  if (key === '$include') {
-    validateInclude(value, `${path}.${key}`);
+  if (deprecatedStatementAtRule(key) !== undefined) {
+    const problem = deprecatedStatementProblem(value);
+    if (problem !== undefined) {
+      throw new TemplateError(
+        problem.message,
+        problem.index === undefined
+          ? `${path}.${key}`
+          : `${path}.${key}[${problem.index}]`,
+      );
+    }
     return;
   }
-  if (key.startsWith('@include')) {
-    validateIncludeKey(value, `${path}.${key}`, rules);
+  // A key an extension claims is checked by the claim, and its content
+  // block as a block of styles.
+  claims ??= atRuleClaimsOf(withImpliedSass({}));
+  const claim = claims.find(
+    (candidate) =>
+      candidate.validateValue !== undefined &&
+      isAtRuleKeyOf(key, candidate.names),
+  );
+  if (claim !== undefined) {
+    const problem = claim.validateValue?.(key, value);
+    if (problem !== undefined) {
+      throw new TemplateError(problem, `${path}.${key}`);
+    }
+    if (typeof value === "object" && value !== null) {
+      validateStyleObject(value, `${path}.${key}`, rules, true);
+    }
     return;
   }
-  if (value === undefined || typeof value !== 'object' || value === null) {
+  if (isStatementKey(key, value)) {
+    validateStatementKey(key, `${path}.${key}`);
+    return;
+  }
+  if (value === undefined || typeof value !== "object" || value === null) {
     return;
   }
   const valuePath = `${path}.${key}`;
   if (isExpressionBinding(value)) {
     if (insideSelectorBlock) {
       throw new TemplateError(
-        'Expression values are not allowed inside nested selector blocks; stylesheets cannot hold runtime values',
-        valuePath
+        "Expression values are not allowed inside nested selector blocks; stylesheets cannot hold runtime values",
+        valuePath,
       );
     }
     if (!rules.expressionsAllowed) {
       throw new TemplateError(
-        "Expression bindings are not allowed on 'style' inside conditionalAttributes; the condition is the dynamism",
-        valuePath
+        `Expression bindings are not allowed on 'style' inside ${rules.place ?? "conditionalAttributes"}; the condition is the dynamism`,
+        valuePath,
       );
     }
     validateExpression(value.$expression, valuePath);
@@ -3942,60 +4695,18 @@ function validateStyleEntry(
 }
 
 /**
- * Validates an `@include ...` at-rule key's value: `true` (a no-content
- * statement) or an object (the content block, validated like a nested
- * selector block - no `$expression` inside). Any other value (a string,
- * number, array, or `false`) is a processing error. An empty object is the
- * no-content form and passes.
+ * Validates a statement at-rule key, which is written to the stylesheet as
+ * it stands and closed with `;`: it holds no `;`, `{` or `}` outside a
+ * quoted string and no line break, any of which would end the statement
+ * early or open a block.
  */
-function validateIncludeKey(
-  value: unknown,
-  path: string,
-  rules: AttributeRules
-): void {
-  if (value === true) {
-    return;
-  }
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !isExpressionBinding(value)
-  ) {
-    validateStyleObject(value, path, rules, true);
-    return;
-  }
-  throw new TemplateError(
-    "An '@include' value must be `true` (a no-content statement) or an object (a content block)",
-    path
-  );
-}
-
-/**
- * Validates a `$include` value: a non-empty string, or an array of
- * non-empty strings (several `@include` statements in authored order). The
- * statements themselves are opaque source - checked for non-emptiness,
- * never parsed.
- *
- * @deprecated `$include` is superseded by `@include ...` at-rule keys; this
- *   validation supports the deprecation window.
- */
-function validateInclude(value: unknown, path: string): void {
-  const statements = Array.isArray(value) ? value : [value];
-  if (statements.length === 0) {
+function validateStatementKey(key: string, path: string): void {
+  if (/[;{}\r\n]/.test(key.replace(/'[^'\r\n]*'|"[^"\r\n]*"/g, ""))) {
     throw new TemplateError(
-      "A '$include' value must be a non-empty string or array of strings",
-      path
+      `The statement at-rule '${key.replace(/\s+/g, " ")}' holds ';', '{', '}' or a line break, which would end the statement or open a block; a statement is one at-rule, written as its key followed by ';'`,
+      path,
     );
   }
-  statements.forEach((statement, index) => {
-    if (typeof statement !== 'string' || statement.trim() === '') {
-      throw new TemplateError(
-        "A '$include' statement must be a non-empty string",
-        Array.isArray(value) ? `${path}[${index}]` : path
-      );
-    }
-  });
 }
 
 function validateText(node: TextNode, path: string): void {
@@ -4004,7 +4715,7 @@ function validateText(node: TextNode, path: string): void {
   if (hasContent === hasExpression) {
     throw new TemplateError(
       "A text node must have exactly one of 'content' | 'expression'",
-      path
+      path,
     );
   }
   if (hasExpression) {
@@ -4015,12 +4726,12 @@ function validateText(node: TextNode, path: string): void {
 function validateConditional(
   node: ConditionalNode,
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
   if (node.conditions.length === 0) {
     throw new TemplateError(
       "A conditional must contain at least an 'if' branch",
-      `${path}.conditions`
+      `${path}.conditions`,
     );
   }
 
@@ -4028,7 +4739,7 @@ function validateConditional(
     const branchPath = `${path}.conditions[${index}]`;
     if (
       !isRecord(branch) ||
-      recordShape(branch, 'branch', branchPath).malformed
+      recordShape(branch, "branch", branchPath).malformed
     ) {
       return;
     }
@@ -4037,8 +4748,8 @@ function validateConditional(
         branch,
         index,
         index === node.conditions.length - 1,
-        branchPath
-      )
+        branchPath,
+      ),
     );
     validateProps(branch.props, `${branchPath}.props`);
     validateChildren(branch.children, `${branchPath}.children`, context);
@@ -4050,41 +4761,41 @@ function validateConditional(
  * condition; see {@link validateConditional}.
  */
 function validateBranchSequence(
-  branch: ConditionalNode['conditions'][number],
+  branch: ConditionalNode["conditions"][number],
   index: number,
   isLast: boolean,
-  branchPath: string
+  branchPath: string,
 ): void {
-  if (index === 0 && branch.statement !== 'if') {
+  if (index === 0 && branch.statement !== "if") {
     throw new TemplateError(
       `A conditional must start with an 'if' branch, found '${branch.statement}'`,
-      branchPath
+      branchPath,
     );
   }
-  if (index > 0 && branch.statement === 'if') {
+  if (index > 0 && branch.statement === "if") {
     throw new TemplateError(
       "Only the first branch of a conditional may be 'if'",
-      branchPath
+      branchPath,
     );
   }
-  if (branch.statement === 'else' && !isLast) {
+  if (branch.statement === "else" && !isLast) {
     throw new TemplateError(
       "An 'else' branch must be the last branch of a conditional",
-      branchPath
+      branchPath,
     );
   }
 
-  if (branch.statement === 'else') {
+  if (branch.statement === "else") {
     if (branch.condition !== undefined) {
       throw new TemplateError(
         "An 'else' branch must not have a condition",
-        branchPath
+        branchPath,
       );
     }
   } else if (branch.condition === undefined) {
     throw new TemplateError(
       `An '${branch.statement}' branch requires a condition`,
-      branchPath
+      branchPath,
     );
   } else {
     validateExpression(branch.condition, `${branchPath}.condition`);
@@ -4094,7 +4805,7 @@ function validateBranchSequence(
 function validateIteration(
   node: IterationNode,
   path: string,
-  context: ValidationContext
+  context: ValidationContext,
 ): void {
   collect(() => validateExpression(node.items, `${path}.items`));
   if (node.key !== undefined) {
@@ -4105,8 +4816,8 @@ function validateIteration(
 }
 
 function validateExpression(expression: unknown, path: string): void {
-  if (typeof expression !== 'string' || expression.trim() === '') {
-    throw new TemplateError('Expressions must be non-empty strings', path);
+  if (typeof expression !== "string" || expression.trim() === "") {
+    throw new TemplateError("Expressions must be non-empty strings", path);
   }
 }
 
@@ -4122,7 +4833,7 @@ const ASSIGNMENT_OPERATOR = /^(?:\*\*|<<|>>>|>>|&&|\|\||\?\?|[-+*/%&|^])?=$/;
  */
 function writtenNames(
   script: string,
-  names: ReadonlyMap<string, string>
+  names: ReadonlyMap<string, string>,
 ): string[] {
   if (names.size === 0) {
     return [];
@@ -4133,18 +4844,18 @@ function writtenNames(
   // The punctuators directly after `index`, joined while adjacent.
   const operatorAfter = (index: number): string => {
     let cursor = index + 1;
-    while (tokens[cursor]?.kind === 'space') {
+    while (tokens[cursor]?.kind === "space") {
       cursor += 1;
     }
-    let operator = '';
-    while (tokens[cursor]?.kind === 'punctuator') {
+    let operator = "";
+    while (tokens[cursor]?.kind === "punctuator") {
       operator += tokens[cursor].text;
       cursor += 1;
-      if (operator.endsWith('=')) {
+      if (operator.endsWith("=")) {
         break;
       }
     }
-    return tokens[cursor]?.kind === 'punctuator' &&
+    return tokens[cursor]?.kind === "punctuator" &&
       /^[=>]/.test(tokens[cursor].text)
       ? operator + tokens[cursor].text
       : operator;
@@ -4159,10 +4870,10 @@ function writtenNames(
       return;
     }
     let before = index - 1;
-    while (tokens[before]?.kind === 'space') {
+    while (tokens[before]?.kind === "space") {
       before -= 1;
     }
-    if (tokens[before]?.text === 'typeof') {
+    if (tokens[before]?.text === "typeof") {
       // A type query, as in `let snapshot: typeof name = ...`.
       return;
     }
@@ -4170,7 +4881,7 @@ function writtenNames(
     // The run of adjacent `+` or `-` tokens on one side of the name.
     const run = (offset: number): number => {
       const sign = tokens[index + offset]?.text;
-      if (sign !== '+' && sign !== '-') {
+      if (sign !== "+" && sign !== "-") {
         return 0;
       }
       let length = 0;

@@ -19,7 +19,7 @@ const FUNCTION_LITERAL =
   /^(?:(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]*?)?=>|(?:async\s+)?function\b)/;
 
 /** The name of the generated helper a wrapper calls a handler through. */
-export const INVOKE_HANDLER = 'invokeHandler';
+export const INVOKE_HANDLER = "invokeHandler";
 
 /**
  * The generated helper a scripted target declares where a wrapper calls a
@@ -35,17 +35,17 @@ export const INVOKE_HANDLER = 'invokeHandler';
 export function invokeHandlerDeclaration(): string {
   return [
     `function ${INVOKE_HANDLER}<Arguments extends unknown[]>(`,
-    '  handler:',
-    '    | ((...args: [Arguments][Arguments extends unknown ? 0 : never]) => unknown)',
-    '    | undefined',
-    '    | null,',
-    '  ...args: Arguments',
-    '): void {',
+    "  handler:",
+    "    | ((...args: [Arguments][Arguments extends unknown ? 0 : never]) => unknown)",
+    "    | undefined",
+    "    | null,",
+    "  ...args: Arguments",
+    "): void {",
     "  if (typeof handler === 'function') {",
-    '    handler(...args);',
-    '  }',
-    '}',
-  ].join('\n');
+    "    handler(...args);",
+    "  }",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -74,7 +74,7 @@ export function usesInvokeHandler(code: string): boolean {
  * boundHandler('handlers.save'); // 'handlers.save?.bind(handlers)'
  */
 export function boundHandler(path: string): string {
-  const dot = path.lastIndexOf('.');
+  const dot = path.lastIndexOf(".");
   return dot === -1 ? path : `${path}?.bind(${path.slice(0, dot)})`;
 }
 

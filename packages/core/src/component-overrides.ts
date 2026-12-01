@@ -1,9 +1,9 @@
 import type {
   ComponentExtensionOverride,
   PropDefinition,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import type { NormalizedComponent } from './normalize';
+import type { NormalizedComponent } from "./normalize";
 
 /**
  * Applies a component-level extension override block to a component.
@@ -24,11 +24,13 @@ import type { NormalizedComponent } from './normalize';
  */
 export function resolveComponentOverrides(
   component: NormalizedComponent,
-  extensionKey: string
+  extensionKey: string,
 ): NormalizedComponent {
   return applyComponentOverride(
     component,
-    component.extensions[extensionKey] as ComponentExtensionOverride | undefined
+    component.extensions[extensionKey] as
+      | ComponentExtensionOverride
+      | undefined,
   );
 }
 
@@ -51,7 +53,7 @@ export function resolveComponentOverrides(
  */
 export function applyComponentOverride(
   component: NormalizedComponent,
-  override: ComponentExtensionOverride | undefined
+  override: ComponentExtensionOverride | undefined,
 ): NormalizedComponent {
   if (override === undefined) {
     return component;
@@ -62,7 +64,7 @@ export function applyComponentOverride(
     script: mergeText(
       component.script,
       override.script,
-      override.scriptStrategy
+      override.scriptStrategy,
     ),
     style: mergeText(component.style, override.style, override.styleStrategy),
     props: mergeProps(component.props, override),
@@ -71,12 +73,12 @@ export function applyComponentOverride(
 
 function mergeImports(
   base: string[],
-  override: ComponentExtensionOverride
+  override: ComponentExtensionOverride,
 ): string[] {
   if (override.imports === undefined) {
     return base;
   }
-  if (override.importsStrategy === 'replace') {
+  if (override.importsStrategy === "replace") {
     return override.imports;
   }
   const merged: string[] = [];
@@ -91,12 +93,12 @@ function mergeImports(
 function mergeText(
   base: string | undefined,
   override: string | undefined,
-  strategy: 'replace' | 'merge' | undefined
+  strategy: "replace" | "merge" | undefined,
 ): string | undefined {
   if (override === undefined) {
     return base;
   }
-  if (strategy === 'replace' || base === undefined) {
+  if (strategy === "replace" || base === undefined) {
     return override;
   }
   return `${base}\n\n${override}`;
@@ -104,12 +106,12 @@ function mergeText(
 
 function mergeProps(
   base: Record<string, PropDefinition>,
-  override: ComponentExtensionOverride
+  override: ComponentExtensionOverride,
 ): Record<string, PropDefinition> {
   if (override.props === undefined) {
     return base;
   }
-  if (override.propsStrategy === 'replace') {
+  if (override.propsStrategy === "replace") {
     return override.props;
   }
   return { ...base, ...override.props };

@@ -1,8 +1,8 @@
-import { echoGuardName } from '@js-template-engine/core/emitter';
+import { echoGuardName } from "@js-template-engine/core/emitter";
 import type {
   ReservedName,
   ReservedNameContext,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * The names a Svelte component declares itself in its `<script>`, in
@@ -12,32 +12,32 @@ import type {
  * uses `passive`, and an attached listener's element where one uses either.
  */
 export const SVELTE_RESERVED_NAMES: readonly ReservedName[] = Object.freeze([
-  { name: 'createBem', description: "Vue's and Svelte's BEM runtime import" },
-  { name: 'serializeStyleObject', description: "Svelte's style helper" },
+  { name: "createBem", description: "Vue's and Svelte's BEM runtime import" },
+  { name: "serializeStyleObject", description: "Svelte's style helper" },
   {
-    name: 'consumerStyleValue',
+    name: "consumerStyleValue",
     description: "Svelte's consumer style helper",
   },
-  { name: 'restProperties', description: "Svelte's rest" },
+  { name: "restProperties", description: "Svelte's rest" },
   {
-    name: 'once',
+    name: "once",
     description: "Svelte's once-event helper",
-    when: { eventModifiers: ['once'] },
+    when: { eventModifiers: ["once"] },
   },
   {
-    name: 'on',
+    name: "on",
     description: "Svelte's event import",
-    when: { eventModifiers: ['passive'] },
+    when: { eventModifiers: ["passive"] },
   },
   {
-    name: 'onceRan',
+    name: "onceRan",
     description: "Svelte's merged one-shot listener record",
-    when: { eventModifiers: ['once'] },
+    when: { eventModifiers: ["once"] },
   },
   {
-    name: 'listenerElement',
+    name: "listenerElement",
     description: "Svelte's attached-listener element",
-    when: { eventModifiers: ['passive', 'once'] },
+    when: { eventModifiers: ["passive", "once"] },
   },
 ]);
 
@@ -54,7 +54,7 @@ export const SVELTE_RESERVED_NAMES: readonly ReservedName[] = Object.freeze([
  * // [..., { name: 'valueEcho', description: "Svelte's echo guard of 'value'", when: 'twoWay', ... }]
  */
 export function svelteReservedNames(
-  context: ReservedNameContext
+  context: ReservedNameContext,
 ): ReservedName[] {
   const names: ReservedName[] = [...SVELTE_RESERVED_NAMES];
   for (const { name, local, relayed } of context.twoWayProps) {
@@ -62,7 +62,7 @@ export function svelteReservedNames(
     names.push({
       name: echoGuardName(local),
       description: `Svelte's echo guard of the relayed prop '${name}'`,
-      when: 'twoWay',
+      when: "twoWay",
       readable: false,
       path: `props.${name}`,
     });

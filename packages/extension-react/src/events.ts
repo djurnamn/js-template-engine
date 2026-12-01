@@ -1,9 +1,9 @@
 import {
   isKeyEventModifier,
   keyGuardStatement,
-} from '@js-template-engine/core';
-import { handlerCallStatement } from '@js-template-engine/core/emitter';
-import type { EventDefinition, Warning } from '@js-template-engine/types';
+} from "@js-template-engine/core";
+import { handlerCallStatement } from "@js-template-engine/core/emitter";
+import type { EventDefinition, Warning } from "@js-template-engine/types";
 
 /**
  * React's event props for every intrinsic element, as `@types/react`
@@ -13,93 +13,93 @@ import type { EventDefinition, Warning } from '@js-template-engine/types';
  * `onBlur`, which React attaches to the bubbling `focusin` and `focusout`.
  */
 const REACT_EVENT_PROPERTY_NAMES = [
-  'onAbort',
-  'onAnimationEnd',
-  'onAnimationIteration',
-  'onAnimationStart',
-  'onAuxClick',
-  'onBeforeInput',
-  'onBeforeToggle',
-  'onBlur',
-  'onCanPlay',
-  'onCanPlayThrough',
-  'onChange',
-  'onClick',
-  'onCompositionEnd',
-  'onCompositionStart',
-  'onCompositionUpdate',
-  'onContextMenu',
-  'onCopy',
-  'onCut',
-  'onDoubleClick',
-  'onDrag',
-  'onDragEnd',
-  'onDragEnter',
-  'onDragExit',
-  'onDragLeave',
-  'onDragOver',
-  'onDragStart',
-  'onDrop',
-  'onDurationChange',
-  'onEmptied',
-  'onEncrypted',
-  'onEnded',
-  'onError',
-  'onFocus',
-  'onGotPointerCapture',
-  'onInput',
-  'onInvalid',
-  'onKeyDown',
-  'onKeyPress',
-  'onKeyUp',
-  'onLoad',
-  'onLoadStart',
-  'onLoadedData',
-  'onLoadedMetadata',
-  'onLostPointerCapture',
-  'onMouseDown',
-  'onMouseEnter',
-  'onMouseLeave',
-  'onMouseMove',
-  'onMouseOut',
-  'onMouseOver',
-  'onMouseUp',
-  'onPaste',
-  'onPause',
-  'onPlay',
-  'onPlaying',
-  'onPointerCancel',
-  'onPointerDown',
-  'onPointerEnter',
-  'onPointerLeave',
-  'onPointerMove',
-  'onPointerOut',
-  'onPointerOver',
-  'onPointerUp',
-  'onProgress',
-  'onRateChange',
-  'onReset',
-  'onScroll',
-  'onScrollEnd',
-  'onSeeked',
-  'onSeeking',
-  'onSelect',
-  'onStalled',
-  'onSubmit',
-  'onSuspend',
-  'onTimeUpdate',
-  'onToggle',
-  'onTouchCancel',
-  'onTouchEnd',
-  'onTouchMove',
-  'onTouchStart',
-  'onTransitionCancel',
-  'onTransitionEnd',
-  'onTransitionRun',
-  'onTransitionStart',
-  'onVolumeChange',
-  'onWaiting',
-  'onWheel',
+  "onAbort",
+  "onAnimationEnd",
+  "onAnimationIteration",
+  "onAnimationStart",
+  "onAuxClick",
+  "onBeforeInput",
+  "onBeforeToggle",
+  "onBlur",
+  "onCanPlay",
+  "onCanPlayThrough",
+  "onChange",
+  "onClick",
+  "onCompositionEnd",
+  "onCompositionStart",
+  "onCompositionUpdate",
+  "onContextMenu",
+  "onCopy",
+  "onCut",
+  "onDoubleClick",
+  "onDrag",
+  "onDragEnd",
+  "onDragEnter",
+  "onDragExit",
+  "onDragLeave",
+  "onDragOver",
+  "onDragStart",
+  "onDrop",
+  "onDurationChange",
+  "onEmptied",
+  "onEncrypted",
+  "onEnded",
+  "onError",
+  "onFocus",
+  "onGotPointerCapture",
+  "onInput",
+  "onInvalid",
+  "onKeyDown",
+  "onKeyPress",
+  "onKeyUp",
+  "onLoad",
+  "onLoadStart",
+  "onLoadedData",
+  "onLoadedMetadata",
+  "onLostPointerCapture",
+  "onMouseDown",
+  "onMouseEnter",
+  "onMouseLeave",
+  "onMouseMove",
+  "onMouseOut",
+  "onMouseOver",
+  "onMouseUp",
+  "onPaste",
+  "onPause",
+  "onPlay",
+  "onPlaying",
+  "onPointerCancel",
+  "onPointerDown",
+  "onPointerEnter",
+  "onPointerLeave",
+  "onPointerMove",
+  "onPointerOut",
+  "onPointerOver",
+  "onPointerUp",
+  "onProgress",
+  "onRateChange",
+  "onReset",
+  "onScroll",
+  "onScrollEnd",
+  "onSeeked",
+  "onSeeking",
+  "onSelect",
+  "onStalled",
+  "onSubmit",
+  "onSuspend",
+  "onTimeUpdate",
+  "onToggle",
+  "onTouchCancel",
+  "onTouchEnd",
+  "onTouchMove",
+  "onTouchStart",
+  "onTransitionCancel",
+  "onTransitionEnd",
+  "onTransitionRun",
+  "onTransitionStart",
+  "onVolumeChange",
+  "onWaiting",
+  "onWheel",
 ] as const;
 
 /**
@@ -108,10 +108,10 @@ const REACT_EVENT_PROPERTY_NAMES = [
  * builds from `mouseover`/`mouseout` (`pointerover`/`pointerout`).
  */
 const PROPERTIES_WITHOUT_CAPTURE_LISTENER = new Set([
-  'onMouseEnter',
-  'onMouseLeave',
-  'onPointerEnter',
-  'onPointerLeave',
+  "onMouseEnter",
+  "onMouseLeave",
+  "onPointerEnter",
+  "onPointerLeave",
 ]);
 
 /**
@@ -119,10 +119,10 @@ const PROPERTIES_WITHOUT_CAPTURE_LISTENER = new Set([
  * `@types/react` does not declare, so a capture binding is untyped.
  */
 const PROPERTIES_WITH_UNTYPED_CAPTURE = new Set([
-  'onBeforeToggle',
-  'onCancel',
-  'onClose',
-  'onToggle',
+  "onBeforeToggle",
+  "onCancel",
+  "onClose",
+  "onToggle",
 ]);
 
 /**
@@ -140,27 +140,27 @@ const ELEMENT_EVENT_PROPERTIES: ReadonlyMap<
   }
 > = new Map([
   [
-    'cancel',
+    "cancel",
     {
-      property: 'onCancel',
-      typedOn: new Set(['dialog']),
+      property: "onCancel",
+      typedOn: new Set(["dialog"]),
       untypedOn: new Set<string>(),
     },
   ],
   [
-    'close',
+    "close",
     {
-      property: 'onClose',
-      typedOn: new Set(['dialog']),
+      property: "onClose",
+      typedOn: new Set(["dialog"]),
       untypedOn: new Set<string>(),
     },
   ],
   [
-    'resize',
+    "resize",
     {
-      property: 'onResize',
-      typedOn: new Set(['video']),
-      untypedOn: new Set(['audio']),
+      property: "onResize",
+      typedOn: new Set(["video"]),
+      untypedOn: new Set(["audio"]),
     },
   ],
 ]);
@@ -175,14 +175,14 @@ const REACT_EVENT_PROPERTIES: ReadonlyMap<string, string> = new Map([
   ...REACT_EVENT_PROPERTY_NAMES.map((property): [string, string] => [
     property.slice(2).toLowerCase(),
     property,
-  ]).filter(([eventName]) => eventName !== 'doubleclick'),
-  ['dblclick', 'onDoubleClick'],
-  ['focusin', 'onFocus'],
-  ['focusout', 'onBlur'],
+  ]).filter(([eventName]) => eventName !== "doubleclick"),
+  ["dblclick", "onDoubleClick"],
+  ["focusin", "onFocus"],
+  ["focusout", "onBlur"],
 ]);
 
 /** The name of the generated handler-composition helper. */
-export const COMPOSE_HELPER_NAME = 'composeEventHandlers';
+export const COMPOSE_HELPER_NAME = "composeEventHandlers";
 
 /**
  * The generated handler-composition helper: composes the consumer's handler
@@ -205,31 +205,31 @@ export const COMPOSE_HELPER_NAME = 'composeEventHandlers';
 export function composeEventHandlersDeclaration(): string {
   return [
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: EventType) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined;',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: EventType) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined;",
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: any) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined;',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: any) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined;",
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: EventType) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined {',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: EventType) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined {",
     "  if (typeof consumerHandler !== 'function') {",
-    '    return templateHandler ?? undefined;',
-    '  }',
+    "    return templateHandler ?? undefined;",
+    "  }",
     "  if (typeof templateHandler !== 'function') {",
-    '    return consumerHandler;',
-    '  }',
-    '  return (event) => {',
-    '    consumerHandler(event);',
-    '    if (!(event as { defaultPrevented?: unknown } | null)?.defaultPrevented) {',
-    '      templateHandler(event);',
-    '    }',
-    '  };',
-    '}',
-  ].join('\n');
+    "    return consumerHandler;",
+    "  }",
+    "  return (event) => {",
+    "    consumerHandler(event);",
+    "    if (!(event as { defaultPrevented?: unknown } | null)?.defaultPrevented) {",
+    "      templateHandler(event);",
+    "    }",
+    "  };",
+    "}",
+  ].join("\n");
 }
 
 /** A rendered JSX event prop: `onClick` + the handler expression. */
@@ -252,7 +252,7 @@ export function eventProp(
   event: EventDefinition,
   nodePath: string,
   warnings: Warning[],
-  intrinsicTag?: string
+  intrinsicTag?: string,
 ): EventProp {
   warnUnsupportedModifiers(event, nodePath, warnings);
   warnUnknownEvent(event, nodePath, intrinsicTag, warnings);
@@ -264,7 +264,7 @@ export function eventProp(
   }
   return {
     name,
-    expression: `(event) => { ${eventStatements(event).join(' ')} }`,
+    expression: `(event) => { ${eventStatements(event).join(" ")} }`,
   };
 }
 
@@ -286,7 +286,7 @@ export function eventProps(
   events: EventDefinition[],
   path: string,
   warnings: Warning[],
-  intrinsicTag?: string
+  intrinsicTag?: string,
 ): EventProp[] {
   const groups = new Map<string, number[]>();
   events.forEach((event, index) => {
@@ -308,8 +308,8 @@ export function eventProps(
           events[index],
           `${path}.events[${index}]`,
           warnings,
-          intrinsicTag
-        )
+          intrinsicTag,
+        ),
       );
       continue;
     }
@@ -320,14 +320,14 @@ export function eventProps(
         event,
         `${path}.events[${index}]`,
         intrinsicTag,
-        warnings
+        warnings,
       );
-      const statements = eventStatements(event).join(' ');
+      const statements = eventStatements(event).join(" ");
       return needsIsolation(event)
         ? `((event) => { ${statements} })(event);`
         : statements;
     });
-    props.push({ name, expression: `(event) => { ${bodies.join(' ')} }` });
+    props.push({ name, expression: `(event) => { ${bodies.join(" ")} }` });
   }
   return props;
 }
@@ -336,7 +336,7 @@ export function eventProps(
 function propName(event: EventDefinition): string {
   const property =
     REACT_EVENT_PROPERTIES.get(event.name) ?? defaultProperty(event.name);
-  return event.modifiers?.includes('capture') ? `${property}Capture` : property;
+  return event.modifiers?.includes("capture") ? `${property}Capture` : property;
 }
 
 /**
@@ -353,7 +353,7 @@ function warnUnknownEvent(
   event: EventDefinition,
   nodePath: string,
   intrinsicTag: string | undefined,
-  warnings: Warning[]
+  warnings: Warning[],
 ): void {
   if (intrinsicTag === undefined) {
     return;
@@ -380,7 +380,7 @@ function warnUnknownEvent(
     });
     return;
   }
-  if (event.modifiers?.includes('capture') !== true) {
+  if (event.modifiers?.includes("capture") !== true) {
     return;
   }
   if (PROPERTIES_WITHOUT_CAPTURE_LISTENER.has(property)) {
@@ -412,7 +412,7 @@ function eventStatements(event: EventDefinition): string[] {
  */
 function needsIsolation(event: EventDefinition): boolean {
   return (event.modifiers ?? []).some(
-    (modifier) => modifier === 'self' || isKeyEventModifier(modifier)
+    (modifier) => modifier === "self" || isKeyEventModifier(modifier),
   );
 }
 
@@ -420,10 +420,10 @@ function needsIsolation(event: EventDefinition): boolean {
 function warnUnsupportedModifiers(
   event: EventDefinition,
   nodePath: string,
-  warnings: Warning[]
+  warnings: Warning[],
 ): void {
   for (const modifier of event.modifiers ?? []) {
-    if (modifier === 'once' || modifier === 'passive') {
+    if (modifier === "once" || modifier === "passive") {
       warnings.push({
         message: `The '${modifier}' modifier is not supported in React output`,
         nodePath,
@@ -447,12 +447,12 @@ function guardStatements(event: EventDefinition): string[] {
     }
   }
   for (const modifier of modifiers) {
-    if (modifier === 'self') {
-      guards.push('if (event.target !== event.currentTarget) return;');
-    } else if (modifier === 'prevent') {
-      guards.push('event.preventDefault();');
-    } else if (modifier === 'stop') {
-      guards.push('event.stopPropagation();');
+    if (modifier === "self") {
+      guards.push("if (event.target !== event.currentTarget) return;");
+    } else if (modifier === "prevent") {
+      guards.push("event.preventDefault();");
+    } else if (modifier === "stop") {
+      guards.push("event.stopPropagation();");
     }
   }
   return guards;

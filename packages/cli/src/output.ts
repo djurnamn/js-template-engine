@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
-import type { OutputFile } from '@js-template-engine/types';
+import type { OutputFile } from "@js-template-engine/types";
 
 /**
  * Writes generated output files under the output directory.
@@ -14,7 +14,7 @@ import type { OutputFile } from '@js-template-engine/types';
  */
 export function writeOutputFiles(
   files: OutputFile[],
-  outputDirectory: string
+  outputDirectory: string,
 ): string[] {
   return files.map((file) => {
     const filePath = join(outputDirectory, file.path);

@@ -1,0 +1,68 @@
+{
+  "name": "@js-template-engine/html-importer",
+  "version": "2.4.0",
+  "description": "HTML importer for the JS Template Engine: reads static HTML and its stylesheet into a data-defined component template for a person to finish",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "clean": "rimraf dist",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
+  },
+  "dependencies": {
+    "@js-template-engine/core": "workspace:^",
+    "@js-template-engine/extension-bem": "workspace:^",
+    "@js-template-engine/extension-suit": "workspace:^",
+    "@js-template-engine/stylesheet-loader": "workspace:^",
+    "@js-template-engine/types": "workspace:^",
+    "parse5": "^7.2.0",
+    "postcss": "^8.5.15",
+    "postcss-selector-parser": "^7.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djurnamn/js-template-engine.git",
+    "directory": "packages/html-importer"
+  },
+  "keywords": [
+    "js-template-engine",
+    "html",
+    "import",
+    "template",
+    "bem",
+    "suit"
+  ],
+  "author": "Björn Djurnamn <bjorn@djurnamn.co>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/djurnamn/js-template-engine/issues"
+  },
+  "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/html-importer",
+  "devDependencies": {
+    "@js-template-engine/extension-react": "workspace:^",
+    "@js-template-engine/extension-sass": "workspace:^",
+    "@js-template-engine/extension-svelte": "workspace:^",
+    "@js-template-engine/extension-vue": "workspace:^",
+    "@types/node": "^20.0.0",
+    "prettier": "^3.5.3",
+    "rimraf": "^5.0.5",
+    "sass": "^1.101.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.6.1"
+  }
+}

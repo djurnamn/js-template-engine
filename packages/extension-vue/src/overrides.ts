@@ -2,7 +2,7 @@ import type {
   AttributeOverrides,
   ComponentExtensionOverride,
   EventDefinition,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * Node-level overrides for the Vue extension, carried under
@@ -61,7 +61,7 @@ export interface VueComponentOverride extends ComponentExtensionOverride {
   model?: string;
 }
 
-declare module '@js-template-engine/types' {
+declare module "@js-template-engine/types" {
   interface ExtensionOverrides {
     vue?: VueNodeOverrides;
   }

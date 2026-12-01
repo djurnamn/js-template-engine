@@ -1,9 +1,9 @@
-import type { PropDefinition, TemplateNode } from '@js-template-engine/types';
+import type { PropDefinition, TemplateNode } from "@js-template-engine/types";
 
-import { GENERATED_ID_NEXT_NAME, GENERATED_ID_NAME } from './declared-ids';
-import { topLevelDeclarations } from './expression-scope';
-import { isEngineReservedName } from './reserved-names';
-import { visitNodes } from './traverse';
+import { GENERATED_ID_NEXT_NAME, GENERATED_ID_NAME } from "./declared-ids";
+import { topLevelDeclarations } from "./expression-scope";
+import { isEngineReservedName } from "./reserved-names";
+import { visitNodes } from "./traverse";
 
 /**
  * Normalizes a slot name to the identifier its prop or snippet takes in
@@ -17,14 +17,14 @@ import { visitNodes } from './traverse';
 export function normalizeSlotName(name: string): string {
   const segments = name
     .split(/[^A-Za-z0-9$]+/)
-    .filter((segment) => segment !== '');
+    .filter((segment) => segment !== "");
   const camelCased = segments
     .map((segment, index) =>
       index === 0
         ? segment
-        : `${segment.charAt(0).toUpperCase()}${segment.slice(1)}`
+        : `${segment.charAt(0).toUpperCase()}${segment.slice(1)}`,
     )
-    .join('');
+    .join("");
   return /^\d/.test(camelCased) ? `_${camelCased}` : camelCased;
 }
 
@@ -42,54 +42,54 @@ export function isIdentifier(text: string): boolean {
 
 /** Words that cannot name a local binding in a module, which is strict code. */
 const RESERVED_WORDS = new Set([
-  'arguments',
-  'await',
-  'break',
-  'case',
-  'catch',
-  'class',
-  'const',
-  'continue',
-  'debugger',
-  'default',
-  'delete',
-  'do',
-  'else',
-  'enum',
-  'eval',
-  'export',
-  'extends',
-  'false',
-  'finally',
-  'for',
-  'function',
-  'if',
-  'implements',
-  'import',
-  'in',
-  'instanceof',
-  'interface',
-  'let',
-  'new',
-  'null',
-  'package',
-  'private',
-  'protected',
-  'public',
-  'return',
-  'static',
-  'super',
-  'switch',
-  'this',
-  'throw',
-  'true',
-  'try',
-  'typeof',
-  'var',
-  'void',
-  'while',
-  'with',
-  'yield',
+  "arguments",
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "eval",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
 ]);
 
 /**
@@ -123,14 +123,14 @@ export function isBindableName(name: string): boolean {
 export function localAlias(
   name: string,
   taken: ReadonlySet<string>,
-  reserved: ReadonlySet<string> = new Set()
+  reserved: ReadonlySet<string> = new Set(),
 ): string {
-  const words = name.split(/[^\w$]+/).filter((word) => word !== '');
+  const words = name.split(/[^\w$]+/).filter((word) => word !== "");
   let alias = words
     .map((word, index) =>
-      index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1)
+      index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1),
     )
-    .join('');
+    .join("");
   if (!isIdentifier(alias)) {
     alias = `_${alias}`;
   }
@@ -173,7 +173,8 @@ export function scriptWords(script: string | undefined): Set<string> {
  * `let` or `var` binding (each identifier a destructuring pattern binds, not
  * its keys or defaults), each `function`, `class` and `enum` name, each
  * import binding and each legacy Svelte reactive declaration
- * (`$: name = ...`). Comments are skipped. A declaration inside a function
+ * (`$: name = ...`, and each name of a destructuring one, `$: ({ name } =
+ * ...)`). Comments are skipped. A declaration inside a function
  * body, block or callback is that scope's own and is not read.
  *
  * @param script - The script, or `undefined` for none.
@@ -187,13 +188,48 @@ export function scriptDeclarations(script: string | undefined): Set<string> {
     return new Set();
   }
   const names = topLevelDeclarations(script);
-  const source = script.replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, ' ');
+  const source = script.replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, " ");
   for (const match of source.matchAll(
-    /(?:^|[;\n])\s*\$:\s*([A-Za-z_$][\w$]*)\s*=(?!=)/g
+    /(?:^|[;\n])\s*\$:\s*([A-Za-z_$][\w$]*)\s*=(?!=)/g,
   )) {
     names.add(match[1]);
   }
+  // A destructuring reactive assignment, `$: ({ a, b: c } = value);` or
+  // `$: [a, b] = value;`, declares each name its pattern binds.
+  for (const match of source.matchAll(
+    /(?:^|[;\n])\s*\$:\s*(\(\s*)?(?=[{[])/g,
+  )) {
+    const start = match.index + match[0].length;
+    const end = balancedEnd(source, start);
+    if (end === undefined) continue;
+    const rest = source.slice(end);
+    if (!/^\s*=(?!=)/.test(rest)) continue;
+    for (const name of topLevelDeclarations(
+      `let ${source.slice(start, end)} = undefined;`,
+    )) {
+      names.add(name);
+    }
+  }
   return names;
+}
+
+/**
+ * The index just past the bracket group opening at the index (`{...}` or
+ * `[...]`), or `undefined` when it does not close. Strings are not read,
+ * so a bracket inside one counts; a group that reads wrong is left out.
+ */
+function balancedEnd(source: string, start: number): number | undefined {
+  let depth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === "{" || character === "[" || character === "(") {
+      depth += 1;
+    } else if (character === "}" || character === "]" || character === ")") {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return undefined;
 }
 
 /** The parts of a component {@link propAliases} keeps an alias clear of. */
@@ -241,7 +277,7 @@ export interface PropAliasScope {
  */
 export function propAliases(
   propNames: readonly string[],
-  scope: PropAliasScope = {}
+  scope: PropAliasScope = {},
 ): Map<string, string> {
   const taken = aliasTakenNames(propNames, scope);
   const aliases = new Map<string, string>();
@@ -280,11 +316,11 @@ export function scriptShadowedPropAliases(
   propNames: readonly string[],
   scripts: ReadonlyArray<string | undefined>,
   aliases: ReadonlyMap<string, string>,
-  scope: PropAliasScope = {}
+  scope: PropAliasScope = {},
 ): Map<string, string> {
   const declared = new Set<string>();
   for (const script of scripts) {
-    if (typeof script === 'string') {
+    if (typeof script === "string") {
       for (const name of topLevelDeclarations(script)) {
         declared.add(name);
       }
@@ -317,26 +353,26 @@ export function scriptShadowedPropAliases(
  */
 function aliasTakenNames(
   propNames: readonly string[],
-  scope: PropAliasScope
+  scope: PropAliasScope,
 ): Set<string> {
   const taken = new Set(propNames);
-  visitNodes(scope.children ?? [], '', (node) => {
-    if (node.type === 'slot') {
+  visitNodes(scope.children ?? [], "", (node) => {
+    if (node.type === "slot") {
       taken.add(
-        node.name === undefined ? 'children' : normalizeSlotName(node.name)
+        node.name === undefined ? "children" : normalizeSlotName(node.name),
       );
     }
   });
   const scripts = [
     scope.script,
     ...Object.values(scope.extensions ?? {}).map((override) =>
-      typeof override === 'object' && override !== null
+      typeof override === "object" && override !== null
         ? (override as { script?: unknown }).script
-        : undefined
+        : undefined,
     ),
   ];
   for (const script of scripts) {
-    if (typeof script === 'string') {
+    if (typeof script === "string") {
       for (const word of scriptWords(script)) {
         taken.add(word);
       }
@@ -344,10 +380,10 @@ function aliasTakenNames(
   }
   for (const definition of Object.values(scope.props ?? {})) {
     const bindable: unknown = definition?.bindable;
-    if (typeof bindable === 'object' && bindable !== null) {
-      for (const field of ['current', 'setter'] as const) {
+    if (typeof bindable === "object" && bindable !== null) {
+      for (const field of ["current", "setter"] as const) {
         const name = (bindable as Record<string, unknown>)[field];
-        if (typeof name === 'string') {
+        if (typeof name === "string") {
           taken.add(name);
         }
       }

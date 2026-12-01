@@ -2,7 +2,7 @@ import type {
   AttributeOverrides,
   ComponentExtensionOverride,
   EventDefinition,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * Node-level overrides for the React extension, carried under
@@ -62,7 +62,7 @@ export interface ReactComponentOverride extends ComponentExtensionOverride {
   client?: boolean;
 }
 
-declare module '@js-template-engine/types' {
+declare module "@js-template-engine/types" {
   interface ExtensionOverrides {
     react?: ReactNodeOverrides;
   }

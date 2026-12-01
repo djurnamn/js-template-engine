@@ -1,17 +1,17 @@
-import type { Attributes, ExpressionBinding } from '@js-template-engine/types';
+import type { Attributes, ExpressionBinding } from "@js-template-engine/types";
 
 /**
  * Returns true when an attribute value is a dynamic `{ $expression: ... }`
  * binding rather than a static value.
  */
 export function isExpressionBinding(
-  value: unknown
+  value: unknown,
 ): value is ExpressionBinding {
   return (
-    typeof value === 'object' &&
+    typeof value === "object" &&
     value !== null &&
     !Array.isArray(value) &&
-    '$expression' in value
+    "$expression" in value
   );
 }
 
@@ -25,11 +25,11 @@ export function isExpressionBinding(
  * remaining keys normally.
  */
 export function wholeStyleExpression(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return undefined;
   }
   const expression = (value as { $expression?: unknown }).$expression;
-  return typeof expression === 'string' ? expression : undefined;
+  return typeof expression === "string" ? expression : undefined;
 }
 
 /**

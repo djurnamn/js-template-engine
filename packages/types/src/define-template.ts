@@ -1,38 +1,42 @@
-import type { ConditionalAttributes } from './attributes';
-import type { EventDefinition } from './events';
-import type { FragmentOverride } from './extension-overrides';
+import type { ConditionalAttributes } from "./attributes";
+import type { EventDefinition } from "./events";
+import type { FragmentOverride } from "./extension-overrides";
 import type {
   CommentNode,
   ComponentNode,
   ConditionalBranch,
   ConditionalNode,
+  ConditionVariant,
   DeclaredId,
   ElementNode,
   FragmentNode,
   IterationNode,
+  NodeNaming,
   PassthroughRouting,
+  PropVariant,
   SlotNode,
   Template,
   TemplateNode,
   TextNode,
-} from './template-nodes';
+  VariantStyling,
+} from "./template-nodes";
 
 /** The keys a node of the given node's `type` takes. */
-type NodeKeys<Node> = Node extends { type: 'component' }
+type NodeKeys<Node> = Node extends { type: "component" }
   ? keyof ComponentNode
-  : Node extends { type: 'element' }
+  : Node extends { type: "element" }
     ? keyof ElementNode
-    : Node extends { type: 'text' }
+    : Node extends { type: "text" }
       ? keyof TextNode
-      : Node extends { type: 'comment' }
+      : Node extends { type: "comment" }
         ? keyof CommentNode
-        : Node extends { type: 'fragment' }
+        : Node extends { type: "fragment" }
           ? keyof FragmentNode
-          : Node extends { type: 'slot' }
+          : Node extends { type: "slot" }
             ? keyof SlotNode
-            : Node extends { type: 'conditional' }
+            : Node extends { type: "conditional" }
               ? keyof ConditionalNode
-              : Node extends { type: 'iteration' }
+              : Node extends { type: "iteration" }
                 ? keyof IterationNode
                 : never;
 
@@ -44,7 +48,7 @@ type NodeKeys<Node> = Node extends { type: 'component' }
 type ExactObject<Value, Keys, NodeType = unknown> = {
   [Key in keyof Value]: Key extends Keys
     ? ExactField<Key, Value[Key], NodeType>
-    : { readonly 'unknown key, not taken by this node': Key };
+    : { readonly "unknown key, not taken by this node": Key };
 };
 
 /** Each entry of a list checked against one shape's keys. */
@@ -71,7 +75,7 @@ type ExactNode<Node> = [TemplateNode] extends [Node]
 /** A named-slot projection: a node list, or `{ content, slotScope? }`. */
 type ExactSlot<Slot> = Slot extends readonly unknown[]
   ? ExactNodes<Slot>
-  : ExactObject<Slot, 'content' | 'slotScope'>;
+  : ExactObject<Slot, "content" | "slotScope">;
 
 /** Each named slot of a `slots` map checked in turn. */
 type ExactSlots<Slots> = {
@@ -91,29 +95,57 @@ type ExactIds<Ids> = {
  * override's keys; any other node's blocks stay open to their extensions.
  */
 type ExactField<Key, Value, NodeType = unknown> = Key extends
-  | 'children'
-  | 'fallback'
-  | 'content'
+  | "children"
+  | "fallback"
+  | "content"
   ? ExactNodes<Value>
-  : Key extends 'conditions'
+  : Key extends "conditions"
     ? ExactEntries<Value, keyof ConditionalBranch>
-    : Key extends 'conditionalAttributes'
+    : Key extends "conditionalAttributes"
       ? ExactEntries<Value, keyof ConditionalAttributes>
-      : Key extends 'events'
+      : Key extends "events"
         ? ExactEntries<Value, keyof EventDefinition>
-        : Key extends 'slots'
+        : Key extends "slots"
           ? ExactSlots<Value>
-          : Key extends 'passthrough'
+          : Key extends "passthrough"
             ? Value extends object
               ? ExactObject<Value, keyof PassthroughRouting>
               : Value
-            : Key extends 'ids'
-              ? ExactIds<Value>
-              : Key extends 'extensions'
-                ? NodeType extends 'fragment'
-                  ? ExactFragmentExtensions<Value>
-                  : Value
-                : Value;
+            : Key extends "naming"
+              ? Value extends object
+                ? ExactObject<Value, keyof NodeNaming>
+                : Value
+              : Key extends "variants"
+                ? ExactVariants<Value>
+                : Key extends "otherwise"
+                  ? ExactObject<Value, keyof VariantStyling>
+                  : Key extends "values"
+                    ? ExactArms<Value>
+                    : Key extends "ids"
+                      ? ExactIds<Value>
+                      : Key extends "extensions"
+                        ? NodeType extends "fragment"
+                          ? ExactFragmentExtensions<Value>
+                          : Value
+                        : Value;
+
+/**
+ * A variant checked against its form's keys: one with a `prop` takes the
+ * prop form's, any other the condition form's.
+ */
+type ExactVariant<Entry> = Entry extends { prop: unknown }
+  ? ExactObject<Entry, keyof PropVariant>
+  : ExactObject<Entry, keyof ConditionVariant>;
+
+/** Each variant of a `variants` list checked in turn. */
+type ExactVariants<Variants> = Variants extends readonly unknown[]
+  ? { [Index in keyof Variants]: ExactVariant<Variants[Index]> }
+  : Variants;
+
+/** Each arm of a prop variant's `values` checked against an arm's keys. */
+type ExactArms<Arms> = {
+  [Value in keyof Arms]: ExactObject<Arms[Value], keyof VariantStyling>;
+};
 
 /** A fragment's `extensions`, each block checked for unknown keys. */
 type ExactFragmentExtensions<Extensions> = {
@@ -125,7 +157,7 @@ type ExactFragmentExtensions<Extensions> = {
 
 /**
  * The template with every node, conditional branch, conditional attribute
- * entry and event checked for keys its type does not define.
+ * entry, variant and event checked for keys its type does not define.
  */
 type ExactTemplate<Value> = Value extends readonly unknown[]
   ? ExactNodes<Value>
@@ -151,7 +183,7 @@ type ExactTemplate<Value> = Value extends readonly unknown[]
  * });
  */
 export function defineTemplate<T extends Template>(
-  template: T & ExactTemplate<T>
+  template: T & ExactTemplate<T>,
 ): T {
   return template;
 }

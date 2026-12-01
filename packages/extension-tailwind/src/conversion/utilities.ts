@@ -15,21 +15,22 @@ import {
   SPACING_UNIT_REM,
   TEXT_SIZES,
   TRACKING,
-} from './default-theme';
+} from "./default-theme";
 import {
   inferDataType,
   isNamedColor,
   splitTopLevel,
   type DataType,
-} from './data-types';
+} from "./data-types";
 import {
   decodeArbitraryValue,
   keptSegment,
   splitModifier,
   splitTypeHint,
-} from './parse';
-import { unsupportedUtilityName } from './unsupported-utilities';
-import type { ConversionFail } from './variants';
+} from "./parse";
+import { generatedUtilityDeclarations } from "./named-utilities";
+import { unsupportedUtilityName } from "./unsupported-utilities";
+import type { ConversionFail } from "./variants";
 
 /** CSS declarations produced by one utility, in camelCase property form. */
 export type Declarations = Record<string, string>;
@@ -66,7 +67,7 @@ type UtilityResolver = (parts: ValueParts) => Resolution;
 
 function declarations(
   properties: readonly string[],
-  value: string
+  value: string,
 ): Declarations {
   return Object.fromEntries(properties.map((property) => [property, value]));
 }
@@ -76,17 +77,17 @@ function formatNumber(value: number): string {
 }
 
 function spacingValue(raw: string, negative: boolean): string | undefined {
-  if (raw === 'px') {
-    return negative ? '-1px' : '1px';
+  if (raw === "px") {
+    return negative ? "-1px" : "1px";
   }
   if (!/^\d+(\.\d+)?$/.test(raw)) {
     return undefined;
   }
   const rem = parseFloat(raw) * SPACING_UNIT_REM;
   if (rem === 0) {
-    return '0';
+    return "0";
   }
-  return `${negative ? '-' : ''}${formatNumber(rem)}rem`;
+  return `${negative ? "-" : ""}${formatNumber(rem)}rem`;
 }
 
 function fractionValue(parts: ValueParts): string | undefined {
@@ -117,7 +118,7 @@ function arbitraryValue(parts: ValueParts): string {
 function arbitraryDataType(
   parts: ValueParts,
   routed: readonly string[],
-  types: readonly DataType[]
+  types: readonly DataType[],
 ): string | undefined {
   if (parts.dataType !== undefined) {
     return routed.includes(parts.dataType) ? parts.dataType : undefined;
@@ -147,7 +148,7 @@ function colorValue(parts: ValueParts): string | undefined {
 
 function spacingFamily(
   properties: readonly string[],
-  named: Record<string, string> = {}
+  named: Record<string, string> = {},
 ): UtilityResolver {
   return (parts) => {
     if (parts.modifier !== undefined) {
@@ -173,7 +174,7 @@ function sizingFamily(
     fractions?: boolean;
     containerScale?: boolean;
     allowNegative?: boolean;
-  } = {}
+  } = {},
 ): UtilityResolver {
   return (parts) => {
     if (parts.negative && options.allowNegative !== true) {
@@ -184,7 +185,7 @@ function sizingFamily(
     if (fraction !== undefined) {
       return declarations(
         properties,
-        parts.negative ? `calc(${fraction} * -1)` : fraction
+        parts.negative ? `calc(${fraction} * -1)` : fraction,
       );
     }
     if (parts.modifier !== undefined) {
@@ -220,7 +221,7 @@ function colorFamily(properties: readonly string[]): UtilityResolver {
 function namedFamily(
   property: string,
   values: Record<string, string>,
-  options: { arbitrary?: boolean } = {}
+  options: { arbitrary?: boolean } = {},
 ): UtilityResolver {
   return (parts) => {
     if (parts.modifier !== undefined || parts.negative) {
@@ -239,7 +240,7 @@ function namedFamily(
 function integerFamily(
   property: string,
   named: Record<string, string> = {},
-  options: { unit?: string; allowNegative?: boolean } = {}
+  options: { unit?: string; allowNegative?: boolean } = {},
 ): UtilityResolver {
   return (parts) => {
     if (parts.modifier !== undefined) {
@@ -257,30 +258,30 @@ function integerFamily(
     if (!/^\d+(\.\d+)?$/.test(parts.value)) {
       return undefined;
     }
-    const sign = parts.negative ? '-' : '';
-    return { [property]: `${sign}${parts.value}${options.unit ?? ''}` };
+    const sign = parts.negative ? "-" : "";
+    return { [property]: `${sign}${parts.value}${options.unit ?? ""}` };
   };
 }
 
 function borderSideFamily(
   widthProperties: readonly string[],
   colorProperties: readonly string[],
-  styleProperties?: readonly string[]
+  styleProperties?: readonly string[],
 ): UtilityResolver {
   return (parts) => {
     if (parts.negative) {
       return undefined;
     }
-    if (parts.value === '' && parts.modifier === undefined) {
-      return declarations(widthProperties, '1px');
+    if (parts.value === "" && parts.modifier === undefined) {
+      return declarations(widthProperties, "1px");
     }
     if (parts.arbitrary) {
       const type = arbitraryDataType(
         parts,
-        ['line-width', 'length'],
-        ['color', 'line-width', 'length']
+        ["line-width", "length"],
+        ["color", "line-width", "length"],
       );
-      if (type !== undefined && type !== 'color') {
+      if (type !== undefined && type !== "color") {
         return parts.modifier === undefined
           ? declarations(widthProperties, decodeArbitraryValue(parts.value))
           : undefined;
@@ -296,8 +297,8 @@ function borderSideFamily(
     if (
       styleProperties !== undefined &&
       parts.modifier === undefined &&
-      ['solid', 'dashed', 'dotted', 'double', 'hidden', 'none'].includes(
-        parts.value
+      ["solid", "dashed", "dotted", "double", "hidden", "none"].includes(
+        parts.value,
       )
     ) {
       return declarations(styleProperties, parts.value);
@@ -314,7 +315,7 @@ function radiusFamily(properties: readonly string[]): UtilityResolver {
     if (parts.modifier !== undefined || parts.negative) {
       return undefined;
     }
-    if (parts.value === '') {
+    if (parts.value === "") {
       return declarations(properties, BARE_RADIUS);
     }
     if (parts.arbitrary) {
@@ -330,7 +331,7 @@ function radiusFamily(properties: readonly string[]): UtilityResolver {
  * custom properties, each empty unless a utility sets it.
  */
 export const FONT_VARIANT_NUMERIC =
-  'var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,)';
+  "var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,)";
 
 /**
  * A numeric-variant utility: it sets its own custom property and composes
@@ -345,7 +346,7 @@ function numericVariant(customProperty: string, value: string): Declarations {
  * outline width reads - and `outline-style` itself, as Tailwind v4 does.
  */
 function outlineStyle(value: string): Declarations {
-  return { '--tw-outline-style': value, outlineStyle: value };
+  return { "--tw-outline-style": value, outlineStyle: value };
 }
 
 /**
@@ -355,7 +356,7 @@ function outlineStyle(value: string): Declarations {
  * fallback here keeps an outline width visible without that registration
  * or the reset rule that stands in for it.
  */
-export const OUTLINE_STYLE_REFERENCE = 'var(--tw-outline-style, solid)';
+export const OUTLINE_STYLE_REFERENCE = "var(--tw-outline-style, solid)";
 
 /**
  * The `box-shadow` Tailwind composes from its shadow and ring custom
@@ -365,18 +366,18 @@ export const OUTLINE_STYLE_REFERENCE = 'var(--tw-outline-style, solid)';
  * draw without that registration or the reset rule that stands in for it.
  */
 export const COMPOSED_BOX_SHADOW = [
-  '--tw-inset-shadow',
-  '--tw-inset-ring-shadow',
-  '--tw-ring-offset-shadow',
-  '--tw-ring-shadow',
-  '--tw-shadow',
+  "--tw-inset-shadow",
+  "--tw-inset-ring-shadow",
+  "--tw-ring-offset-shadow",
+  "--tw-ring-shadow",
+  "--tw-shadow",
 ]
   .map((property) => `var(${property}, 0 0 #0000)`)
-  .join(', ');
+  .join(", ");
 
 /** A shadow utility: `--tw-shadow` and the composed `box-shadow`. */
 function shadowDeclarations(shadow: string): Declarations {
-  return { '--tw-shadow': shadow, boxShadow: COMPOSED_BOX_SHADOW };
+  return { "--tw-shadow": shadow, boxShadow: COMPOSED_BOX_SHADOW };
 }
 
 /**
@@ -386,7 +387,7 @@ function shadowDeclarations(shadow: string): Declarations {
  */
 function ringDeclarations(width: string): Declarations {
   return {
-    '--tw-ring-shadow': `var(--tw-ring-inset,) 0 0 0 calc(${width} + var(--tw-ring-offset-width, 0px)) var(--tw-ring-color, currentcolor)`,
+    "--tw-ring-shadow": `var(--tw-ring-inset,) 0 0 0 calc(${width} + var(--tw-ring-offset-width, 0px)) var(--tw-ring-color, currentcolor)`,
     boxShadow: COMPOSED_BOX_SHADOW,
   };
 }
@@ -398,7 +399,7 @@ function ringDeclarations(width: string): Declarations {
  */
 function insetRingDeclarations(width: string): Declarations {
   return {
-    '--tw-inset-ring-shadow': `inset 0 0 0 ${width} var(--tw-inset-ring-color, currentcolor)`,
+    "--tw-inset-ring-shadow": `inset 0 0 0 ${width} var(--tw-inset-ring-color, currentcolor)`,
     boxShadow: COMPOSED_BOX_SHADOW,
   };
 }
@@ -415,7 +416,7 @@ function shadowColorDeclarations(parts: ValueParts): Declarations | undefined {
   return color === undefined
     ? undefined
     : {
-        '--tw-shadow-color': `color-mix(in oklab, ${color} var(--tw-shadow-alpha, 100%), transparent)`,
+        "--tw-shadow-color": `color-mix(in oklab, ${color} var(--tw-shadow-alpha, 100%), transparent)`,
       };
 }
 
@@ -425,9 +426,9 @@ function shadowColorDeclarations(parts: ValueParts): Declarations | undefined {
  */
 function ringOffsetDeclarations(width: string): Declarations {
   return {
-    '--tw-ring-offset-width': width,
-    '--tw-ring-offset-shadow':
-      'var(--tw-ring-inset,) 0 0 0 var(--tw-ring-offset-width, 0px) var(--tw-ring-offset-color, #fff)',
+    "--tw-ring-offset-width": width,
+    "--tw-ring-offset-shadow":
+      "var(--tw-ring-inset,) 0 0 0 var(--tw-ring-offset-width, 0px) var(--tw-ring-offset-color, #fff)",
   };
 }
 
@@ -443,9 +444,9 @@ function ringOffsetDeclarations(width: string): Declarations {
  */
 export function drawsBoxShadow(
   declarations: Declarations,
-  boxShadow: string
+  boxShadow: string,
 ): boolean {
-  const shadow = declarations['--tw-shadow'];
+  const shadow = declarations["--tw-shadow"];
   // A CSS-wide keyword set on `--tw-shadow` does not reach `box-shadow`.
   if (CSS_WIDE_KEYWORDS.has(boxShadow.trim().toLowerCase())) {
     return false;
@@ -458,36 +459,36 @@ export function drawsBoxShadow(
 }
 
 const CSS_WIDE_KEYWORDS = new Set([
-  'inherit',
-  'initial',
-  'unset',
-  'revert',
-  'revert-layer',
+  "inherit",
+  "initial",
+  "unset",
+  "revert",
+  "revert-layer",
 ]);
 
 const SHADOW_KEYWORDS = new Set([
-  'inset',
-  'inherit',
-  'initial',
-  'revert',
-  'unset',
+  "inset",
+  "inherit",
+  "initial",
+  "revert",
+  "unset",
 ]);
-const SHADOW_LENGTH_FUNCTIONS = new Set(['calc', 'clamp', 'max', 'min']);
+const SHADOW_LENGTH_FUNCTIONS = new Set(["calc", "clamp", "max", "min"]);
 const SHADOW_COLOR_FUNCTIONS = new Set([
-  'color',
-  'color-mix',
-  'contrast-color',
-  'device-cmyk',
-  'hsl',
-  'hsla',
-  'hwb',
-  'lab',
-  'lch',
-  'light-dark',
-  'oklab',
-  'oklch',
-  'rgb',
-  'rgba',
+  "color",
+  "color-mix",
+  "contrast-color",
+  "device-cmyk",
+  "hsl",
+  "hsla",
+  "hwb",
+  "lab",
+  "lch",
+  "light-dark",
+  "oklab",
+  "oklch",
+  "rgb",
+  "rgba",
 ]);
 
 /**
@@ -502,19 +503,19 @@ const SHADOW_COLOR_FUNCTIONS = new Set([
  */
 function wrapShadowColors(value: string): string {
   const wrap = (color: string) => `var(--tw-shadow-color, ${color})`;
-  return splitTopLevel(value, ',')
+  return splitTopLevel(value, ",")
     .map((shadow) => {
-      const tokens = splitTopLevel(shadow, ' ');
+      const tokens = splitTopLevel(shadow, " ");
       let lengths = 0;
       let otherIndex = -1;
       let others = 0;
       for (const [index, token] of tokens.entries()) {
-        const open = token.indexOf('(');
-        if (open > 0 && token.endsWith(')')) {
+        const open = token.indexOf("(");
+        if (open > 0 && token.endsWith(")")) {
           const name = token.slice(0, open).toLowerCase();
           if (SHADOW_COLOR_FUNCTIONS.has(name)) {
             tokens[index] = wrap(token);
-            return tokens.join(' ');
+            return tokens.join(" ");
           }
           if (SHADOW_LENGTH_FUNCTIONS.has(name)) {
             lengths += 1;
@@ -532,9 +533,9 @@ function wrapShadowColors(value: string): string {
           lengths += 1;
           continue;
         }
-        if (token.startsWith('#') || isNamedColor(word)) {
+        if (token.startsWith("#") || isNamedColor(word)) {
           tokens[index] = wrap(token);
-          return tokens.join(' ');
+          return tokens.join(" ");
         }
         otherIndex = index;
         others += 1;
@@ -543,20 +544,23 @@ function wrapShadowColors(value: string): string {
         return shadow;
       }
       if (others === 0) {
-        return `${shadow} ${wrap('currentcolor')}`;
+        return `${shadow} ${wrap("currentcolor")}`;
       }
       if (others === 1) {
         tokens[otherIndex] = wrap(tokens[otherIndex]);
-        return tokens.join(' ');
+        return tokens.join(" ");
       }
       return shadow;
     })
-    .join(', ');
+    .join(", ");
 }
 
 /** Viewport-unit sizing keywords (`h-dvh` → `100dvh`). */
 const VIEWPORT_SIZES: Record<string, string> = Object.fromEntries(
-  ['dvw', 'svw', 'lvw', 'dvh', 'svh', 'lvh'].map((unit) => [unit, `100${unit}`])
+  ["dvw", "svw", "lvw", "dvh", "svh", "lvh"].map((unit) => [
+    unit,
+    `100${unit}`,
+  ]),
 );
 
 /**
@@ -566,7 +570,7 @@ const VIEWPORT_SIZES: Record<string, string> = Object.fromEntries(
  */
 function pixelOffsetFamily(
   property: string,
-  named: Record<string, string> = {}
+  named: Record<string, string> = {},
 ): UtilityResolver {
   return (parts) => {
     if (parts.modifier !== undefined) {
@@ -610,7 +614,7 @@ function widthOrColorFamily(options: {
     }
     if (parts.arbitrary) {
       const type = arbitraryDataType(parts, options.widthTypes, options.types);
-      if (type !== undefined && type !== 'color') {
+      if (type !== undefined && type !== "color") {
         return parts.modifier === undefined
           ? options.width(decodeArbitraryValue(parts.value))
           : undefined;
@@ -636,213 +640,213 @@ const TRANSITION_DEFAULTS: Declarations = {
 };
 
 export const SIZING_KEYWORDS: Record<string, string> = {
-  auto: 'auto',
-  full: '100%',
-  min: 'min-content',
-  max: 'max-content',
-  fit: 'fit-content',
+  auto: "auto",
+  full: "100%",
+  min: "min-content",
+  max: "max-content",
+  fit: "fit-content",
 };
 
 /** The sizing keywords a `max-` size takes: `max-width: auto` is not CSS. */
 const WITHOUT_AUTO: Record<string, string> = Object.fromEntries(
-  Object.entries(SIZING_KEYWORDS).filter(([name]) => name !== 'auto')
+  Object.entries(SIZING_KEYWORDS).filter(([name]) => name !== "auto"),
 );
 
 const OVERFLOW_VALUES: Record<string, string> = {
-  auto: 'auto',
-  hidden: 'hidden',
-  clip: 'clip',
-  visible: 'visible',
-  scroll: 'scroll',
+  auto: "auto",
+  hidden: "hidden",
+  clip: "clip",
+  visible: "visible",
+  scroll: "scroll",
 };
 
 /** Utilities that are a single exact name, mapped straight to declarations. */
 export const STATIC_UTILITIES: Record<string, Declarations> = {
   // Display
-  block: { display: 'block' },
-  'inline-block': { display: 'inline-block' },
-  inline: { display: 'inline' },
-  flex: { display: 'flex' },
-  'inline-flex': { display: 'inline-flex' },
-  grid: { display: 'grid' },
-  'inline-grid': { display: 'inline-grid' },
-  table: { display: 'table' },
-  'inline-table': { display: 'inline-table' },
-  contents: { display: 'contents' },
-  'flow-root': { display: 'flow-root' },
-  hidden: { display: 'none' },
+  block: { display: "block" },
+  "inline-block": { display: "inline-block" },
+  inline: { display: "inline" },
+  flex: { display: "flex" },
+  "inline-flex": { display: "inline-flex" },
+  grid: { display: "grid" },
+  "inline-grid": { display: "inline-grid" },
+  table: { display: "table" },
+  "inline-table": { display: "inline-table" },
+  contents: { display: "contents" },
+  "flow-root": { display: "flow-root" },
+  hidden: { display: "none" },
   // Visibility
-  visible: { visibility: 'visible' },
-  invisible: { visibility: 'hidden' },
-  collapse: { visibility: 'collapse' },
+  visible: { visibility: "visible" },
+  invisible: { visibility: "hidden" },
+  collapse: { visibility: "collapse" },
   // Position
-  static: { position: 'static' },
-  fixed: { position: 'fixed' },
-  absolute: { position: 'absolute' },
-  relative: { position: 'relative' },
-  sticky: { position: 'sticky' },
+  static: { position: "static" },
+  fixed: { position: "fixed" },
+  absolute: { position: "absolute" },
+  relative: { position: "relative" },
+  sticky: { position: "sticky" },
   // Flex direction and wrapping
-  'flex-row': { flexDirection: 'row' },
-  'flex-row-reverse': { flexDirection: 'row-reverse' },
-  'flex-col': { flexDirection: 'column' },
-  'flex-col-reverse': { flexDirection: 'column-reverse' },
-  'flex-wrap': { flexWrap: 'wrap' },
-  'flex-wrap-reverse': { flexWrap: 'wrap-reverse' },
-  'flex-nowrap': { flexWrap: 'nowrap' },
+  "flex-row": { flexDirection: "row" },
+  "flex-row-reverse": { flexDirection: "row-reverse" },
+  "flex-col": { flexDirection: "column" },
+  "flex-col-reverse": { flexDirection: "column-reverse" },
+  "flex-wrap": { flexWrap: "wrap" },
+  "flex-wrap-reverse": { flexWrap: "wrap-reverse" },
+  "flex-nowrap": { flexWrap: "nowrap" },
   // Box sizing and isolation
-  'box-border': { boxSizing: 'border-box' },
-  'box-content': { boxSizing: 'content-box' },
-  isolate: { isolation: 'isolate' },
-  'isolation-auto': { isolation: 'auto' },
+  "box-border": { boxSizing: "border-box" },
+  "box-content": { boxSizing: "content-box" },
+  isolate: { isolation: "isolate" },
+  "isolation-auto": { isolation: "auto" },
   // Typography
-  italic: { fontStyle: 'italic' },
-  'not-italic': { fontStyle: 'normal' },
-  uppercase: { textTransform: 'uppercase' },
-  lowercase: { textTransform: 'lowercase' },
-  capitalize: { textTransform: 'capitalize' },
-  'normal-case': { textTransform: 'none' },
-  underline: { textDecorationLine: 'underline' },
-  overline: { textDecorationLine: 'overline' },
-  'line-through': { textDecorationLine: 'line-through' },
-  'no-underline': { textDecorationLine: 'none' },
+  italic: { fontStyle: "italic" },
+  "not-italic": { fontStyle: "normal" },
+  uppercase: { textTransform: "uppercase" },
+  lowercase: { textTransform: "lowercase" },
+  capitalize: { textTransform: "capitalize" },
+  "normal-case": { textTransform: "none" },
+  underline: { textDecorationLine: "underline" },
+  overline: { textDecorationLine: "overline" },
+  "line-through": { textDecorationLine: "line-through" },
+  "no-underline": { textDecorationLine: "none" },
   truncate: {
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
-  'text-ellipsis': { textOverflow: 'ellipsis' },
-  'text-clip': { textOverflow: 'clip' },
-  'break-normal': { overflowWrap: 'normal', wordBreak: 'normal' },
-  'break-words': { overflowWrap: 'break-word' },
-  'break-all': { wordBreak: 'break-all' },
-  'break-keep': { wordBreak: 'keep-all' },
-  'text-wrap': { textWrap: 'wrap' },
-  'text-nowrap': { textWrap: 'nowrap' },
-  'text-balance': { textWrap: 'balance' },
-  'text-pretty': { textWrap: 'pretty' },
+  "text-ellipsis": { textOverflow: "ellipsis" },
+  "text-clip": { textOverflow: "clip" },
+  "break-normal": { overflowWrap: "normal", wordBreak: "normal" },
+  "break-words": { overflowWrap: "break-word" },
+  "break-all": { wordBreak: "break-all" },
+  "break-keep": { wordBreak: "keep-all" },
+  "text-wrap": { textWrap: "wrap" },
+  "text-nowrap": { textWrap: "nowrap" },
+  "text-balance": { textWrap: "balance" },
+  "text-pretty": { textWrap: "pretty" },
   antialiased: {
-    '-webkit-font-smoothing': 'antialiased',
-    '-moz-osx-font-smoothing': 'grayscale',
+    "-webkit-font-smoothing": "antialiased",
+    "-moz-osx-font-smoothing": "grayscale",
   },
-  'subpixel-antialiased': {
-    '-webkit-font-smoothing': 'auto',
-    '-moz-osx-font-smoothing': 'auto',
+  "subpixel-antialiased": {
+    "-webkit-font-smoothing": "auto",
+    "-moz-osx-font-smoothing": "auto",
   },
   // Numeric variants compose through Tailwind's custom properties, so
   // `tabular-nums slashed-zero` sets both
-  'normal-nums': { fontVariantNumeric: 'normal' },
-  ordinal: numericVariant('--tw-ordinal', 'ordinal'),
-  'slashed-zero': numericVariant('--tw-slashed-zero', 'slashed-zero'),
-  'lining-nums': numericVariant('--tw-numeric-figure', 'lining-nums'),
-  'oldstyle-nums': numericVariant('--tw-numeric-figure', 'oldstyle-nums'),
-  'proportional-nums': numericVariant(
-    '--tw-numeric-spacing',
-    'proportional-nums'
+  "normal-nums": { fontVariantNumeric: "normal" },
+  ordinal: numericVariant("--tw-ordinal", "ordinal"),
+  "slashed-zero": numericVariant("--tw-slashed-zero", "slashed-zero"),
+  "lining-nums": numericVariant("--tw-numeric-figure", "lining-nums"),
+  "oldstyle-nums": numericVariant("--tw-numeric-figure", "oldstyle-nums"),
+  "proportional-nums": numericVariant(
+    "--tw-numeric-spacing",
+    "proportional-nums",
   ),
-  'tabular-nums': numericVariant('--tw-numeric-spacing', 'tabular-nums'),
-  'diagonal-fractions': numericVariant(
-    '--tw-numeric-fraction',
-    'diagonal-fractions'
+  "tabular-nums": numericVariant("--tw-numeric-spacing", "tabular-nums"),
+  "diagonal-fractions": numericVariant(
+    "--tw-numeric-fraction",
+    "diagonal-fractions",
   ),
-  'stacked-fractions': numericVariant(
-    '--tw-numeric-fraction',
-    'stacked-fractions'
+  "stacked-fractions": numericVariant(
+    "--tw-numeric-fraction",
+    "stacked-fractions",
   ),
   // Text alignment
-  'text-left': { textAlign: 'left' },
-  'text-center': { textAlign: 'center' },
-  'text-right': { textAlign: 'right' },
-  'text-justify': { textAlign: 'justify' },
-  'text-start': { textAlign: 'start' },
-  'text-end': { textAlign: 'end' },
+  "text-left": { textAlign: "left" },
+  "text-center": { textAlign: "center" },
+  "text-right": { textAlign: "right" },
+  "text-justify": { textAlign: "justify" },
+  "text-start": { textAlign: "start" },
+  "text-end": { textAlign: "end" },
   // Backgrounds
-  'bg-none': { backgroundImage: 'none' },
-  'bg-fixed': { backgroundAttachment: 'fixed' },
-  'bg-local': { backgroundAttachment: 'local' },
-  'bg-scroll': { backgroundAttachment: 'scroll' },
-  'bg-center': { backgroundPosition: 'center' },
-  'bg-top': { backgroundPosition: 'top' },
-  'bg-bottom': { backgroundPosition: 'bottom' },
-  'bg-left': { backgroundPosition: 'left' },
-  'bg-right': { backgroundPosition: 'right' },
-  'bg-repeat': { backgroundRepeat: 'repeat' },
-  'bg-no-repeat': { backgroundRepeat: 'no-repeat' },
-  'bg-repeat-x': { backgroundRepeat: 'repeat-x' },
-  'bg-repeat-y': { backgroundRepeat: 'repeat-y' },
-  'bg-repeat-round': { backgroundRepeat: 'round' },
-  'bg-repeat-space': { backgroundRepeat: 'space' },
-  'bg-auto': { backgroundSize: 'auto' },
-  'bg-cover': { backgroundSize: 'cover' },
-  'bg-contain': { backgroundSize: 'contain' },
+  "bg-none": { backgroundImage: "none" },
+  "bg-fixed": { backgroundAttachment: "fixed" },
+  "bg-local": { backgroundAttachment: "local" },
+  "bg-scroll": { backgroundAttachment: "scroll" },
+  "bg-center": { backgroundPosition: "center" },
+  "bg-top": { backgroundPosition: "top" },
+  "bg-bottom": { backgroundPosition: "bottom" },
+  "bg-left": { backgroundPosition: "left" },
+  "bg-right": { backgroundPosition: "right" },
+  "bg-repeat": { backgroundRepeat: "repeat" },
+  "bg-no-repeat": { backgroundRepeat: "no-repeat" },
+  "bg-repeat-x": { backgroundRepeat: "repeat-x" },
+  "bg-repeat-y": { backgroundRepeat: "repeat-y" },
+  "bg-repeat-round": { backgroundRepeat: "round" },
+  "bg-repeat-space": { backgroundRepeat: "space" },
+  "bg-auto": { backgroundSize: "auto" },
+  "bg-cover": { backgroundSize: "cover" },
+  "bg-contain": { backgroundSize: "contain" },
   // Outline styles, which an outline width reads through
   // `--tw-outline-style`
-  'outline-solid': outlineStyle('solid'),
-  'outline-dashed': outlineStyle('dashed'),
-  'outline-dotted': outlineStyle('dotted'),
-  'outline-double': outlineStyle('double'),
-  'outline-none': outlineStyle('none'),
-  'outline-hidden': outlineStyle('none'),
+  "outline-solid": outlineStyle("solid"),
+  "outline-dashed": outlineStyle("dashed"),
+  "outline-dotted": outlineStyle("dotted"),
+  "outline-double": outlineStyle("double"),
+  "outline-none": outlineStyle("none"),
+  "outline-hidden": outlineStyle("none"),
   // Screen-reader visibility
-  'sr-only': {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    padding: '0',
-    margin: '-1px',
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-    borderWidth: '0',
+  "sr-only": {
+    position: "absolute",
+    width: "1px",
+    height: "1px",
+    padding: "0",
+    margin: "-1px",
+    overflow: "hidden",
+    clipPath: "inset(50%)",
+    whiteSpace: "nowrap",
+    borderWidth: "0",
   },
-  'not-sr-only': {
-    position: 'static',
-    width: 'auto',
-    height: 'auto',
-    padding: '0',
-    margin: '0',
-    overflow: 'visible',
-    clipPath: 'none',
-    whiteSpace: 'normal',
+  "not-sr-only": {
+    position: "static",
+    width: "auto",
+    height: "auto",
+    padding: "0",
+    margin: "0",
+    overflow: "visible",
+    clipPath: "none",
+    whiteSpace: "normal",
   },
   // Interactivity
-  'appearance-none': { appearance: 'none' },
-  'appearance-auto': { appearance: 'auto' },
-  resize: { resize: 'both' },
-  'resize-none': { resize: 'none' },
-  'resize-x': { resize: 'horizontal' },
-  'resize-y': { resize: 'vertical' },
-  'field-sizing-content': { fieldSizing: 'content' },
-  'field-sizing-fixed': { fieldSizing: 'fixed' },
+  "appearance-none": { appearance: "none" },
+  "appearance-auto": { appearance: "auto" },
+  resize: { resize: "both" },
+  "resize-none": { resize: "none" },
+  "resize-x": { resize: "horizontal" },
+  "resize-y": { resize: "vertical" },
+  "field-sizing-content": { fieldSizing: "content" },
+  "field-sizing-fixed": { fieldSizing: "fixed" },
   // Scroll snapping
-  'snap-start': { scrollSnapAlign: 'start' },
-  'snap-end': { scrollSnapAlign: 'end' },
-  'snap-center': { scrollSnapAlign: 'center' },
-  'snap-align-none': { scrollSnapAlign: 'none' },
-  'snap-normal': { scrollSnapStop: 'normal' },
-  'snap-always': { scrollSnapStop: 'always' },
-  'snap-none': { scrollSnapType: 'none' },
+  "snap-start": { scrollSnapAlign: "start" },
+  "snap-end": { scrollSnapAlign: "end" },
+  "snap-center": { scrollSnapAlign: "center" },
+  "snap-align-none": { scrollSnapAlign: "none" },
+  "snap-normal": { scrollSnapStop: "normal" },
+  "snap-always": { scrollSnapStop: "always" },
+  "snap-none": { scrollSnapType: "none" },
   // Transitions, resolved to their default timing and duration
-  'transition-none': { transitionProperty: 'none' },
-  'transition-all': { transitionProperty: 'all', ...TRANSITION_DEFAULTS },
-  'transition-colors': {
+  "transition-none": { transitionProperty: "none" },
+  "transition-all": { transitionProperty: "all", ...TRANSITION_DEFAULTS },
+  "transition-colors": {
     transitionProperty:
-      'color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to',
+      "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to",
     ...TRANSITION_DEFAULTS,
   },
-  'transition-opacity': {
-    transitionProperty: 'opacity',
+  "transition-opacity": {
+    transitionProperty: "opacity",
     ...TRANSITION_DEFAULTS,
   },
-  'transition-shadow': {
-    transitionProperty: 'box-shadow',
+  "transition-shadow": {
+    transitionProperty: "box-shadow",
     ...TRANSITION_DEFAULTS,
   },
-  'transition-transform': {
-    transitionProperty: 'transform, translate, scale, rotate',
+  "transition-transform": {
+    transitionProperty: "transform, translate, scale, rotate",
     ...TRANSITION_DEFAULTS,
   },
   // Rings, drawn inset by the composed ring shadow
-  'ring-inset': { '--tw-ring-inset': 'inset' },
+  "ring-inset": { "--tw-ring-inset": "inset" },
 };
 
 /**
@@ -850,10 +854,10 @@ export const STATIC_UTILITIES: Record<string, Declarations> = {
  * node, keyed by utility name and then by at-rule.
  */
 const NESTED_STATIC_UTILITIES: Record<string, Record<string, Declarations>> = {
-  'outline-hidden': {
-    '@media (forced-colors: active)': {
-      outline: '2px solid transparent',
-      outlineOffset: '2px',
+  "outline-hidden": {
+    "@media (forced-colors: active)": {
+      outline: "2px solid transparent",
+      outlineOffset: "2px",
     },
   },
 };
@@ -861,232 +865,232 @@ const NESTED_STATIC_UTILITIES: Record<string, Record<string, Declarations>> = {
 /** Utilities addressed by root + value, mapped through a resolver. */
 const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
   // Padding
-  p: spacingFamily(['padding']),
-  px: spacingFamily(['paddingInline']),
-  py: spacingFamily(['paddingBlock']),
-  pt: spacingFamily(['paddingTop']),
-  pr: spacingFamily(['paddingRight']),
-  pb: spacingFamily(['paddingBottom']),
-  pl: spacingFamily(['paddingLeft']),
+  p: spacingFamily(["padding"]),
+  px: spacingFamily(["paddingInline"]),
+  py: spacingFamily(["paddingBlock"]),
+  pt: spacingFamily(["paddingTop"]),
+  pr: spacingFamily(["paddingRight"]),
+  pb: spacingFamily(["paddingBottom"]),
+  pl: spacingFamily(["paddingLeft"]),
   // Margin
-  m: spacingFamily(['margin'], { auto: 'auto' }),
-  mx: spacingFamily(['marginInline'], { auto: 'auto' }),
-  my: spacingFamily(['marginBlock'], { auto: 'auto' }),
-  mt: spacingFamily(['marginTop'], { auto: 'auto' }),
-  mr: spacingFamily(['marginRight'], { auto: 'auto' }),
-  mb: spacingFamily(['marginBottom'], { auto: 'auto' }),
-  ml: spacingFamily(['marginLeft'], { auto: 'auto' }),
+  m: spacingFamily(["margin"], { auto: "auto" }),
+  mx: spacingFamily(["marginInline"], { auto: "auto" }),
+  my: spacingFamily(["marginBlock"], { auto: "auto" }),
+  mt: spacingFamily(["marginTop"], { auto: "auto" }),
+  mr: spacingFamily(["marginRight"], { auto: "auto" }),
+  mb: spacingFamily(["marginBottom"], { auto: "auto" }),
+  ml: spacingFamily(["marginLeft"], { auto: "auto" }),
   // Gap
-  gap: spacingFamily(['gap']),
-  'gap-x': spacingFamily(['columnGap']),
-  'gap-y': spacingFamily(['rowGap']),
+  gap: spacingFamily(["gap"]),
+  "gap-x": spacingFamily(["columnGap"]),
+  "gap-y": spacingFamily(["rowGap"]),
   // Position offsets
-  inset: sizingFamily(['inset'], SIZING_KEYWORDS, {
+  inset: sizingFamily(["inset"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  'inset-x': sizingFamily(['insetInline'], SIZING_KEYWORDS, {
+  "inset-x": sizingFamily(["insetInline"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  'inset-y': sizingFamily(['insetBlock'], SIZING_KEYWORDS, {
+  "inset-y": sizingFamily(["insetBlock"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  top: sizingFamily(['top'], SIZING_KEYWORDS, {
+  top: sizingFamily(["top"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  right: sizingFamily(['right'], SIZING_KEYWORDS, {
+  right: sizingFamily(["right"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  bottom: sizingFamily(['bottom'], SIZING_KEYWORDS, {
+  bottom: sizingFamily(["bottom"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  left: sizingFamily(['left'], SIZING_KEYWORDS, {
+  left: sizingFamily(["left"], SIZING_KEYWORDS, {
     fractions: true,
     allowNegative: true,
   }),
-  z: integerFamily('zIndex', { auto: 'auto' }, { allowNegative: true }),
+  z: integerFamily("zIndex", { auto: "auto" }, { allowNegative: true }),
   order: integerFamily(
-    'order',
-    { first: '-9999', last: '9999', none: '0' },
-    { allowNegative: true }
+    "order",
+    { first: "-9999", last: "9999", none: "0" },
+    { allowNegative: true },
   ),
   // Sizing
   w: sizingFamily(
-    ['width'],
-    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: '100vw' },
-    { fractions: true, containerScale: true }
+    ["width"],
+    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: "100vw" },
+    { fractions: true, containerScale: true },
   ),
   h: sizingFamily(
-    ['height'],
-    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: '100vh', lh: '1lh' },
-    { fractions: true }
+    ["height"],
+    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: "100vh", lh: "1lh" },
+    { fractions: true },
   ),
   size: sizingFamily(
-    ['width', 'height'],
+    ["width", "height"],
     {
       ...SIZING_KEYWORDS,
       ...VIEWPORT_SIZES,
     },
     {
       fractions: true,
-    }
+    },
   ),
-  'min-w': sizingFamily(
-    ['minWidth'],
-    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: '100vw' },
-    { fractions: true, containerScale: true }
+  "min-w": sizingFamily(
+    ["minWidth"],
+    { ...SIZING_KEYWORDS, ...VIEWPORT_SIZES, screen: "100vw" },
+    { fractions: true, containerScale: true },
   ),
-  'max-w': sizingFamily(
-    ['maxWidth'],
+  "max-w": sizingFamily(
+    ["maxWidth"],
     {
       ...WITHOUT_AUTO,
       ...VIEWPORT_SIZES,
-      none: 'none',
-      screen: '100vw',
-      prose: '65ch',
+      none: "none",
+      screen: "100vw",
+      prose: "65ch",
       ...Object.fromEntries(
         Object.entries(BREAKPOINTS).map(([name, width]) => [
           `screen-${name}`,
           width,
-        ])
+        ]),
       ),
     },
-    { fractions: true, containerScale: true }
+    { fractions: true, containerScale: true },
   ),
-  'min-h': sizingFamily(
-    ['minHeight'],
+  "min-h": sizingFamily(
+    ["minHeight"],
     {
       ...SIZING_KEYWORDS,
       ...VIEWPORT_SIZES,
-      screen: '100vh',
-      lh: '1lh',
+      screen: "100vh",
+      lh: "1lh",
     },
-    { fractions: true }
+    { fractions: true },
   ),
-  'max-h': sizingFamily(
-    ['maxHeight'],
+  "max-h": sizingFamily(
+    ["maxHeight"],
     {
       ...WITHOUT_AUTO,
       ...VIEWPORT_SIZES,
-      none: 'none',
-      screen: '100vh',
-      lh: '1lh',
+      none: "none",
+      screen: "100vh",
+      lh: "1lh",
     },
-    { fractions: true }
+    { fractions: true },
   ),
   basis: sizingFamily(
-    ['flexBasis'],
-    { auto: 'auto', full: '100%' },
+    ["flexBasis"],
+    { auto: "auto", full: "100%" },
     {
       fractions: true,
       containerScale: true,
-    }
+    },
   ),
   // Flex and grid
-  flex: integerFamily('flex', {
-    auto: 'auto',
-    initial: '0 auto',
-    none: 'none',
+  flex: integerFamily("flex", {
+    auto: "auto",
+    initial: "0 auto",
+    none: "none",
   }),
-  grow: integerFamily('flexGrow', { '': '1' }),
-  shrink: integerFamily('flexShrink', { '': '1' }),
-  'grid-cols': (parts) => gridTemplate('gridTemplateColumns', parts),
-  'grid-rows': (parts) => gridTemplate('gridTemplateRows', parts),
-  'col-span': (parts) => gridSpan('gridColumn', parts),
-  'row-span': (parts) => gridSpan('gridRow', parts),
-  'col-start': integerFamily('gridColumnStart', { auto: 'auto' }),
-  'col-end': integerFamily('gridColumnEnd', { auto: 'auto' }),
-  'row-start': integerFamily('gridRowStart', { auto: 'auto' }),
-  'row-end': integerFamily('gridRowEnd', { auto: 'auto' }),
-  justify: namedFamily('justifyContent', {
-    start: 'flex-start',
-    end: 'flex-end',
-    center: 'center',
-    between: 'space-between',
-    around: 'space-around',
-    evenly: 'space-evenly',
-    stretch: 'stretch',
-    normal: 'normal',
+  grow: integerFamily("flexGrow", { "": "1" }),
+  shrink: integerFamily("flexShrink", { "": "1" }),
+  "grid-cols": (parts) => gridTemplate("gridTemplateColumns", parts),
+  "grid-rows": (parts) => gridTemplate("gridTemplateRows", parts),
+  "col-span": (parts) => gridSpan("gridColumn", parts),
+  "row-span": (parts) => gridSpan("gridRow", parts),
+  "col-start": integerFamily("gridColumnStart", { auto: "auto" }),
+  "col-end": integerFamily("gridColumnEnd", { auto: "auto" }),
+  "row-start": integerFamily("gridRowStart", { auto: "auto" }),
+  "row-end": integerFamily("gridRowEnd", { auto: "auto" }),
+  justify: namedFamily("justifyContent", {
+    start: "flex-start",
+    end: "flex-end",
+    center: "center",
+    between: "space-between",
+    around: "space-around",
+    evenly: "space-evenly",
+    stretch: "stretch",
+    normal: "normal",
   }),
-  items: namedFamily('alignItems', {
-    start: 'flex-start',
-    end: 'flex-end',
-    center: 'center',
-    baseline: 'baseline',
-    stretch: 'stretch',
+  items: namedFamily("alignItems", {
+    start: "flex-start",
+    end: "flex-end",
+    center: "center",
+    baseline: "baseline",
+    stretch: "stretch",
   }),
-  content: namedFamily('alignContent', {
-    start: 'flex-start',
-    end: 'flex-end',
-    center: 'center',
-    between: 'space-between',
-    around: 'space-around',
-    evenly: 'space-evenly',
-    stretch: 'stretch',
-    normal: 'normal',
+  content: namedFamily("alignContent", {
+    start: "flex-start",
+    end: "flex-end",
+    center: "center",
+    between: "space-between",
+    around: "space-around",
+    evenly: "space-evenly",
+    stretch: "stretch",
+    normal: "normal",
   }),
-  self: namedFamily('alignSelf', {
-    auto: 'auto',
-    start: 'flex-start',
-    end: 'flex-end',
-    center: 'center',
-    stretch: 'stretch',
-    baseline: 'baseline',
+  self: namedFamily("alignSelf", {
+    auto: "auto",
+    start: "flex-start",
+    end: "flex-end",
+    center: "center",
+    stretch: "stretch",
+    baseline: "baseline",
   }),
-  'justify-items': namedFamily('justifyItems', {
-    start: 'start',
-    end: 'end',
-    center: 'center',
-    stretch: 'stretch',
+  "justify-items": namedFamily("justifyItems", {
+    start: "start",
+    end: "end",
+    center: "center",
+    stretch: "stretch",
   }),
-  'place-content': namedFamily('placeContent', {
-    center: 'center',
-    'center-safe': 'safe center',
-    start: 'start',
-    end: 'end',
-    'end-safe': 'safe end',
-    between: 'space-between',
-    around: 'space-around',
-    evenly: 'space-evenly',
-    baseline: 'baseline',
-    stretch: 'stretch',
+  "place-content": namedFamily("placeContent", {
+    center: "center",
+    "center-safe": "safe center",
+    start: "start",
+    end: "end",
+    "end-safe": "safe end",
+    between: "space-between",
+    around: "space-around",
+    evenly: "space-evenly",
+    baseline: "baseline",
+    stretch: "stretch",
   }),
-  'place-items': namedFamily('placeItems', {
-    start: 'start',
-    end: 'end',
-    'end-safe': 'safe end',
-    center: 'center',
-    'center-safe': 'safe center',
-    baseline: 'baseline',
-    stretch: 'stretch',
+  "place-items": namedFamily("placeItems", {
+    start: "start",
+    end: "end",
+    "end-safe": "safe end",
+    center: "center",
+    "center-safe": "safe center",
+    baseline: "baseline",
+    stretch: "stretch",
   }),
-  'place-self': namedFamily('placeSelf', {
-    auto: 'auto',
-    start: 'start',
-    end: 'end',
-    'end-safe': 'safe end',
-    center: 'center',
-    'center-safe': 'safe center',
-    stretch: 'stretch',
+  "place-self": namedFamily("placeSelf", {
+    auto: "auto",
+    start: "start",
+    end: "end",
+    "end-safe": "safe end",
+    center: "center",
+    "center-safe": "safe center",
+    stretch: "stretch",
   }),
-  'justify-self': namedFamily('justifySelf', {
-    auto: 'auto',
-    start: 'start',
-    end: 'end',
-    center: 'center',
-    stretch: 'stretch',
+  "justify-self": namedFamily("justifySelf", {
+    auto: "auto",
+    start: "start",
+    end: "end",
+    center: "center",
+    stretch: "stretch",
   }),
   // Colors and backgrounds
   bg: (parts) => {
     if (
       !parts.arbitrary &&
-      ['linear-', 'radial-', 'conic-', 'gradient-'].some((prefix) =>
-        parts.value.startsWith(prefix)
+      ["linear-", "radial-", "conic-", "gradient-"].some((prefix) =>
+        parts.value.startsWith(prefix),
       )
     ) {
       return undefined;
@@ -1094,24 +1098,32 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.arbitrary) {
       const type = arbitraryDataType(
         parts,
-        ['image', 'url', 'percentage', 'position', 'bg-size', 'length', 'size'],
-        ['image', 'color', 'percentage', 'position', 'bg-size', 'length', 'url']
+        ["image", "url", "percentage", "position", "bg-size", "length", "size"],
+        [
+          "image",
+          "color",
+          "percentage",
+          "position",
+          "bg-size",
+          "length",
+          "url",
+        ],
       );
-      if (type !== undefined && type !== 'color') {
+      if (type !== undefined && type !== "color") {
         if (parts.modifier !== undefined || parts.negative) {
           return undefined;
         }
         const value = decodeArbitraryValue(parts.value);
-        if (type === 'percentage' || type === 'position') {
+        if (type === "percentage" || type === "position") {
           return { backgroundPosition: value };
         }
-        if (type === 'bg-size' || type === 'length' || type === 'size') {
+        if (type === "bg-size" || type === "length" || type === "size") {
           return { backgroundSize: value };
         }
         return { backgroundImage: value };
       }
     }
-    return colorFamily(['backgroundColor'])(parts);
+    return colorFamily(["backgroundColor"])(parts);
   },
   // Typography
   text: (parts) => {
@@ -1127,10 +1139,10 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.arbitrary) {
       const type = arbitraryDataType(
         parts,
-        ['length', 'size', 'percentage', 'absolute-size', 'relative-size'],
-        ['color', 'length', 'percentage', 'absolute-size', 'relative-size']
+        ["length", "size", "percentage", "absolute-size", "relative-size"],
+        ["color", "length", "percentage", "absolute-size", "relative-size"],
       );
-      if (type !== undefined && type !== 'color') {
+      if (type !== undefined && type !== "color") {
         if (parts.negative) {
           return undefined;
         }
@@ -1142,7 +1154,7 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
         return parts.modifier === undefined ? { fontSize } : undefined;
       }
     }
-    return colorFamily(['color'])(parts);
+    return colorFamily(["color"])(parts);
   },
   font: (parts) => {
     if (parts.modifier !== undefined || parts.negative) {
@@ -1151,11 +1163,11 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.arbitrary) {
       const type = arbitraryDataType(
         parts,
-        ['generic-name', 'family-name'],
-        ['number', 'generic-name', 'family-name']
+        ["generic-name", "family-name"],
+        ["number", "generic-name", "family-name"],
       );
       const value = decodeArbitraryValue(parts.value);
-      return type === 'generic-name' || type === 'family-name'
+      return type === "generic-name" || type === "family-name"
         ? { fontFamily: value }
         : { fontWeight: value };
     }
@@ -1180,30 +1192,30 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     const spacing = spacingValue(parts.value, false);
     return spacing === undefined ? undefined : { lineHeight: spacing };
   },
-  tracking: namedFamily('letterSpacing', TRACKING, { arbitrary: true }),
+  tracking: namedFamily("letterSpacing", TRACKING, { arbitrary: true }),
   // Borders
-  border: borderSideFamily(['borderWidth'], ['borderColor'], ['borderStyle']),
-  'border-t': borderSideFamily(['borderTopWidth'], ['borderTopColor']),
-  'border-r': borderSideFamily(['borderRightWidth'], ['borderRightColor']),
-  'border-b': borderSideFamily(['borderBottomWidth'], ['borderBottomColor']),
-  'border-l': borderSideFamily(['borderLeftWidth'], ['borderLeftColor']),
-  'border-x': borderSideFamily(['borderInlineWidth'], ['borderInlineColor']),
-  'border-y': borderSideFamily(['borderBlockWidth'], ['borderBlockColor']),
-  rounded: radiusFamily(['borderRadius']),
-  'rounded-t': radiusFamily(['borderTopLeftRadius', 'borderTopRightRadius']),
-  'rounded-r': radiusFamily([
-    'borderTopRightRadius',
-    'borderBottomRightRadius',
+  border: borderSideFamily(["borderWidth"], ["borderColor"], ["borderStyle"]),
+  "border-t": borderSideFamily(["borderTopWidth"], ["borderTopColor"]),
+  "border-r": borderSideFamily(["borderRightWidth"], ["borderRightColor"]),
+  "border-b": borderSideFamily(["borderBottomWidth"], ["borderBottomColor"]),
+  "border-l": borderSideFamily(["borderLeftWidth"], ["borderLeftColor"]),
+  "border-x": borderSideFamily(["borderInlineWidth"], ["borderInlineColor"]),
+  "border-y": borderSideFamily(["borderBlockWidth"], ["borderBlockColor"]),
+  rounded: radiusFamily(["borderRadius"]),
+  "rounded-t": radiusFamily(["borderTopLeftRadius", "borderTopRightRadius"]),
+  "rounded-r": radiusFamily([
+    "borderTopRightRadius",
+    "borderBottomRightRadius",
   ]),
-  'rounded-b': radiusFamily([
-    'borderBottomRightRadius',
-    'borderBottomLeftRadius',
+  "rounded-b": radiusFamily([
+    "borderBottomRightRadius",
+    "borderBottomLeftRadius",
   ]),
-  'rounded-l': radiusFamily(['borderTopLeftRadius', 'borderBottomLeftRadius']),
-  'rounded-tl': radiusFamily(['borderTopLeftRadius']),
-  'rounded-tr': radiusFamily(['borderTopRightRadius']),
-  'rounded-br': radiusFamily(['borderBottomRightRadius']),
-  'rounded-bl': radiusFamily(['borderBottomLeftRadius']),
+  "rounded-l": radiusFamily(["borderTopLeftRadius", "borderBottomLeftRadius"]),
+  "rounded-tl": radiusFamily(["borderTopLeftRadius"]),
+  "rounded-tr": radiusFamily(["borderTopRightRadius"]),
+  "rounded-br": radiusFamily(["borderBottomRightRadius"]),
+  "rounded-bl": radiusFamily(["borderBottomLeftRadius"]),
   // Effects
   shadow: (parts) => {
     if (parts.negative) {
@@ -1214,8 +1226,8 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
       const value = decodeArbitraryValue(parts.value);
       const color =
         parts.dataType === undefined
-          ? inferDataType(value, ['color']) !== undefined
-          : parts.dataType === 'color';
+          ? inferDataType(value, ["color"]) !== undefined
+          : parts.dataType === "color";
       if (color) {
         return shadowColorDeclarations(parts);
       }
@@ -1223,20 +1235,20 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
         ? shadowDeclarations(wrapShadowColors(value))
         : undefined;
     }
-    if (parts.value === 'inherit') {
+    if (parts.value === "inherit") {
       return parts.modifier === undefined
-        ? { '--tw-shadow-color': 'inherit' }
+        ? { "--tw-shadow-color": "inherit" }
         : undefined;
     }
     const color = shadowColorDeclarations(parts);
     if (color !== undefined || parts.modifier !== undefined) {
       return color;
     }
-    if (parts.value === '') {
+    if (parts.value === "") {
       return shadowDeclarations(wrapShadowColors(BARE_SHADOW));
     }
-    if (parts.value === 'none') {
-      return shadowDeclarations('0 0 #0000');
+    if (parts.value === "none") {
+      return shadowDeclarations("0 0 #0000");
     }
     const shadow = SHADOWS[parts.value];
     return shadow === undefined
@@ -1247,20 +1259,20 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.negative) {
       return undefined;
     }
-    if (parts.value === '') {
-      return parts.modifier === undefined ? ringDeclarations('1px') : undefined;
+    if (parts.value === "") {
+      return parts.modifier === undefined ? ringDeclarations("1px") : undefined;
     }
     if (parts.arbitrary) {
       if (
-        arbitraryDataType(parts, ['length'], ['color', 'length']) === 'length'
+        arbitraryDataType(parts, ["length"], ["color", "length"]) === "length"
       ) {
         return parts.modifier === undefined
           ? ringDeclarations(decodeArbitraryValue(parts.value))
           : undefined;
       }
-      return colorFamily(['--tw-ring-color'])(parts);
+      return colorFamily(["--tw-ring-color"])(parts);
     }
-    const color = colorFamily(['--tw-ring-color'])(parts);
+    const color = colorFamily(["--tw-ring-color"])(parts);
     if (color !== undefined) {
       return color;
     }
@@ -1268,45 +1280,45 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
       ? ringDeclarations(`${parts.value}px`)
       : undefined;
   },
-  'ring-offset': (parts) => {
-    if (parts.negative || parts.value === '') {
+  "ring-offset": (parts) => {
+    if (parts.negative || parts.value === "") {
       return undefined;
     }
     if (parts.arbitrary) {
       if (
-        arbitraryDataType(parts, ['length'], ['color', 'length']) === 'length'
+        arbitraryDataType(parts, ["length"], ["color", "length"]) === "length"
       ) {
         return parts.modifier === undefined
           ? ringOffsetDeclarations(decodeArbitraryValue(parts.value))
           : undefined;
       }
-      return colorFamily(['--tw-ring-offset-color'])(parts);
+      return colorFamily(["--tw-ring-offset-color"])(parts);
     }
     if (parts.modifier === undefined && /^\d+$/.test(parts.value)) {
       return ringOffsetDeclarations(`${parts.value}px`);
     }
-    return colorFamily(['--tw-ring-offset-color'])(parts);
+    return colorFamily(["--tw-ring-offset-color"])(parts);
   },
-  'inset-ring': (parts) => {
+  "inset-ring": (parts) => {
     if (parts.negative) {
       return undefined;
     }
-    if (parts.value === '') {
+    if (parts.value === "") {
       return parts.modifier === undefined
-        ? insetRingDeclarations('1px')
+        ? insetRingDeclarations("1px")
         : undefined;
     }
     if (parts.arbitrary) {
       if (
-        arbitraryDataType(parts, ['length'], ['color', 'length']) === 'length'
+        arbitraryDataType(parts, ["length"], ["color", "length"]) === "length"
       ) {
         return parts.modifier === undefined
           ? insetRingDeclarations(decodeArbitraryValue(parts.value))
           : undefined;
       }
-      return colorFamily(['--tw-inset-ring-color'])(parts);
+      return colorFamily(["--tw-inset-ring-color"])(parts);
     }
-    const color = colorFamily(['--tw-inset-ring-color'])(parts);
+    const color = colorFamily(["--tw-inset-ring-color"])(parts);
     if (color !== undefined) {
       return color;
     }
@@ -1326,9 +1338,9 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
       : undefined;
   },
   // Transitions
-  duration: integerFamily('transitionDuration', {}, { unit: 'ms' }),
-  delay: integerFamily('transitionDelay', {}, { unit: 'ms' }),
-  ease: namedFamily('transitionTimingFunction', EASINGS, { arbitrary: true }),
+  duration: integerFamily("transitionDuration", {}, { unit: "ms" }),
+  delay: integerFamily("transitionDelay", {}, { unit: "ms" }),
+  ease: namedFamily("transitionTimingFunction", EASINGS, { arbitrary: true }),
   // Layout details
   aspect: (parts) => {
     const fraction =
@@ -1348,9 +1360,9 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
       return { aspectRatio: arbitraryValue(parts) };
     }
     const named: Record<string, string> = {
-      square: '1 / 1',
-      video: '16 / 9',
-      auto: 'auto',
+      square: "1 / 1",
+      video: "16 / 9",
+      auto: "auto",
     };
     return named[parts.value] === undefined
       ? undefined
@@ -1363,145 +1375,145 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.arbitrary) {
       return { objectPosition: arbitraryValue(parts) };
     }
-    const fits = ['contain', 'cover', 'fill', 'none', 'scale-down'];
+    const fits = ["contain", "cover", "fill", "none", "scale-down"];
     if (fits.includes(parts.value)) {
       return { objectFit: parts.value } as Declarations;
     }
-    const positions = ['top', 'bottom', 'left', 'right', 'center'];
+    const positions = ["top", "bottom", "left", "right", "center"];
     return positions.includes(parts.value)
       ? ({ objectPosition: parts.value } as Declarations)
       : undefined;
   },
-  overflow: namedFamily('overflow', OVERFLOW_VALUES),
-  'overflow-x': namedFamily('overflowX', OVERFLOW_VALUES),
-  'overflow-y': namedFamily('overflowY', OVERFLOW_VALUES),
-  whitespace: namedFamily('whiteSpace', {
-    normal: 'normal',
-    nowrap: 'nowrap',
-    pre: 'pre',
-    'pre-line': 'pre-line',
-    'pre-wrap': 'pre-wrap',
-    'break-spaces': 'break-spaces',
+  overflow: namedFamily("overflow", OVERFLOW_VALUES),
+  "overflow-x": namedFamily("overflowX", OVERFLOW_VALUES),
+  "overflow-y": namedFamily("overflowY", OVERFLOW_VALUES),
+  whitespace: namedFamily("whiteSpace", {
+    normal: "normal",
+    nowrap: "nowrap",
+    pre: "pre",
+    "pre-line": "pre-line",
+    "pre-wrap": "pre-wrap",
+    "break-spaces": "break-spaces",
   }),
   align: namedFamily(
-    'verticalAlign',
+    "verticalAlign",
     {
-      baseline: 'baseline',
-      top: 'top',
-      middle: 'middle',
-      bottom: 'bottom',
-      'text-top': 'text-top',
-      'text-bottom': 'text-bottom',
-      sub: 'sub',
-      super: 'super',
+      baseline: "baseline",
+      top: "top",
+      middle: "middle",
+      bottom: "bottom",
+      "text-top": "text-top",
+      "text-bottom": "text-bottom",
+      sub: "sub",
+      super: "super",
     },
-    { arbitrary: true }
+    { arbitrary: true },
   ),
-  list: namedFamily('listStyleType', {
-    none: 'none',
-    disc: 'disc',
-    decimal: 'decimal',
+  list: namedFamily("listStyleType", {
+    none: "none",
+    disc: "disc",
+    decimal: "decimal",
   }),
   // Interactivity
   cursor: namedFamily(
-    'cursor',
+    "cursor",
     Object.fromEntries(
       [
-        'auto',
-        'default',
-        'pointer',
-        'wait',
-        'text',
-        'move',
-        'help',
-        'not-allowed',
-        'none',
-        'context-menu',
-        'progress',
-        'cell',
-        'crosshair',
-        'vertical-text',
-        'alias',
-        'copy',
-        'no-drop',
-        'grab',
-        'grabbing',
-        'all-scroll',
-        'col-resize',
-        'row-resize',
-        'zoom-in',
-        'zoom-out',
-      ].map((value) => [value, value])
+        "auto",
+        "default",
+        "pointer",
+        "wait",
+        "text",
+        "move",
+        "help",
+        "not-allowed",
+        "none",
+        "context-menu",
+        "progress",
+        "cell",
+        "crosshair",
+        "vertical-text",
+        "alias",
+        "copy",
+        "no-drop",
+        "grab",
+        "grabbing",
+        "all-scroll",
+        "col-resize",
+        "row-resize",
+        "zoom-in",
+        "zoom-out",
+      ].map((value) => [value, value]),
     ),
-    { arbitrary: true }
+    { arbitrary: true },
   ),
   select: (parts) => {
     if (parts.modifier !== undefined || parts.negative || parts.arbitrary) {
       return undefined;
     }
-    return ['none', 'text', 'all', 'auto'].includes(parts.value)
+    return ["none", "text", "all", "auto"].includes(parts.value)
       ? {
-          '-webkit-user-select': parts.value,
+          "-webkit-user-select": parts.value,
           userSelect: parts.value,
         }
       : undefined;
   },
-  'pointer-events': namedFamily('pointerEvents', {
-    none: 'none',
-    auto: 'auto',
+  "pointer-events": namedFamily("pointerEvents", {
+    none: "none",
+    auto: "auto",
   }),
   accent: (parts) =>
-    !parts.arbitrary && parts.value === 'auto' && parts.modifier === undefined
-      ? { accentColor: 'auto' }
-      : colorFamily(['accentColor'])(parts),
-  caret: colorFamily(['caretColor']),
+    !parts.arbitrary && parts.value === "auto" && parts.modifier === undefined
+      ? { accentColor: "auto" }
+      : colorFamily(["accentColor"])(parts),
+  caret: colorFamily(["caretColor"]),
   // Outlines
   outline: widthOrColorFamily({
     width: (value) => ({
       outlineStyle: OUTLINE_STYLE_REFERENCE,
       outlineWidth: value,
     }),
-    color: 'outlineColor',
-    widthTypes: ['length', 'number', 'percentage'],
-    types: ['color', 'length', 'number', 'percentage'],
+    color: "outlineColor",
+    widthTypes: ["length", "number", "percentage"],
+    types: ["color", "length", "number", "percentage"],
     bareWidth: (value) => `${value}px`,
     named: {
-      '': { outlineStyle: OUTLINE_STYLE_REFERENCE, outlineWidth: '1px' },
+      "": { outlineStyle: OUTLINE_STYLE_REFERENCE, outlineWidth: "1px" },
     },
   }),
-  'outline-offset': pixelOffsetFamily('outlineOffset'),
+  "outline-offset": pixelOffsetFamily("outlineOffset"),
   // Text decoration
   decoration: widthOrColorFamily({
     width: (value) => ({ textDecorationThickness: value }),
-    color: 'textDecorationColor',
-    widthTypes: ['length', 'percentage'],
-    types: ['color', 'percentage', 'length'],
+    color: "textDecorationColor",
+    widthTypes: ["length", "percentage"],
+    types: ["color", "percentage", "length"],
     bareWidth: (value) => `${value}px`,
     named: {
-      auto: { textDecorationThickness: 'auto' },
-      'from-font': { textDecorationThickness: 'from-font' },
+      auto: { textDecorationThickness: "auto" },
+      "from-font": { textDecorationThickness: "from-font" },
       ...Object.fromEntries(
-        ['solid', 'double', 'dotted', 'dashed', 'wavy'].map((style) => [
+        ["solid", "double", "dotted", "dashed", "wavy"].map((style) => [
           style,
           { textDecorationStyle: style },
-        ])
+        ]),
       ),
     },
   }),
-  'underline-offset': pixelOffsetFamily('textUnderlineOffset', {
-    auto: 'auto',
+  "underline-offset": pixelOffsetFamily("textUnderlineOffset", {
+    auto: "auto",
   }),
   // Line clamping
-  'line-clamp': (parts) => {
+  "line-clamp": (parts) => {
     if (parts.modifier !== undefined || parts.negative) {
       return undefined;
     }
-    if (!parts.arbitrary && parts.value === 'none') {
+    if (!parts.arbitrary && parts.value === "none") {
       return {
-        overflow: 'visible',
-        display: 'block',
-        '-webkit-box-orient': 'horizontal',
-        '-webkit-line-clamp': 'unset',
+        overflow: "visible",
+        display: "block",
+        "-webkit-box-orient": "horizontal",
+        "-webkit-line-clamp": "unset",
       };
     }
     const lines = parts.arbitrary
@@ -1512,10 +1524,10 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     return lines === undefined
       ? undefined
       : {
-          overflow: 'hidden',
-          display: '-webkit-box',
-          '-webkit-box-orient': 'vertical',
-          '-webkit-line-clamp': lines,
+          overflow: "hidden",
+          display: "-webkit-box",
+          "-webkit-box-orient": "vertical",
+          "-webkit-line-clamp": lines,
         };
   },
   // Multi-column layout
@@ -1526,8 +1538,8 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
     if (parts.arbitrary) {
       return { columns: arbitraryValue(parts) };
     }
-    if (parts.value === 'auto') {
-      return { columns: 'auto' };
+    if (parts.value === "auto") {
+      return { columns: "auto" };
     }
     if (CONTAINER_SCALE[parts.value] !== undefined) {
       return { columns: CONTAINER_SCALE[parts.value] };
@@ -1536,37 +1548,37 @@ const FUNCTIONAL_UTILITIES: Record<string, UtilityResolver> = {
   },
   // SVG
   fill: (parts) =>
-    !parts.arbitrary && parts.value === 'none' && parts.modifier === undefined
-      ? { fill: 'none' }
-      : colorFamily(['fill'])(parts),
+    !parts.arbitrary && parts.value === "none" && parts.modifier === undefined
+      ? { fill: "none" }
+      : colorFamily(["fill"])(parts),
   stroke: widthOrColorFamily({
     width: (value) => ({ strokeWidth: value }),
-    color: 'stroke',
-    widthTypes: ['number', 'length', 'percentage'],
-    types: ['color', 'number', 'length', 'percentage'],
+    color: "stroke",
+    widthTypes: ["number", "length", "percentage"],
+    types: ["color", "number", "length", "percentage"],
     bareWidth: (value) => value,
-    named: { none: { stroke: 'none' } },
+    named: { none: { stroke: "none" } },
   }),
   // Scroll margin and padding
-  'scroll-m': spacingFamily(['scrollMargin']),
-  'scroll-mx': spacingFamily(['scrollMarginInline']),
-  'scroll-my': spacingFamily(['scrollMarginBlock']),
-  'scroll-mt': spacingFamily(['scrollMarginTop']),
-  'scroll-mr': spacingFamily(['scrollMarginRight']),
-  'scroll-mb': spacingFamily(['scrollMarginBottom']),
-  'scroll-ml': spacingFamily(['scrollMarginLeft']),
-  'scroll-p': spacingFamily(['scrollPadding']),
-  'scroll-px': spacingFamily(['scrollPaddingInline']),
-  'scroll-py': spacingFamily(['scrollPaddingBlock']),
-  'scroll-pt': spacingFamily(['scrollPaddingTop']),
-  'scroll-pr': spacingFamily(['scrollPaddingRight']),
-  'scroll-pb': spacingFamily(['scrollPaddingBottom']),
-  'scroll-pl': spacingFamily(['scrollPaddingLeft']),
+  "scroll-m": spacingFamily(["scrollMargin"]),
+  "scroll-mx": spacingFamily(["scrollMarginInline"]),
+  "scroll-my": spacingFamily(["scrollMarginBlock"]),
+  "scroll-mt": spacingFamily(["scrollMarginTop"]),
+  "scroll-mr": spacingFamily(["scrollMarginRight"]),
+  "scroll-mb": spacingFamily(["scrollMarginBottom"]),
+  "scroll-ml": spacingFamily(["scrollMarginLeft"]),
+  "scroll-p": spacingFamily(["scrollPadding"]),
+  "scroll-px": spacingFamily(["scrollPaddingInline"]),
+  "scroll-py": spacingFamily(["scrollPaddingBlock"]),
+  "scroll-pt": spacingFamily(["scrollPaddingTop"]),
+  "scroll-pr": spacingFamily(["scrollPaddingRight"]),
+  "scroll-pb": spacingFamily(["scrollPaddingBottom"]),
+  "scroll-pl": spacingFamily(["scrollPaddingLeft"]),
 };
 
 function gridTemplate(
   property: string,
-  parts: ValueParts
+  parts: ValueParts,
 ): Declarations | undefined {
   if (parts.modifier !== undefined || parts.negative) {
     return undefined;
@@ -1574,7 +1586,7 @@ function gridTemplate(
   if (parts.arbitrary) {
     return { [property]: arbitraryValue(parts) };
   }
-  if (parts.value === 'none' || parts.value === 'subgrid') {
+  if (parts.value === "none" || parts.value === "subgrid") {
     return { [property]: parts.value };
   }
   return /^\d+$/.test(parts.value)
@@ -1584,13 +1596,13 @@ function gridTemplate(
 
 function gridSpan(
   property: string,
-  parts: ValueParts
+  parts: ValueParts,
 ): Declarations | undefined {
   if (parts.modifier !== undefined || parts.negative || parts.arbitrary) {
     return undefined;
   }
-  if (parts.value === 'full') {
-    return { [property]: '1 / -1' };
+  if (parts.value === "full") {
+    return { [property]: "1 / -1" };
   }
   return /^\d+$/.test(parts.value)
     ? { [property]: `span ${parts.value} / span ${parts.value}` }
@@ -1599,7 +1611,7 @@ function gridSpan(
 
 function textLineHeight(
   parts: ValueParts,
-  paired: string | undefined
+  paired: string | undefined,
 ): string | undefined {
   if (parts.modifier === undefined) {
     return paired;
@@ -1612,31 +1624,31 @@ function textLineHeight(
 
 /** Roots whose negative form (`-mt-2`) is meaningful. */
 const NEGATIVE_ROOTS = new Set([
-  'm',
-  'mx',
-  'my',
-  'mt',
-  'mr',
-  'mb',
-  'ml',
-  'inset',
-  'inset-x',
-  'inset-y',
-  'top',
-  'right',
-  'bottom',
-  'left',
-  'z',
-  'order',
-  'outline-offset',
-  'underline-offset',
-  'scroll-m',
-  'scroll-mx',
-  'scroll-my',
-  'scroll-mt',
-  'scroll-mr',
-  'scroll-mb',
-  'scroll-ml',
+  "m",
+  "mx",
+  "my",
+  "mt",
+  "mr",
+  "mb",
+  "ml",
+  "inset",
+  "inset-x",
+  "inset-y",
+  "top",
+  "right",
+  "bottom",
+  "left",
+  "z",
+  "order",
+  "outline-offset",
+  "underline-offset",
+  "scroll-m",
+  "scroll-mx",
+  "scroll-my",
+  "scroll-mt",
+  "scroll-mr",
+  "scroll-mb",
+  "scroll-ml",
 ]);
 
 /**
@@ -1645,28 +1657,28 @@ const NEGATIVE_ROOTS = new Set([
  * an empty reason for a root the error names without one.
  */
 const EXCLUDED_ROOTS: Record<string, string> = {
-  'inset-shadow': '',
-  space: 'styles sibling elements through child combinators',
-  divide: 'styles sibling elements through child combinators',
+  "inset-shadow": "",
+  space: "styles sibling elements through child combinators",
+  divide: "styles sibling elements through child combinators",
   transform: "relies on Tailwind's composed custom-property machinery",
   translate: "relies on Tailwind's composed custom-property machinery",
   rotate: "relies on Tailwind's composed custom-property machinery",
   scale: "relies on Tailwind's composed custom-property machinery",
   skew: "relies on Tailwind's composed custom-property machinery",
   perspective: "relies on Tailwind's composed custom-property machinery",
-  animate: 'requires generated @keyframes rules',
-  'bg-linear': "relies on Tailwind's composed custom-property machinery",
-  'bg-radial': "relies on Tailwind's composed custom-property machinery",
-  'bg-conic': "relies on Tailwind's composed custom-property machinery",
-  'bg-gradient': "relies on Tailwind's composed custom-property machinery",
+  animate: "requires generated @keyframes rules",
+  "bg-linear": "relies on Tailwind's composed custom-property machinery",
+  "bg-radial": "relies on Tailwind's composed custom-property machinery",
+  "bg-conic": "relies on Tailwind's composed custom-property machinery",
+  "bg-gradient": "relies on Tailwind's composed custom-property machinery",
   transition: "relies on Tailwind's composed custom-property machinery",
   filter: "relies on Tailwind's composed custom-property machinery",
   blur: "relies on Tailwind's composed custom-property machinery",
   brightness: "relies on Tailwind's composed custom-property machinery",
   contrast: "relies on Tailwind's composed custom-property machinery",
-  'drop-shadow': "relies on Tailwind's composed custom-property machinery",
+  "drop-shadow": "relies on Tailwind's composed custom-property machinery",
   grayscale: "relies on Tailwind's composed custom-property machinery",
-  'hue-rotate': "relies on Tailwind's composed custom-property machinery",
+  "hue-rotate": "relies on Tailwind's composed custom-property machinery",
   invert: "relies on Tailwind's composed custom-property machinery",
   saturate: "relies on Tailwind's composed custom-property machinery",
   sepia: "relies on Tailwind's composed custom-property machinery",
@@ -1686,24 +1698,50 @@ function isShadowedByTableRoot(body: string, root: string): boolean {
   return Object.keys(FUNCTIONAL_UTILITIES).some(
     (tableRoot) =>
       tableRoot.length > root.length &&
-      (body === tableRoot || body.startsWith(`${tableRoot}-`))
+      (body === tableRoot || body.startsWith(`${tableRoot}-`)),
   );
 }
+
+/** Thrown where the table does not resolve a utility that is read back. */
+class ReadBackMiss extends Error {}
 
 /**
  * Resolves the utility part of a candidate (variants already stripped) to
  * its CSS declarations. Unknown utilities, utilities outside the supported
- * subset, and unsupported values are processing errors.
+ * subset, and unsupported values are processing errors. With
+ * `options.readBack`, a utility the table does not resolve is read from
+ * the tables generated from tailwindcss.
  */
 export function resolveBaseUtility(
   base: string,
   candidate: string,
-  fail: ConversionFail
+  fail: ConversionFail,
+  options: { readBack?: boolean } = {},
 ): ResolvedUtility {
+  if (options.readBack === true) {
+    // What style conversion writes is read through the table first, then
+    // through what tailwindcss itself compiles the utility to.
+    try {
+      return resolveBaseUtility(base, candidate, (message) => {
+        throw new ReadBackMiss(message);
+      });
+    } catch (error) {
+      if (!(error instanceof ReadBackMiss)) {
+        throw error;
+      }
+      const important = base.endsWith("!") || base.startsWith("!");
+      const declarations = generatedUtilityDeclarations(
+        base.replace(/^!|!$/g, ""),
+      );
+      if (declarations !== undefined) {
+        return { declarations, important };
+      }
+    }
+  }
   const resolved = resolveUtility(base, candidate, fail);
   if (Object.values(resolved.declarations).some(usesThemeFunction)) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': Tailwind's theme functions resolve against a Tailwind build and are outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': Tailwind's theme functions resolve against a Tailwind build and are outside the supported conversion subset`,
     );
   }
   return resolved;
@@ -1714,12 +1752,12 @@ export function resolveBaseUtility(
  * (`theme()`, `--theme()`, `--spacing()`, `--alpha()`) outside a `url()`.
  */
 function usesThemeFunction(value: string): boolean {
-  let outsideUrls = '';
+  let outsideUrls = "";
   let index = 0;
   while (index < value.length) {
     const segment = keptSegment(value, index);
-    if (segment?.kind === 'url') {
-      outsideUrls += ' ';
+    if (segment?.kind === "url") {
+      outsideUrls += " ";
       index = segment.end;
       continue;
     }
@@ -1732,16 +1770,16 @@ function usesThemeFunction(value: string): boolean {
 function resolveUtility(
   base: string,
   candidate: string,
-  fail: ConversionFail
+  fail: ConversionFail,
 ): ResolvedUtility {
   let body = base;
   let important = false;
   // Tailwind v4 writes `!` after the utility and still reads the leading
   // form (`hover:!p-1`).
-  if (body.endsWith('!')) {
+  if (body.endsWith("!")) {
     important = true;
     body = body.slice(0, -1);
-  } else if (body.startsWith('!')) {
+  } else if (body.startsWith("!")) {
     important = true;
     body = body.slice(1);
   }
@@ -1749,7 +1787,7 @@ function resolveUtility(
   // A property name, vendor-prefixed (`-webkit-line-clamp`) or custom
   // (`--gutter`), then its value.
   const arbitraryProperty = body.match(
-    /^\[(--[a-zA-Z0-9_-]+|-?[a-zA-Z][a-zA-Z-]*):(.+)\]$/
+    /^\[(--[a-zA-Z0-9_-]+|-?[a-zA-Z][a-zA-Z-]*):(.+)\]$/,
   );
   if (arbitraryProperty !== null) {
     return {
@@ -1761,7 +1799,7 @@ function resolveUtility(
   }
 
   let negative = false;
-  if (body.startsWith('-')) {
+  if (body.startsWith("-")) {
     negative = true;
     body = body.slice(1);
   }
@@ -1774,8 +1812,8 @@ function resolveUtility(
       if (!shadowed && !staticHit) {
         fail(
           `Cannot convert Tailwind utility '${candidate}': '${root}' ${
-            reason === '' ? 'is' : `${reason} and is`
-          } outside the supported conversion subset`
+            reason === "" ? "is" : `${reason} and is`
+          } outside the supported conversion subset`,
         );
       }
     }
@@ -1792,7 +1830,7 @@ function resolveUtility(
 
   const { declarations: resolved, matchedRoot } = resolveFunctional(
     body,
-    negative
+    negative,
   );
   if (resolved instanceof UnsupportedValue) {
     fail(`Cannot convert Tailwind utility '${candidate}': ${resolved.reason}`);
@@ -1805,7 +1843,7 @@ function resolveUtility(
     resolves: (counterpart, counterpartNegative) => {
       const { declarations } = resolveFunctional(
         counterpart,
-        counterpartNegative
+        counterpartNegative,
       );
       return (
         declarations !== undefined &&
@@ -1816,18 +1854,18 @@ function resolveUtility(
   if (tailwindName !== undefined) {
     fail(
       `Cannot convert Tailwind utility '${candidate}': '${tailwindName}' is outside the supported conversion subset`,
-      'unsupported-utility'
+      "unsupported-utility",
     );
   }
   if (matchedRoot) {
     fail(
       `Cannot convert Tailwind utility '${candidate}': unsupported value`,
-      'unsupported-value'
+      "unsupported-value",
     );
   }
   fail(
     `Cannot convert Tailwind utility '${candidate}': unknown utility`,
-    'unknown-utility'
+    "unknown-utility",
   );
 }
 
@@ -1837,23 +1875,23 @@ function resolveUtility(
  * root, raw value, and type hint.
  */
 function arbitraryParts(
-  valueBody: string
+  valueBody: string,
 ): { root: string; value: string; dataType?: string } | undefined {
-  const bracketStart = valueBody.indexOf('-[');
-  if (bracketStart !== -1 && valueBody.endsWith(']')) {
+  const bracketStart = valueBody.indexOf("-[");
+  if (bracketStart !== -1 && valueBody.endsWith("]")) {
     const { value, dataType } = splitTypeHint(
-      valueBody.slice(bracketStart + 2, -1)
+      valueBody.slice(bracketStart + 2, -1),
     );
     return { root: valueBody.slice(0, bracketStart), value, dataType };
   }
-  const parenthesisStart = valueBody.indexOf('-(');
-  if (parenthesisStart !== -1 && valueBody.endsWith(')')) {
+  const parenthesisStart = valueBody.indexOf("-(");
+  if (parenthesisStart !== -1 && valueBody.endsWith(")")) {
     const { value, dataType } = splitTypeHint(
-      valueBody.slice(parenthesisStart + 2, -1)
+      valueBody.slice(parenthesisStart + 2, -1),
     );
     return {
       root: valueBody.slice(0, parenthesisStart),
-      value: value.startsWith('--') ? `var(${value})` : value,
+      value: value.startsWith("--") ? `var(${value})` : value,
       dataType,
     };
   }
@@ -1862,7 +1900,7 @@ function arbitraryParts(
 
 function resolveFunctional(
   body: string,
-  negative: boolean
+  negative: boolean,
 ): { declarations?: Declarations | UnsupportedValue; matchedRoot: boolean } {
   let matchedRoot = false;
   const { body: valueBody, modifier } = splitModifier(body);
@@ -1877,10 +1915,10 @@ function resolveFunctional(
     ) {
       return { matchedRoot: resolver !== undefined };
     }
-    if (!arbitrary.value.startsWith('var(--') && valueBody.endsWith(')')) {
+    if (!arbitrary.value.startsWith("var(--") && valueBody.endsWith(")")) {
       return {
         declarations: new UnsupportedValue(
-          'the parenthesized shorthand takes a custom property, such as (--brand)'
+          "the parenthesized shorthand takes a custom property, such as (--brand)",
         ),
         matchedRoot: true,
       };
@@ -1895,9 +1933,9 @@ function resolveFunctional(
     return { declarations, matchedRoot: true };
   }
 
-  const splits: Array<[string, string]> = [[valueBody, '']];
+  const splits: Array<[string, string]> = [[valueBody, ""]];
   for (let index = valueBody.length - 1; index > 0; index -= 1) {
-    if (valueBody[index] === '-') {
+    if (valueBody[index] === "-") {
       splits.push([valueBody.slice(0, index), valueBody.slice(index + 1)]);
     }
   }

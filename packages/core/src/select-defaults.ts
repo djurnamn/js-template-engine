@@ -2,9 +2,9 @@ import type {
   AttributeValue,
   ElementNode,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { isExpressionBinding } from './expression-binding';
+import { isExpressionBinding } from "./expression-binding";
 
 /** Matches an identifier or a dot-separated member path: `props.plan`. */
 const IDENTIFIER_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
@@ -38,7 +38,7 @@ interface CollectedOption {
 export function selectedOptions(
   select: ElementNode,
   defaultValue: AttributeValue,
-  options: { multiple?: boolean } = {}
+  options: { multiple?: boolean } = {},
 ): Map<ElementNode, AttributeValue> {
   const collected: CollectedOption[] = [];
   collectOptions(select.children ?? [], true, collected);
@@ -49,7 +49,7 @@ export function selectedOptions(
       ({ own }, index) =>
         own &&
         values[index] !== undefined &&
-        !isExpressionBinding(values[index]!)
+        !isExpressionBinding(values[index]!),
     );
   const selected = new Map<ElementNode, AttributeValue>();
   collected.forEach(({ option }, index) => {
@@ -84,8 +84,8 @@ function operand(value: AttributeValue): string {
     const expression = value.$expression.trim();
     return IDENTIFIER_PATH.test(expression) ? expression : `(${expression})`;
   }
-  if (typeof value === 'string') {
-    return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  if (typeof value === "string") {
+    return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
   }
   return String(value);
 }
@@ -93,29 +93,29 @@ function operand(value: AttributeValue): string {
 function collectOptions(
   nodes: readonly TemplateNode[],
   own: boolean,
-  options: CollectedOption[]
+  options: CollectedOption[],
 ): void {
   for (const node of nodes) {
-    if (node.type === 'fragment') {
+    if (node.type === "fragment") {
       collectOptions(node.children, own, options);
-    } else if (node.type === 'element') {
-      if (typeof node.tag !== 'string' || !/^[a-z]/.test(node.tag)) {
+    } else if (node.type === "element") {
+      if (typeof node.tag !== "string" || !/^[a-z]/.test(node.tag)) {
         continue;
       }
-      if (node.tag === 'option') {
+      if (node.tag === "option") {
         options.push({ option: node, own });
-      } else if (node.tag === 'optgroup') {
+      } else if (node.tag === "optgroup") {
         collectOptions(node.children ?? [], own, options);
-      } else if (node.tag !== 'select') {
+      } else if (node.tag !== "select") {
         collectOptions(node.children ?? [], false, options);
       }
-    } else if (node.type === 'iteration') {
+    } else if (node.type === "iteration") {
       collectOptions(node.children, false, options);
-    } else if (node.type === 'conditional') {
+    } else if (node.type === "conditional") {
       for (const branch of node.conditions) {
         collectOptions(branch.children, false, options);
       }
-    } else if (node.type === 'slot') {
+    } else if (node.type === "slot") {
       collectOptions(node.fallback ?? [], false, options);
     }
   }
@@ -128,7 +128,7 @@ function optionValueOf(option: ElementNode): AttributeValue | undefined {
     return value;
   }
   const children = option.children ?? [];
-  if (children.length === 1 && children[0].type === 'text') {
+  if (children.length === 1 && children[0].type === "text") {
     const text = children[0];
     return text.content !== undefined
       ? text.content.trim()

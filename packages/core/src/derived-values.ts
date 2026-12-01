@@ -36,7 +36,7 @@ export function derivedValuesOf(component: {
  */
 export function arrowBodyOf(expression: string): string {
   const trimmed = expression.trim();
-  return trimmed.startsWith('{') ? `(${trimmed})` : trimmed;
+  return trimmed.startsWith("{") ? `(${trimmed})` : trimmed;
 }
 
 /**
@@ -49,5 +49,5 @@ export function arrowBodyOf(expression: string): string {
  * @returns The comment's text.
  */
 export function derivedComment(value: DerivedValue): string {
-  return `${value.name} = ${value.expression.trim().replace(/\s+/g, ' ')}`;
+  return `${value.name} = ${value.expression.trim().replace(/\s+/g, " ")}`;
 }

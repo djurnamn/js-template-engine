@@ -1,4 +1,4 @@
-import type { JsonValue } from './json-value';
+import type { JsonValue } from "./json-value";
 
 /**
  * A component prop definition.

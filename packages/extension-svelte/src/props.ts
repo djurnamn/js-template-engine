@@ -1,13 +1,13 @@
-import { TemplateError } from '@js-template-engine/core';
+import { TemplateError } from "@js-template-engine/core";
 import {
   isIdentifier,
   optionalPropType,
   propAliases,
   propDocumentation,
-} from '@js-template-engine/core/emitter';
-import type { JsonValue, PropDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { JsonValue, PropDefinition } from "@js-template-engine/types";
 
-import { quoteSingle, serializeJavaScriptValue } from './literals';
+import { quoteSingle, serializeJavaScriptValue } from "./literals";
 
 /**
  * Renders the component's props as Svelte `export let` declarations, in
@@ -37,9 +37,9 @@ import { quoteSingle, serializeJavaScriptValue } from './literals';
 export function exportLetDeclarations(
   declaredProps: Record<string, PropDefinition>,
   aliases: ReadonlyMap<string, string> = propAliases(
-    Object.keys(declaredProps)
+    Object.keys(declaredProps),
   ),
-  propPaths: ReadonlyMap<string, string> = new Map()
+  propPaths: ReadonlyMap<string, string> = new Map(),
 ): string | undefined {
   const entries = Object.entries(declaredProps);
   if (entries.length === 0) {
@@ -52,9 +52,9 @@ export function exportLetDeclarations(
         ? undefined
         : serializeJavaScriptValue(definition.default as JsonValue);
     return [
-      ...propDocumentation(definition, '', serializedDefault),
+      ...propDocumentation(definition, "", serializedDefault),
       declaration(name, definition),
-    ].join('\n');
+    ].join("\n");
   });
 
   function declaration(name: string, definition: PropDefinition): string {
@@ -64,23 +64,23 @@ export function exportLetDeclarations(
         `Legacy Svelte cannot declare a prop named '${name}': a legacy component exports a prop under an identifier only. ` +
           `Build the svelte target in runes mode (svelte({ mode: 'runes' }), --svelte-mode runes, or svelte: { mode: 'runes' } in a kit's configuration), ` +
           `which reads it as '${alias}', or rename the prop`,
-        propPaths.get(name) ?? `props.${name}`
+        propPaths.get(name) ?? `props.${name}`,
       );
     }
-    if (name === 'default') {
+    if (name === "default") {
       // A component module cannot have a default export, so no `export { x
       // as default }` can declare the prop.
       throw new TemplateError(
         `Legacy Svelte cannot declare a prop named 'default': a legacy component exports its props from its module, which may have no default export. ` +
           `Build the svelte target in runes mode (svelte({ mode: 'runes' }), --svelte-mode runes, or svelte: { mode: 'runes' } in a kit's configuration), ` +
           `which reads it as '${alias}', or rename the prop`,
-        propPaths.get(name) ?? `props.${name}`
+        propPaths.get(name) ?? `props.${name}`,
       );
     }
     const local = alias ?? name;
-    const exported = alias === undefined ? 'export let' : 'let';
+    const exported = alias === undefined ? "export let" : "let";
     const exportLine =
-      alias === undefined ? '' : `\nexport { ${alias} as ${name} };`;
+      alias === undefined ? "" : `\nexport { ${alias} as ${name} };`;
     if (definition.default !== undefined) {
       const value = serializeJavaScriptValue(definition.default as JsonValue);
       return `${exported} ${local}: ${definition.type} = ${value};${exportLine}`;
@@ -94,7 +94,7 @@ export function exportLetDeclarations(
     return `${exported} ${local}: ${optionalPropType(definition.type)} = undefined;${exportLine}`;
   }
 
-  return lines.join('\n');
+  return lines.join("\n");
 }
 
 /**
@@ -107,11 +107,11 @@ export function exportLetDeclarations(
  */
 export function passthroughDeclarations(elementType: string): string {
   return [
-    'let className: string | undefined = undefined;',
-    'export { className as class };',
-    'export let style: string | undefined = undefined;',
+    "let className: string | undefined = undefined;",
+    "export { className as class };",
+    "export let style: string | undefined = undefined;",
     `export let element: ${elementType} | undefined = undefined;`,
-  ].join('\n');
+  ].join("\n");
 }
 
 /**
@@ -129,15 +129,15 @@ export function passthroughDeclarations(elementType: string): string {
  * restWithoutSlotContentStatement(['title']);
  */
 export function restWithoutSlotContentStatement(
-  slotNames: readonly string[]
+  slotNames: readonly string[],
 ): string {
-  const names = slotNames.map((name) => quoteSingle(name)).join(', ');
+  const names = slotNames.map((name) => quoteSingle(name)).join(", ");
   return [
-    '$: restProperties = ((rest: Record<string | symbol, any>) => {',
+    "$: restProperties = ((rest: Record<string | symbol, any>) => {",
     `  for (const name of [${names}]) {`,
     "    if (typeof rest[name] === 'function') delete rest[name];",
-    '  }',
-    '  return rest;',
-    '})({ ...$$restProps });',
-  ].join('\n');
+    "  }",
+    "  return rest;",
+    "})({ ...$$restProps });",
+  ].join("\n");
 }

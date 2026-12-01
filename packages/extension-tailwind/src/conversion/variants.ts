@@ -1,5 +1,5 @@
-import { BREAKPOINTS, CONTAINER_SCALE } from './default-theme';
-import { decodeArbitraryValue, splitModifier } from './parse';
+import { BREAKPOINTS, CONTAINER_SCALE } from "./default-theme";
+import { decodeArbitraryValue, splitModifier } from "./parse";
 
 /**
  * Why a candidate cannot convert, where the conversion can tell: a name it
@@ -7,14 +7,14 @@ import { decodeArbitraryValue, splitModifier } from './parse';
  * Tailwind v4 defines that the conversion does not map.
  */
 export type ConversionFailure =
-  | 'unknown-utility'
-  | 'unsupported-value'
-  | 'unsupported-utility';
+  | "unknown-utility"
+  | "unsupported-value"
+  | "unsupported-utility";
 
 /** Raises a processing error for an unconvertible candidate. */
 export type ConversionFail = (
   message: string,
-  failure?: ConversionFailure
+  failure?: ConversionFailure,
 ) => never;
 
 /** Options that change how a variant resolves. */
@@ -24,6 +24,13 @@ export interface VariantOptions {
    * `prefers-color-scheme` media query; see {@link darkSelectorKey}.
    */
   darkSelector?: string;
+  /**
+   * Also resolve what style-to-utility conversion writes beyond the
+   * supported subset, so its result can be converted back and compared with
+   * the authored style: the utilities of the generated tables, and the
+   * variants {@link ownSelectorVariantKey} reads.
+   */
+  readBack?: boolean;
 }
 
 /**
@@ -43,7 +50,7 @@ export interface VariantOptions {
  */
 export function darkSelectorKey(selector: string): string {
   const trimmed = selector.trim();
-  return trimmed.includes('&') ? trimmed : `:where(:root:is(${trimmed})) &`;
+  return trimmed.includes("&") ? trimmed : `:where(:root:is(${trimmed})) &`;
 }
 
 /**
@@ -59,18 +66,18 @@ export function darkSelectorKey(selector: string): string {
  * isDarkSelector('.dark &, [data-mode="dark"]'); // false
  */
 export function isDarkSelector(value: unknown): value is string {
-  if (typeof value !== 'string') {
+  if (typeof value !== "string") {
     return false;
   }
   const trimmed = value.trim();
-  if (trimmed === '' || trimmed.startsWith('@') || /[{};]/.test(trimmed)) {
+  if (trimmed === "" || trimmed.startsWith("@") || /[{};]/.test(trimmed)) {
     return false;
   }
   const members = splitSelectorList(trimmed);
-  if (members.some((member) => member === '')) {
+  if (members.some((member) => member === "")) {
     return false;
   }
-  const withAmpersand = members.filter((member) => member.includes('&'));
+  const withAmpersand = members.filter((member) => member.includes("&"));
   return withAmpersand.length === 0 || withAmpersand.length === members.length;
 }
 
@@ -82,7 +89,7 @@ function splitSelectorList(selector: string): string[] {
   const members: string[] = [];
   let depth = 0;
   let quote: string | undefined;
-  let current = '';
+  let current = "";
   for (const character of selector) {
     if (quote !== undefined) {
       if (character === quote) {
@@ -90,13 +97,13 @@ function splitSelectorList(selector: string): string[] {
       }
     } else if (character === '"' || character === "'") {
       quote = character;
-    } else if (character === '(' || character === '[') {
+    } else if (character === "(" || character === "[") {
       depth += 1;
-    } else if (character === ')' || character === ']') {
+    } else if (character === ")" || character === "]") {
       depth -= 1;
-    } else if (character === ',' && depth === 0) {
+    } else if (character === "," && depth === 0) {
       members.push(current.trim());
-      current = '';
+      current = "";
       continue;
     }
     current += character;
@@ -106,55 +113,55 @@ function splitSelectorList(selector: string): string[] {
 }
 
 const PSEUDO_CLASS_VARIANTS: Record<string, string> = {
-  focus: ':focus',
-  'focus-visible': ':focus-visible',
-  'focus-within': ':focus-within',
-  active: ':active',
-  visited: ':visited',
-  target: ':target',
-  open: ':is([open], :popover-open, :open)',
-  first: ':first-child',
-  last: ':last-child',
-  only: ':only-child',
-  odd: ':nth-child(odd)',
-  even: ':nth-child(even)',
-  'first-of-type': ':first-of-type',
-  'last-of-type': ':last-of-type',
-  'only-of-type': ':only-of-type',
-  empty: ':empty',
-  disabled: ':disabled',
-  enabled: ':enabled',
-  checked: ':checked',
-  indeterminate: ':indeterminate',
-  required: ':required',
-  optional: ':optional',
-  valid: ':valid',
-  invalid: ':invalid',
-  'user-valid': ':user-valid',
-  'user-invalid': ':user-invalid',
-  'read-only': ':read-only',
-  'placeholder-shown': ':placeholder-shown',
+  focus: ":focus",
+  "focus-visible": ":focus-visible",
+  "focus-within": ":focus-within",
+  active: ":active",
+  visited: ":visited",
+  target: ":target",
+  open: ":is([open], :popover-open, :open)",
+  first: ":first-child",
+  last: ":last-child",
+  only: ":only-child",
+  odd: ":nth-child(odd)",
+  even: ":nth-child(even)",
+  "first-of-type": ":first-of-type",
+  "last-of-type": ":last-of-type",
+  "only-of-type": ":only-of-type",
+  empty: ":empty",
+  disabled: ":disabled",
+  enabled: ":enabled",
+  checked: ":checked",
+  indeterminate: ":indeterminate",
+  required: ":required",
+  optional: ":optional",
+  valid: ":valid",
+  invalid: ":invalid",
+  "user-valid": ":user-valid",
+  "user-invalid": ":user-invalid",
+  "read-only": ":read-only",
+  "placeholder-shown": ":placeholder-shown",
 };
 
 const PSEUDO_ELEMENT_VARIANTS: Record<string, string> = {
-  placeholder: '::placeholder',
-  selection: '::selection',
-  marker: '::marker',
-  backdrop: '::backdrop',
-  'first-line': '::first-line',
-  'first-letter': '::first-letter',
+  placeholder: "::placeholder",
+  selection: "::selection",
+  marker: "::marker",
+  backdrop: "::backdrop",
+  "first-line": "::first-line",
+  "first-letter": "::first-letter",
 };
 
 const AT_RULE_VARIANTS: Record<string, string> = {
-  dark: '@media (prefers-color-scheme: dark)',
-  'motion-safe': '@media (prefers-reduced-motion: no-preference)',
-  'motion-reduce': '@media (prefers-reduced-motion: reduce)',
-  print: '@media print',
+  dark: "@media (prefers-color-scheme: dark)",
+  "motion-safe": "@media (prefers-reduced-motion: no-preference)",
+  "motion-reduce": "@media (prefers-reduced-motion: reduce)",
+  print: "@media print",
 };
 
-const OTHER_ELEMENT_VARIANT_PREFIXES = ['has-'];
+const OTHER_ELEMENT_VARIANT_PREFIXES = ["has-"];
 
-const CONTENT_PSEUDO_ELEMENT_VARIANTS = ['before', 'after', 'file'];
+const CONTENT_PSEUDO_ELEMENT_VARIANTS = ["before", "after", "file"];
 
 /**
  * Resolves one variant prefix to the nested style-object keys that wrap
@@ -171,13 +178,19 @@ export function resolveVariant(
   variant: string,
   candidate: string,
   fail: ConversionFail,
-  options: VariantOptions = {}
+  options: VariantOptions = {},
 ): string[] {
-  if (variant === 'dark' && options.darkSelector !== undefined) {
+  if (variant === "dark" && options.darkSelector !== undefined) {
     return [darkSelectorKey(options.darkSelector)];
   }
-  if (variant === 'hover') {
-    return ['@media (hover: hover)', ':hover'];
+  if (variant === "hover") {
+    return ["@media (hover: hover)", ":hover"];
+  }
+  if (options.readBack === true) {
+    const ownSelector = ownSelectorVariantKey(variant);
+    if (ownSelector !== undefined) {
+      return [ownSelector];
+    }
   }
   const pseudoClass = PSEUDO_CLASS_VARIANTS[variant];
   if (pseudoClass !== undefined) {
@@ -207,26 +220,26 @@ export function resolveVariant(
     OTHER_ELEMENT_VARIANT_PREFIXES.some((prefix) => variant.startsWith(prefix))
   ) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant targets other elements and is outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant targets other elements and is outside the supported conversion subset`,
     );
   }
   if (CONTENT_PSEUDO_ELEMENT_VARIANTS.includes(variant)) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant relies on Tailwind's composed custom-property machinery and is outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant relies on Tailwind's composed custom-property machinery and is outside the supported conversion subset`,
     );
   }
-  if (variant.startsWith('[')) {
+  if (variant.startsWith("[")) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': arbitrary variants are outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': arbitrary variants are outside the supported conversion subset`,
     );
   }
   if (
-    ['max-', 'supports-', 'not-', 'in-'].some((prefix) =>
-      variant.startsWith(prefix)
+    ["max-", "supports-", "not-", "in-"].some((prefix) =>
+      variant.startsWith(prefix),
     )
   ) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`,
     );
   }
   if (
@@ -235,22 +248,161 @@ export function resolveVariant(
     UNSUPPORTED_VARIANT_SHAPES.some((shape) => shape.test(variant))
   ) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`,
     );
   }
   if (/^(?:aria|data)-\[.*\]$/.test(variant)) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the bracketed attribute in the '${variant}' variant is empty, does not open with an attribute name and then an operator or its end, or holds [, ], {, } or ;`
+      `Cannot convert Tailwind utility '${candidate}': the bracketed attribute in the '${variant}' variant is empty, does not open with an attribute name and then an operator or its end, or holds [, ], {, } or ;`,
     );
   }
-  if (variant.startsWith('aria-') || variant.startsWith('data-')) {
+  if (variant.startsWith("aria-") || variant.startsWith("data-")) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant takes a name (aria-checked, data-active) or a bracketed attribute (aria-[sort=ascending], data-[state=open])`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant takes a name (aria-checked, data-active) or a bracketed attribute (aria-[sort=ascending], data-[state=open])`,
     );
   }
   fail(
-    `Cannot convert Tailwind utility '${candidate}': unknown variant '${variant}'`
+    `Cannot convert Tailwind utility '${candidate}': unknown variant '${variant}'`,
   );
+}
+
+/** The functional pseudo-classes a key selecting the element itself is made of. */
+const OWN_SELECTOR_FUNCTIONS = ["is", "where", "not", "has"];
+
+/** One functional pseudo-class of a key that selects the element itself. */
+export interface OwnSelectorPart {
+  /** The pseudo-class: `is`, `where`, `not` or `has`. */
+  name: string;
+  /** What its parentheses hold, trimmed. */
+  argument: string;
+}
+
+/**
+ * Splits a nested key that selects the element itself through `:is()`,
+ * `:where()`, `:not()` or `:has()` alone - `&:has(> input:checked)`,
+ * `&:not(.a):not(.b)` - into those pseudo-classes. Any other key, and one
+ * whose arguments are empty, hold `&`, a pseudo-element, a quote or `{`,
+ * `}` or `;`, gives `undefined`.
+ *
+ * @param selector - The key, opening with `&`.
+ * @returns The pseudo-classes in order, or `undefined`.
+ * @example
+ * ownSelectorParts('&:not(.a):has(> img)');
+ * // [{ name: 'not', argument: '.a' }, { name: 'has', argument: '> img' }]
+ */
+export function ownSelectorParts(
+  selector: string,
+): OwnSelectorPart[] | undefined {
+  if (!selector.startsWith("&")) {
+    return undefined;
+  }
+  const parts: OwnSelectorPart[] = [];
+  let index = 1;
+  while (index < selector.length) {
+    const name = /^:([a-z]+)\(/.exec(selector.slice(index))?.[1];
+    if (name === undefined || !OWN_SELECTOR_FUNCTIONS.includes(name)) {
+      return undefined;
+    }
+    const open = index + name.length + 1;
+    let depth = 0;
+    let close = -1;
+    for (let position = open; position < selector.length; position += 1) {
+      const character = selector[position];
+      if (character === "(" || character === "[") {
+        depth += 1;
+      } else if (character === ")" || character === "]") {
+        depth -= 1;
+        if (depth === 0) {
+          close = position;
+          break;
+        }
+      }
+    }
+    if (close === -1) {
+      return undefined;
+    }
+    const argument = selector.slice(open + 1, close).trim();
+    if (argument === "" || /[&{};"'`\\]|::/.test(argument)) {
+      return undefined;
+    }
+    parts.push({ name, argument });
+    index = close + 1;
+  }
+  return parts.length === 0 ? undefined : parts;
+}
+
+/**
+ * The nested key of a variant that selects the element by a selector of
+ * its own, as style conversion writes them and as tailwindcss 4 compiles
+ * them: `has-[<selector>]` is `&:has(<selector>)` and `not-[<selector>]`
+ * `&:not(<selector>)`, the selector decoded as an arbitrary value;
+ * `has-<variant>` and `not-<variant>` take a pseudo-class variant's
+ * pseudo-class (`has-checked` is `&:has(:checked)`); and an arbitrary
+ * variant made of `:is()`, `:where()`, `:not()` and `:has()` on `&` is the
+ * key as written (`[&:is(.a,_.b)]` is `&:is(.a, .b)`). Tailwind wraps the
+ * selector of `has-[...]` and `not-[...]` in `:is()`, which selects the
+ * same elements with the same specificity; a selector opening with a
+ * combinator (`has-[>img]`) it writes as it is.
+ *
+ * @param variant - A variant, without its `:`.
+ * @returns The key, or `undefined` for any other variant.
+ * @example
+ * ownSelectorVariantKey('has-[>input:checked]'); // '&:has(>input:checked)'
+ */
+export function ownSelectorVariantKey(variant: string): string | undefined {
+  if (variant.startsWith("[") && variant.endsWith("]")) {
+    const selector = decodeArbitraryValue(variant.slice(1, -1));
+    return ownSelectorParts(selector) === undefined ? undefined : selector;
+  }
+  const relational = /^(has|not)-(.+)$/.exec(variant);
+  if (relational === null) {
+    return undefined;
+  }
+  const [, root, inner] = relational;
+  if (inner.startsWith("[") && inner.endsWith("]")) {
+    const argument = decodeArbitraryValue(inner.slice(1, -1));
+    const key = `&:${root}(${argument})`;
+    const relative = /^\s*[>+~]/.test(argument);
+    return ownSelectorParts(key)?.length === 1 &&
+      argument === argument.trim() &&
+      !(relative && (root === "not" || splitSelectorList(argument).length > 1))
+      ? key
+      : undefined;
+  }
+  const pseudoClass =
+    inner === "hover" ? undefined : PSEUDO_CLASS_VARIANTS[inner];
+  return pseudoClass === undefined ? undefined : `&:${root}(${pseudoClass})`;
+}
+
+/**
+ * Where a variant {@link ownSelectorVariantKey} reads sorts in Tailwind's
+ * stylesheet: `not-*` ahead of every other variant, `has-*` between the
+ * pseudo-classes and `aria-*`, an arbitrary variant after all of them; and
+ * within one root a named inner variant before a bracketed selector, which
+ * sort by the selector Tailwind composes.
+ */
+function ownSelectorVariantPosition(
+  variant: string,
+): { order: number; inner?: string; text: string } | undefined {
+  if (variant.startsWith("[") && variant.endsWith("]")) {
+    return {
+      order: VARIANT_ORDER.arbitrary,
+      text: decodeArbitraryValue(variant.slice(1, -1)),
+    };
+  }
+  const relational = /^(has|not)-(.+)$/.exec(variant);
+  if (relational === null) {
+    return undefined;
+  }
+  const [, root, inner] = relational;
+  if (!inner.startsWith("[")) {
+    return { order: VARIANT_ORDER[root], inner, text: "" };
+  }
+  const selector = decodeArbitraryValue(inner.slice(1, -1)).trim();
+  return {
+    order: VARIANT_ORDER[root],
+    text: /^[>+~]/.test(selector) ? selector : `&:is(${selector})`,
+  };
 }
 
 /**
@@ -258,7 +410,7 @@ export function resolveVariant(
  * is the `group` root, the `hover` inner variant and the `card` name.
  */
 interface CompoundVariant {
-  root: 'group' | 'peer';
+  root: "group" | "peer";
   /** The inner variant, a bracketed selector included (`[.is-open]`). */
   inner: string;
   /** The group or peer name after `/`, when one is given. */
@@ -275,10 +427,10 @@ const COMPOUND_NAME = /^[A-Za-z0-9_-]+$/;
  * other variant.
  */
 function parseCompoundVariant(variant: string): CompoundVariant | undefined {
-  const root = variant.startsWith('group-')
-    ? 'group'
-    : variant.startsWith('peer-')
-      ? 'peer'
+  const root = variant.startsWith("group-")
+    ? "group"
+    : variant.startsWith("peer-")
+      ? "peer"
       : undefined;
   if (root === undefined) {
     return undefined;
@@ -302,9 +454,9 @@ function parseCompoundVariant(variant: string): CompoundVariant | undefined {
  * isGroupMarker('group/card'); // true
  */
 export function isGroupMarker(candidate: string): boolean {
-  const [root, name, ...rest] = candidate.split('/');
+  const [root, name, ...rest] = candidate.split("/");
   return (
-    (root === 'group' || root === 'peer') &&
+    (root === "group" || root === "peer") &&
     rest.length === 0 &&
     (name === undefined || COMPOUND_NAME.test(name))
   );
@@ -320,10 +472,10 @@ export function isGroupMarker(candidate: string): boolean {
  * on the element.
  */
 function innerVariantSelector(
-  inner: string
+  inner: string,
 ): { atRules: string[]; selector: string } | string {
-  if (inner === 'hover') {
-    return { atRules: ['@media (hover: hover)'], selector: '&:hover' };
+  if (inner === "hover") {
+    return { atRules: ["@media (hover: hover)"], selector: "&:hover" };
   }
   const pseudoClass = PSEUDO_CLASS_VARIANTS[inner];
   if (pseudoClass !== undefined) {
@@ -334,15 +486,15 @@ function innerVariantSelector(
     return { atRules: [], selector: attributeSelector };
   }
   if (/^(?:aria|data)-/.test(inner)) {
-    return 'takes an aria-* or data-* variant with a name (aria-checked, data-active) or a bracketed attribute that opens with its name (data-[state=open])';
+    return "takes an aria-* or data-* variant with a name (aria-checked, data-active) or a bracketed attribute that opens with its name (data-[state=open])";
   }
-  if (inner.startsWith('[') && inner.endsWith(']')) {
+  if (inner.startsWith("[") && inner.endsWith("]")) {
     const selector = arbitraryInnerSelector(inner);
     return selector === undefined
-      ? 'takes a bracketed selector that is not empty, relative (>, +, ~) or an at-rule, and holds no {, } or ;'
+      ? "takes a bracketed selector that is not empty, relative (>, +, ~) or an at-rule, and holds no {, } or ;"
       : { atRules: [], selector };
   }
-  return 'takes a pseudo-class variant (hover, focus, checked), aria-* or data-*, or a bracketed selector';
+  return "takes a pseudo-class variant (hover, focus, checked), aria-* or data-*, or a bracketed selector";
 }
 
 /**
@@ -351,13 +503,13 @@ function innerVariantSelector(
  * `group-` or `peer-`.
  */
 const UNSUPPORTED_SELECTOR_VARIANTS: ReadonlySet<string> = new Set([
-  'inert',
-  'ltr',
-  'rtl',
-  'autofill',
-  'default',
-  'in-range',
-  'out-of-range',
+  "inert",
+  "ltr",
+  "rtl",
+  "autofill",
+  "default",
+  "in-range",
+  "out-of-range",
 ]);
 
 /**
@@ -368,28 +520,28 @@ const UNSUPPORTED_SELECTOR_VARIANTS: ReadonlySet<string> = new Set([
  * conversion subset.
  */
 const UNSUPPORTED_STANDALONE_VARIANTS: ReadonlySet<string> = new Set([
-  '*',
-  '**',
-  'details-content',
-  'starting',
-  'noscript',
-  'portrait',
-  'landscape',
-  'contrast-more',
-  'contrast-less',
-  'forced-colors',
-  'inverted-colors',
-  'pointer-none',
-  'pointer-coarse',
-  'pointer-fine',
-  'any-pointer-none',
-  'any-pointer-coarse',
-  'any-pointer-fine',
+  "*",
+  "**",
+  "details-content",
+  "starting",
+  "noscript",
+  "portrait",
+  "landscape",
+  "contrast-more",
+  "contrast-less",
+  "forced-colors",
+  "inverted-colors",
+  "pointer-none",
+  "pointer-coarse",
+  "pointer-fine",
+  "any-pointer-none",
+  "any-pointer-coarse",
+  "any-pointer-fine",
 ]);
 
 /** A theme scale's keys as regular-expression alternatives. */
 function keyAlternatives(scale: Record<string, string>): string {
-  return Object.keys(scale).join('|');
+  return Object.keys(scale).join("|");
 }
 
 /** The structural `nth-*` variants: `nth-3`, `nth-last-of-type-[2n+1]`. */
@@ -406,7 +558,7 @@ const UNSUPPORTED_VARIANT_SHAPES: readonly RegExp[] = [
   NTH_VARIANT,
   new RegExp(`^min-(?:${keyAlternatives(BREAKPOINTS)}|\\[.+\\])$`),
   new RegExp(
-    `^@(?:min-|max-)?(?:${keyAlternatives(CONTAINER_SCALE)}|\\[.+\\])(?:/[A-Za-z0-9_-]+)?$`
+    `^@(?:min-|max-)?(?:${keyAlternatives(CONTAINER_SCALE)}|\\[.+\\])(?:/[A-Za-z0-9_-]+)?$`,
   ),
 ];
 
@@ -417,11 +569,11 @@ const UNSUPPORTED_VARIANT_SHAPES: readonly RegExp[] = [
  * and the {@link UNSUPPORTED_SELECTOR_VARIANTS}.
  */
 const UNSUPPORTED_COMPOUND_INNER_PREFIXES = [
-  'has-',
-  'not-',
-  'in-',
-  'group-',
-  'peer-',
+  "has-",
+  "not-",
+  "in-",
+  "group-",
+  "peer-",
 ];
 
 /**
@@ -434,7 +586,7 @@ function isUnsupportedCompoundInner(inner: string): boolean {
     UNSUPPORTED_SELECTOR_VARIANTS.has(inner) ||
     NTH_VARIANT.test(inner) ||
     UNSUPPORTED_COMPOUND_INNER_PREFIXES.some(
-      (prefix) => inner.startsWith(prefix) && inner.length > prefix.length
+      (prefix) => inner.startsWith(prefix) && inner.length > prefix.length,
     )
   );
 }
@@ -447,11 +599,11 @@ function isUnsupportedCompoundInner(inner: string): boolean {
  */
 function arbitraryInnerSelector(inner: string): string | undefined {
   const selector = decodeArbitraryValue(inner.slice(1, -1)).trim();
-  if (selector === '' || /^[>+~@]/.test(selector) || /[{};]/.test(selector)) {
+  if (selector === "" || /^[>+~@]/.test(selector) || /[{};]/.test(selector)) {
     return undefined;
   }
-  const list = splitSelectorList(selector).join(', ');
-  return list.includes('&') ? list : `&:is(${list})`;
+  const list = splitSelectorList(selector).join(", ");
+  return list.includes("&") ? list : `&:is(${list})`;
 }
 
 /**
@@ -470,31 +622,31 @@ function arbitraryInnerSelector(inner: string): string | undefined {
 function compoundVariantKeys(
   compound: CompoundVariant,
   candidate: string,
-  fail: ConversionFail
+  fail: ConversionFail,
 ): string[] {
   const variant = `${compound.root}-${compound.inner}`;
   if (compound.invalidName !== undefined) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the name '${compound.invalidName}' after '${variant}/' takes letters, digits, '-' and '_'`
+      `Cannot convert Tailwind utility '${candidate}': the name '${compound.invalidName}' after '${variant}/' takes letters, digits, '-' and '_'`,
     );
   }
   const inner = innerVariantSelector(compound.inner);
-  if (typeof inner === 'string' && isUnsupportedCompoundInner(compound.inner)) {
+  if (typeof inner === "string" && isUnsupportedCompoundInner(compound.inner)) {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant is outside the supported conversion subset`,
     );
   }
-  if (typeof inner === 'string') {
+  if (typeof inner === "string") {
     fail(
-      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant ${inner} after '${compound.root}-'`
+      `Cannot convert Tailwind utility '${candidate}': the '${variant}' variant ${inner} after '${compound.root}-'`,
     );
   }
-  const marker = `:where(.${compound.root}${compound.name === undefined ? '' : `\\/${compound.name}`})`;
-  let selector = inner.selector.split('&').join(marker);
+  const marker = `:where(.${compound.root}${compound.name === undefined ? "" : `\\/${compound.name}`})`;
+  let selector = inner.selector.split("&").join(marker);
   if (splitSelectorList(selector).length > 1) {
     selector = `:is(${selector})`;
   }
-  const combinator = compound.root === 'group' ? ' *' : ' ~ *';
+  const combinator = compound.root === "group" ? " *" : " ~ *";
   return [...inner.atRules, `&:is(${selector}${combinator})`];
 }
 
@@ -512,19 +664,19 @@ function compoundVariantKeys(
  * attributeVariantSelector('data-[featured=true]'); // '&[data-featured="true"]'
  */
 export function attributeVariantSelector(variant: string): string | undefined {
-  const prefix = variant.startsWith('aria-')
-    ? 'aria'
-    : variant.startsWith('data-')
-      ? 'data'
+  const prefix = variant.startsWith("aria-")
+    ? "aria"
+    : variant.startsWith("data-")
+      ? "data"
       : undefined;
   if (prefix === undefined) {
     return undefined;
   }
   const value = variant.slice(prefix.length + 1);
-  if (value.startsWith('[') && value.endsWith(']')) {
+  if (value.startsWith("[") && value.endsWith("]")) {
     const body = decodeArbitraryValue(value.slice(1, -1));
     if (
-      body.trim() === '' ||
+      body.trim() === "" ||
       /[[\]{};]/.test(body) ||
       !ATTRIBUTE_BODY_START.test(body)
     ) {
@@ -535,7 +687,7 @@ export function attributeVariantSelector(variant: string): string | undefined {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) {
     return undefined;
   }
-  return prefix === 'aria' ? `&[aria-${value}="true"]` : `&[data-${value}]`;
+  return prefix === "aria" ? `&[aria-${value}="true"]` : `&[data-${value}]`;
 }
 
 /**
@@ -545,6 +697,7 @@ export function attributeVariantSelector(variant: string): string | undefined {
  * `data-[a_b]` (`a b`) and `data-[_state=open]` give no selector.
  */
 const ATTRIBUTE_BODY_START =
+  // eslint-disable-next-line no-control-regex -- the range is the point: any character outside ASCII
   /^(?:[A-Za-z0-9_-]|[^\x00-\x7f]|\\.)+\s*(?:$|[~|^$*]?=)/;
 
 /**
@@ -568,7 +721,7 @@ function quoteAttributeValue(body: string): string {
   }
   if (value.length > 1) {
     const flag = value[value.length - 1];
-    if (value[value.length - 2] === ' ' && /^[iIsS]$/.test(flag)) {
+    if (value[value.length - 2] === " " && /^[iIsS]$/.test(flag)) {
       return `${name}="${value.slice(0, -2)}" ${flag}`;
     }
   }
@@ -584,7 +737,7 @@ function topLevelEqualsIndex(body: string): number {
   let quote: string | undefined;
   for (let index = 0; index < body.length; index += 1) {
     const character = body[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index += 1;
     } else if (quote !== undefined) {
       if (character === quote) {
@@ -592,11 +745,11 @@ function topLevelEqualsIndex(body: string): number {
       }
     } else if (character === '"' || character === "'") {
       quote = character;
-    } else if (character === '(' || character === '[') {
+    } else if (character === "(" || character === "[") {
       depth += 1;
-    } else if (character === ')' || character === ']') {
+    } else if (character === ")" || character === "]") {
       depth -= 1;
-    } else if (character === '=' && depth === 0) {
+    } else if (character === "=" && depth === 0) {
       return index;
     }
   }
@@ -608,10 +761,11 @@ function topLevelEqualsIndex(body: string): number {
  * stylesheet sorts rules by. Only the relative order matters.
  */
 const VARIANT_ORDER: Record<string, number> = {
+  not: 2,
   group: 4,
   peer: 5,
-  'first-letter': 6,
-  'first-line': 7,
+  "first-letter": 6,
+  "first-line": 7,
   marker: 8,
   selection: 9,
   placeholder: 11,
@@ -621,37 +775,39 @@ const VARIANT_ORDER: Record<string, number> = {
   only: 18,
   odd: 19,
   even: 20,
-  'first-of-type': 21,
-  'last-of-type': 22,
-  'only-of-type': 23,
+  "first-of-type": 21,
+  "last-of-type": 22,
+  "only-of-type": 23,
   visited: 24,
   target: 25,
   open: 26,
   checked: 28,
   indeterminate: 29,
-  'placeholder-shown': 30,
+  "placeholder-shown": 30,
   optional: 32,
   required: 33,
   valid: 34,
   invalid: 35,
-  'user-valid': 36,
-  'user-invalid': 37,
-  'read-only': 40,
+  "user-valid": 36,
+  "user-invalid": 37,
+  "read-only": 40,
   empty: 41,
-  'focus-within': 42,
+  "focus-within": 42,
   hover: 43,
   focus: 44,
-  'focus-visible': 45,
+  "focus-visible": 45,
   active: 46,
   enabled: 47,
   disabled: 48,
+  has: 51,
   aria: 52,
   data: 53,
-  'motion-safe': 59,
-  'motion-reduce': 60,
+  "motion-safe": 59,
+  "motion-reduce": 60,
   breakpoint: 64,
   dark: 71,
   print: 73,
+  arbitrary: 1000,
 };
 
 /**
@@ -675,6 +831,25 @@ const VARIANT_ORDER: Record<string, number> = {
  * compareVariants('lg', 'md'); // > 0
  */
 export function compareVariants(first: string, second: string): number {
+  const firstOwn = ownSelectorVariantPosition(first);
+  const secondOwn = ownSelectorVariantPosition(second);
+  if (firstOwn !== undefined || secondOwn !== undefined) {
+    const firstOrder = firstOwn?.order ?? variantPosition(first).order;
+    const secondOrder = secondOwn?.order ?? variantPosition(second).order;
+    if (firstOrder !== secondOrder) {
+      return firstOrder - secondOrder;
+    }
+    if (firstOwn === undefined || secondOwn === undefined) {
+      return compareText(first, second);
+    }
+    if (firstOwn.inner !== undefined && secondOwn.inner !== undefined) {
+      return compareVariants(firstOwn.inner, secondOwn.inner);
+    }
+    if (firstOwn.inner !== undefined || secondOwn.inner !== undefined) {
+      return firstOwn.inner !== undefined ? -1 : 1;
+    }
+    return compareText(firstOwn.text, secondOwn.text);
+  }
   const firstCompound = parseCompoundVariant(first);
   const secondCompound = parseCompoundVariant(second);
   if (
@@ -703,15 +878,15 @@ export function compareVariants(first: string, second: string): number {
 
 function compareCompoundVariants(
   first: CompoundVariant,
-  second: CompoundVariant
+  second: CompoundVariant,
 ): number {
-  const firstArbitrary = first.inner.startsWith('[');
-  const secondArbitrary = second.inner.startsWith('[');
+  const firstArbitrary = first.inner.startsWith("[");
+  const secondArbitrary = second.inner.startsWith("[");
   let comparison: number;
   if (firstArbitrary && secondArbitrary) {
     comparison = compareText(
       arbitraryInnerSelector(first.inner) ?? first.inner,
-      arbitraryInnerSelector(second.inner) ?? second.inner
+      arbitraryInnerSelector(second.inner) ?? second.inner,
     );
   } else if (firstArbitrary !== secondArbitrary) {
     comparison = firstArbitrary ? 1 : -1;
@@ -747,13 +922,13 @@ function variantPosition(variant: string): VariantPosition {
       order: VARIANT_ORDER.breakpoint,
       width: Number.parseFloat(breakpoint),
       arbitrary: false,
-      value: '',
+      value: "",
     };
   }
-  for (const prefix of ['aria', 'data']) {
+  for (const prefix of ["aria", "data"]) {
     if (variant.startsWith(`${prefix}-`)) {
       const value = variant.slice(prefix.length + 1);
-      const arbitrary = value.startsWith('[');
+      const arbitrary = value.startsWith("[");
       return {
         order: VARIANT_ORDER[prefix],
         width: 0,

@@ -1,28 +1,82 @@
 import type {
   ElementNode,
+  NestedSelectorBlock,
   NestedStyleObject,
   OutputFile,
   StyleLayer,
+  Stylesheet,
+  StylesheetRule,
+  StylesheetWriter,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { staticTagOf } from '../dynamic-tag';
-import { isExpressionBinding } from '../expression-binding';
-import type { CollapseVocabulary, NormalizedComponent } from '../normalize';
-import { normalizeClassList } from '../normalize';
-import { visitElements, visitNodes } from '../traverse';
+import { staticTagOf } from "../dynamic-tag";
+import { isExpressionBinding } from "../expression-binding";
+import type { ResolvedClassScope } from "../extension";
+import type { NormalizedComponent } from "../normalize";
+import { normalizeClassList } from "../normalize";
+import { selfCompoundClassesOf } from "../self-compound-class";
 import {
-  hasIncludes,
+  deprecatedStatementAtRule,
+  transitionResolvedAtRules,
+} from "../sass-transition";
+import { visitElements, visitNodes } from "../traverse";
+import {
+  classesCarriedTogether,
+  stylesheetClassNames,
+  stylesheetFileName,
+} from "./class-scope";
+import {
+  canonicalDeclarations,
+  ruleEntries,
+  stylesheetToolsFor,
+  type RuleEntry,
+} from "./stylesheet-tools";
+import {
+  hasClaimedKeys,
   hasNestedSelectors,
+  hasStatements,
   planTargets,
   type TargetPlan,
-} from './targeting';
+} from "./targeting";
+import { CSS_WRITER, serializeRules } from "./writers/css";
+import { splitSelectorList, toKebabCaseProperty } from "./writers/style-keys";
+import { stylesheetWriterFor } from "./writers/stylesheet-writer";
+
+export { serializeRules } from "./writers/css";
+export {
+  LAYER_ORDER_MODULE_FILE,
+  serializeRulesScss,
+} from "../sass-transition";
+export { isSelfKey, toKebabCaseProperty } from "./writers/style-keys";
 
 /**
- * Collects all stylesheet CSS for a component: the component-level style
- * block first, then element style rules in document order, then rules
- * carried by conditional attributes (hung on their first conditional
- * class). Returns an empty string when there is nothing to emit.
+ * What a component's stylesheet is collected for: the writer of the build's
+ * stylesheet language, its cascade layer and its class scope. A build's
+ * resolved `styling` options are one.
+ */
+export interface StylesheetBuild {
+  /** The stylesheet writer. */
+  readonly writer: StylesheetWriter;
+  /** The cascade layer the rules are wrapped in. */
+  readonly layer?: StyleLayer;
+  /** The class scope, as the build resolved it. */
+  readonly classScope?: ResolvedClassScope;
+}
+
+/** Whether a `collectCss` argument is a {@link StylesheetBuild}. */
+function isStylesheetBuild(
+  value: string | StylesheetWriter | StylesheetBuild | undefined,
+): value is StylesheetBuild {
+  return typeof value === "object" && "writer" in value;
+}
+
+/**
+ * Collects a component's stylesheet and writes it in the build's language:
+ * the component-level style first, then element style rules in document
+ * order, then rules carried by conditional attributes (hung on their first
+ * conditional class). Returns an empty string when there is nothing to
+ * emit.
  *
  * Under the `inline` stylesheet placement, element styles consisting solely of
  * plain properties render as `style` attributes instead and are skipped
@@ -35,68 +89,101 @@ import {
  * merged. Nodes giving one selector different declarations keep their own
  * rules, and {@link collectSharedSelectorWarnings} warns about them.
  *
+ * The rules are handed to the build's stylesheet writer as a list (see
+ * {@link stylesheetOf}), which writes the file's content from it.
+ *
  * A `layer` wraps the collected rules in `@layer <name> { ... }` (and
  * declares the layer order ahead of it), so every target's stylesheet holds
- * the same cascade position - see {@link applyLayer}. The CSS that styling
- * extensions add once per component (`contributedCss`) comes last, outside
- * the layer, and is left out under the `inline` placement, which must not
- * gain a stylesheet for it.
+ * the same cascade position. The CSS that styling extensions add once per
+ * component (`contributedCss`) comes last, outside the layer, and is left
+ * out under the `inline` placement, which must not gain a stylesheet for
+ * it.
+ *
+ * @param component - The normalized component, styling extensions applied.
+ * @param plan - The component's selector targets.
+ * @param placement - The stylesheet placement.
+ * @param build - The build's resolved `styling` options, which carry its
+ *   writer, layer and class scope; or a writer, or the name of a language
+ *   (`'css'` when omitted).
+ * @param layer - The cascade layer, beside a writer or a language's name.
+ * @returns The stylesheet's content.
+ *
+ * @example
+ * collectCss(component, plan, options.styling.placement, options.styling);
  */
 export function collectCss(
   component: NormalizedComponent,
   plan: TargetPlan,
   placement: string,
-  language: 'css' | 'scss' = 'css',
-  layer?: StyleLayer
+  build: string | StylesheetWriter | StylesheetBuild = "css",
+  layer?: StyleLayer,
 ): string {
-  const chunks: string[] = [];
-  // The node rules in document order; a rule several nodes give (the same
-  // selector and declarations) is kept at its last place only, which is
-  // where the cascade reads it in the undeduplicated stylesheet too.
-  const nodeRules: string[] = [];
-  const pushRules = (rules: readonly string[]): void => {
-    nodeRules.push(...rules);
-  };
+  const resolved: StylesheetBuild = isStylesheetBuild(build)
+    ? build
+    : { writer: stylesheetWriterFor(build), layer };
+  const stylesheet = stylesheetOf(component, plan, placement, resolved);
+  return resolved.writer.write(
+    stylesheet,
+    stylesheetToolsFor(
+      stylesheet.resolvedAtRules,
+      resolved.writer.passesThrough,
+    ),
+  );
+}
 
-  const serialize = (
-    selector: string,
-    style: NestedStyleObject,
-    collapse?: readonly CollapseVocabulary[]
-  ): string[] =>
-    language === 'scss'
-      ? [serializeRulesScss(selector, style, collapse)].filter(
-          (block) => block !== ''
-        )
-      : serializeRules(selector, style, collapse);
-
-  // Under language: 'scss' the component-level style string is the
-  // file-scope preamble (@use / $variables / mixins / @keyframes), emitted
-  // verbatim ahead of every node-derived rule (sass requires @use at the
-  // top); under 'css' it is opaque component CSS in the same position.
-  if (component.style !== undefined && component.style.trim() !== '') {
-    chunks.push(component.style.trim());
-  }
-
+/**
+ * A component's stylesheet as a rule list, before any language is chosen:
+ * what a stylesheet writer writes from.
+ *
+ * A `:global(...)` or `:local(...)` wrapper in a selector key is unwrapped
+ * where nothing reads it: the class scope renames no class and no framework
+ * scopes the stylesheet (the component's `stylesheetScoped`). Otherwise it
+ * is left for the scope's build or the framework's.
+ *
+ * @param component - The normalized component, styling extensions applied.
+ * @param plan - The component's selector targets.
+ * @param placement - The stylesheet placement.
+ * @param build - The cascade layer and class scope.
+ * @returns The stylesheet.
+ */
+export function stylesheetOf(
+  component: NormalizedComponent,
+  plan: TargetPlan,
+  placement: string,
+  build: Pick<StylesheetBuild, "layer" | "classScope"> = {},
+): Stylesheet {
+  // A scope wrapper keeps its place where something downstream reads it: a
+  // class scope that renames classes, or a framework that scopes the
+  // stylesheet the target writes.
+  const readsScopeWrappers =
+    (build.classScope !== undefined &&
+      build.classScope.link.kind !== "stylesheet") ||
+    component.stylesheetScoped === true;
+  const styleOf = (style: NestedStyleObject): NestedStyleObject =>
+    readsScopeWrappers ? style : withoutScopeWrappers(style);
+  const rules: StylesheetRule[] = [];
+  const resolvedAtRules =
+    component.resolvedAtRules ?? transitionResolvedAtRules();
+  let together: ((first: string, second: string) => boolean) | undefined;
   visitElements(component.children, (element) => {
     const style = element.attributes?.style;
-    // A whole-object `$expression` may sit beside static / nested / include
-    // keys; the serializer skips the `$expression` key, so a mixed node still
-    // emits its stylesheet rule and a pure whole-object expression emits
-    // nothing (it has no selector planned, so `target` is undefined below).
+    // A whole-object `$expression` may sit beside static / nested keys; the
+    // serializers skip the `$expression` key, so a mixed node still emits
+    // its stylesheet rule and a pure whole-object expression emits nothing
+    // (it has no selector planned, so `target` is undefined below).
     if (style !== undefined) {
       const stylesheetBound =
-        placement !== 'inline' ||
+        placement !== "inline" ||
         hasNestedSelectors(style) ||
-        hasIncludes(style);
+        hasClaimedKeys(style, resolvedAtRules) ||
+        hasStatements(style);
       const target = plan.get(element);
       if (stylesheetBound && target) {
-        pushRules(
-          serialize(
-            target.selector,
-            style,
-            component.collapseVocabulary?.get(element)
-          )
-        );
+        rules.push({
+          selector: target.selector,
+          style: styleOf(style),
+          selfCompoundClasses: selfCompoundClassesOf(component, element),
+        });
       }
     }
 
@@ -108,37 +195,120 @@ export function collectCss(
       ) {
         continue;
       }
+      // An entry's rule is keyed on its first class, unless styling
+      // recorded a selector for it: a state's compound, or the marker of an
+      // entry no class of which carries the rule.
       const conditionalClasses = normalizeClassList(
-        conditional.attributes.class
+        conditional.attributes.class,
       );
-      if (conditionalClasses.length > 0) {
-        pushRules(serialize(`.${conditionalClasses[0]}`, conditionalStyle));
+      const selector =
+        component.conditionalRuleSelectors?.get(conditional) ??
+        (conditionalClasses.length > 0
+          ? `.${conditionalClasses[0]}`
+          : undefined);
+      if (selector !== undefined) {
+        rules.push({ selector, style: styleOf(conditionalStyle) });
       }
     }
   });
 
-  const lastIndex = new Map<string, number>();
-  const identities = nodeRules.map(ruleIdentity);
-  identities.forEach((identity, index) => {
-    if (identity !== undefined) {
-      lastIndex.set(identity, index);
-    }
-  });
-  chunks.push(
-    ...nodeRules.filter((_rule, index) => {
-      const identity = identities[index];
-      return identity === undefined || lastIndex.get(identity) === index;
-    })
-  );
+  const stylesheet: Stylesheet = {
+    componentName: component.name,
+    // The component-level style is the author's own text, written ahead of
+    // every node-derived rule.
+    ...(component.style !== undefined && component.style.trim() !== ""
+      ? { componentStyle: component.style.trim() }
+      : {}),
+    rules,
+    ...(build.layer === undefined ? {} : { layer: build.layer }),
+    // Extension-contributed top-level rules (`@property` registrations)
+    // follow everything, outside the layer: they take no part in the
+    // cascade.
+    ...(component.contributedCss === undefined || placement === "inline"
+      ? {}
+      : { trailingCss: component.contributedCss }),
+    resolvedAtRules,
+    overrides: component.extensions ?? {},
+    classNames: () =>
+      stylesheetClassNames(
+        CSS_WRITER.write(stylesheet, stylesheetToolsFor(resolvedAtRules)),
+      ),
+    carriedTogether: (first, second) => {
+      together ??= classesCarriedTogether(component);
+      return together(first, second);
+    },
+  };
+  return stylesheet;
+}
 
-  const css = applyLayer(chunks.join('\n\n'), layer, language);
-  // Extension-contributed top-level rules (`@property` registrations)
-  // follow everything, outside the layer: they take no part in the cascade.
-  const contributed = component.contributedCss;
-  if (contributed === undefined || placement === 'inline') {
-    return css;
+/** A `:global` or `:local` scope wrapper, with or without its parentheses. */
+const SCOPE_WRAPPER = /:(?:global|local)\b/;
+
+/**
+ * A style object whose selector keys carry no `:global(...)` or
+ * `:local(...)` wrapper: each is written as its content, and a bare
+ * `:global` or `:local`, which switches the rest of a selector, is left
+ * out. At-rule keys and plain properties are kept as they are.
+ */
+function withoutScopeWrappers(style: NestedStyleObject): NestedStyleObject {
+  let changed = false;
+  const result: NestedStyleObject = {};
+  for (const [key, value] of Object.entries(style)) {
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      Array.isArray(value) ||
+      isExpressionBinding(value)
+    ) {
+      result[key] = value;
+      continue;
+    }
+    const inner = withoutScopeWrappers(value as NestedStyleObject);
+    const unwrapped =
+      key.startsWith("@") || !SCOPE_WRAPPER.test(key)
+        ? key
+        : unwrapScopeWrappers(key);
+    changed ||= inner !== value || unwrapped !== key;
+    const existing = result[unwrapped];
+    result[unwrapped] = (
+      unwrapped !== key &&
+      typeof existing === "object" &&
+      existing !== null &&
+      !Array.isArray(existing)
+        ? { ...existing, ...inner }
+        : inner
+    ) as NestedSelectorBlock;
   }
-  return css === '' ? contributed : `${css}\n\n${contributed}`;
+  return changed ? result : style;
+}
+
+/** A selector with each scope wrapper written as its content. */
+function unwrapScopeWrappers(selector: string): string {
+  let result = "";
+  let index = 0;
+  while (index < selector.length) {
+    const wrapper = /^:(?:global|local)\b/.exec(selector.slice(index));
+    if (wrapper === null) {
+      result += selector[index];
+      index += 1;
+      continue;
+    }
+    index += wrapper[0].length;
+    if (selector[index] !== "(") {
+      // The bare form switches what follows; the space after it goes too.
+      while (selector[index] === " ") index += 1;
+      continue;
+    }
+    const start = index + 1;
+    let depth = 0;
+    do {
+      if (selector[index] === "(") depth += 1;
+      else if (selector[index] === ")") depth -= 1;
+      index += 1;
+    } while (depth > 0 && index < selector.length);
+    result += selector.slice(start, depth === 0 ? index - 1 : index);
+  }
+  return result;
 }
 
 /**
@@ -185,14 +355,40 @@ export function collectCss(
 export function collectSharedSelectorWarnings(
   component: NormalizedComponent,
   placement: string,
-  rootPath: string
+  rootPath: string,
 ): Warning[] {
+  // A style a styling extension converted to classes is read as authored:
+  // the same template built as a stylesheet shares its rules. The elements
+  // carry their authored styles while the check runs, and get back what
+  // the conversion left them.
+  const converted = component.stylesBeforeConversion;
+  const restored = [...(converted ?? [])].map(([element, style]) => {
+    const attributes = element.attributes;
+    element.attributes = { ...attributes, style };
+    return (): void => {
+      element.attributes = attributes;
+    };
+  });
+  try {
+    return sharedSelectorWarnings(component, placement, rootPath);
+  } finally {
+    restored.forEach((restore) => restore());
+  }
+}
+
+/** The warnings of {@link collectSharedSelectorWarnings}, for the styles the elements carry. */
+function sharedSelectorWarnings(
+  component: NormalizedComponent,
+  placement: string,
+  rootPath: string,
+): Warning[] {
+  const converted = component.stylesBeforeConversion;
   const plan = planTargets(
     component.children,
     placement,
     undefined,
     component.selectorClasses,
-    component.name
+    component.name,
   );
   const first = new Map<
     string,
@@ -206,7 +402,7 @@ export function collectSharedSelectorWarnings(
   }[] = [];
   const warnings: Warning[] = [];
   visitNodes(component.children, rootPath, (node, path) => {
-    if (node.type !== 'element') {
+    if (node.type !== "element") {
       return;
     }
     const style = node.attributes?.style;
@@ -215,16 +411,17 @@ export function collectSharedSelectorWarnings(
       style === undefined ||
       target === undefined ||
       target.generatedNodeValue !== undefined ||
-      (placement === 'inline' &&
+      (placement === "inline" &&
         !hasNestedSelectors(style) &&
-        !hasIncludes(style))
+        !hasClaimedKeys(style) &&
+        !hasStatements(style))
     ) {
       return;
     }
     const entries = serializeRules(
       target.selector,
       style,
-      component.collapseVocabulary?.get(node)
+      selfCompoundClassesOf(component, node),
     ).flatMap(ruleEntries);
     styled.push({ element: node, path, selector: target.selector, entries });
     let warned = false;
@@ -246,8 +443,11 @@ export function collectSharedSelectorWarnings(
       warnings.push({
         message:
           `The ${describeNode(earlier.element)} at ${earlier.path} and the ${describeNode(node)} here both style ${entry.selector} and give it different declarations, ` +
-          "so each one's rule styles the other too, the later winning where they set the same property; " +
-          'style the class on one node, or give the nodes classes of their own (a BEM modifier on one)',
+          (converted?.has(node) === true ||
+          converted?.has(earlier.element) === true
+            ? "so in a stylesheet each one's rule styles the other too, while the classes their styles are converted to here stay each node's own, and the two builds differ; "
+            : "so each one's rule styles the other too, the later winning where they set the same property; ") +
+          "style the class on one node, or give the nodes classes of their own (a BEM modifier on one)",
         nodePath: `${path}.attributes.style`,
       });
     }
@@ -255,7 +455,7 @@ export function collectSharedSelectorWarnings(
 
   for (const own of styled) {
     const others = styled.filter(
-      (other) => other !== own && other.selector === own.selector
+      (other) => other !== own && other.selector === own.selector,
     );
     if (others.length === 0) {
       continue;
@@ -264,7 +464,7 @@ export function collectSharedSelectorWarnings(
     const stylesBase = (node: { entries: RuleEntry[] }): boolean =>
       node.entries.some(
         (entry) =>
-          entry.selector === own.selector && entry.rule === own.selector
+          entry.selector === own.selector && entry.rule === own.selector,
       );
     const leak = own.entries
       .map((entry) => ({
@@ -272,7 +472,7 @@ export function collectSharedSelectorWarnings(
         other: others.find((other) => {
           if (
             other.entries.some(
-              (otherEntry) => otherEntry.selector === entry.selector
+              (otherEntry) => otherEntry.selector === entry.selector,
             )
           ) {
             return false;
@@ -297,8 +497,8 @@ export function collectSharedSelectorWarnings(
     warnings.push({
       message:
         `The ${describeNode(own.element)} here styles ${leak.entry.selector}, which the ${describeNode(leak.other.element)} at ${leak.other.path} can also match: ` +
-        'it carries every class the selector names, so the rule can style both nodes; ' +
-        'give this node a class of its own (a BEM modifier) and key the rule on it, or style the class on every node',
+        "it carries every class the selector names, so the rule can style both nodes; " +
+        "give this node a class of its own (a BEM modifier) and key the rule on it, or style the class on every node",
       nodePath: `${own.path}.attributes.style`,
     });
   }
@@ -326,7 +526,7 @@ function compoundMatches(rule: string, element: ElementNode): boolean {
       return false;
     }
     const named = [...selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(
-      (match) => match[1]
+      (match) => match[1],
     );
     return named.length > 0 && named.every((name) => classes.has(name));
   });
@@ -342,736 +542,91 @@ function describeNode(element: ElementNode): string {
   const parts = [staticTagOf(element.tag)];
   const classes = normalizeClassList(element.attributes?.class);
   if (classes.length > 0) {
-    parts.push(`class="${classes.join(' ').replace(/"/g, '&quot;')}"`);
+    parts.push(`class="${classes.join(" ").replace(/"/g, "&quot;")}"`);
   }
   for (const [name, value] of Object.entries(element.attributes ?? {})) {
-    if (name === 'class' || name === 'style') {
+    if (name === "class" || name === "style") {
       continue;
     }
     if (value === true) {
       parts.push(name);
     } else if (
-      (typeof value === 'string' && value.length <= 40) ||
-      typeof value === 'number'
+      (typeof value === "string" && value.length <= 40) ||
+      typeof value === "number"
     ) {
-      parts.push(`${name}="${String(value).replace(/"/g, '&quot;')}"`);
+      parts.push(`${name}="${String(value).replace(/"/g, "&quot;")}"`);
     }
   }
-  return `<${parts.join(' ')}>`;
+  return `<${parts.join(" ")}>`;
 }
-
-/**
- * One innermost rule of a serialized rule block: its selector inside any
- * at-rules wrapping it (joined with spaces), the rule's own selector, and
- * its declaration lines.
- */
-interface RuleEntry {
-  selector: string;
-  rule: string;
-  declarations: string[];
-}
-
-/** The innermost rules of a serialized rule block; see {@link RuleEntry}. */
-function ruleEntries(rule: string): RuleEntry[] {
-  const entries: RuleEntry[] = [];
-  const stack: { header: string; declarations: string[] }[] = [];
-  for (const line of rule.split('\n')) {
-    const text = line.trim();
-    if (text.endsWith('{')) {
-      stack.push({ header: text.slice(0, -1).trim(), declarations: [] });
-    } else if (text === '}') {
-      const closed = stack.pop();
-      if (closed !== undefined && closed.declarations.length > 0) {
-        entries.push({
-          selector: [...stack, closed].map((open) => open.header).join(' '),
-          rule: closed.header,
-          declarations: closed.declarations,
-        });
-      }
-    } else if (text !== '' && stack.length > 0) {
-      stack[stack.length - 1].declarations.push(text);
-    }
-  }
-  return entries;
-}
-
-/**
- * Declarations in a canonical order, so `{ a; b }` and `{ b; a }` compare
- * equal. A block keeps its order where order matters: one holding a Sass
- * statement (`@include ...;`) or variable (`$name: ...;`), or two properties
- * that overlap (see {@link propertiesOverlap}).
- */
-function canonicalDeclarations(declarations: readonly string[]): string {
-  const properties = declarations.map((line) => line.split(':')[0].trim());
-  const ordered =
-    declarations.some((line) => line.startsWith('@') || line.startsWith('$')) ||
-    properties.some((property, index) =>
-      properties.some(
-        (other, otherIndex) =>
-          otherIndex !== index && propertiesOverlap(property, other)
-      )
-    )
-      ? declarations
-      : [...declarations].sort();
-  return ordered.join('\n');
-}
-
-/**
- * Whether two properties can set the same value, so their order matters:
- * equal, or one a shorthand of the other at a `-` boundary (`margin` and
- * `margin-top`, `border` and `border-top-width`).
- */
-function propertiesOverlap(first: string, second: string): boolean {
-  return (
-    first === second ||
-    first.startsWith(`${second}-`) ||
-    second.startsWith(`${first}-`)
-  );
-}
-
-/**
- * A serialized node rule's identity for de-duplication: its rules'
- * selectors with their declarations in canonical order. A rule inside
- * `@layer` has none, so it is never merged.
- */
-function ruleIdentity(rule: string): string | undefined {
-  const entries = ruleEntries(rule);
-  if (entries.some((entry) => /(^| )@layer\b/.test(entry.selector))) {
-    return undefined;
-  }
-  return entries
-    .map(
-      (entry) =>
-        `${entry.selector}{${canonicalDeclarations(entry.declarations)}}`
-    )
-    .join('\n');
-}
-
-/** Sass load at-rules, which must precede everything else in a `.scss` file. */
-const SASS_LOAD_PATTERN = /^@(?:use|forward)\b/;
-
-/**
- * The generated sass module stating the layer order, written beside each
- * `scss` stylesheet that loads it: a partial, so no component's file name
- * can meet it.
- */
-export const LAYER_ORDER_MODULE_FILE = '_layer-order.scss';
-
-/**
- * The load each `scss` stylesheet starts with under a layer order, a
- * separate one or a component file's style block.
- * Loaded without a namespace (`as *`): the module has no members, and a
- * stylesheet whose preamble loads a module of the kit's own named
- * `layer-order` would otherwise meet its namespace twice.
- */
-const LAYER_ORDER_MODULE_LOAD = "@use './layer-order' as *;";
 
 /**
  * The files a component's separate stylesheet is written as: the
- * stylesheet, and under `styling.language: 'scss'` with a `layer.order` the
- * generated module it loads first, {@link LAYER_ORDER_MODULE_FILE}, holding
- * only the order statement.
+ * stylesheet, and the files it loads that its writer generates (see
+ * {@link layerOrderModuleFiles}).
  *
- * Sass allows nothing before a stylesheet's `@use` lines and emits each
- * loaded module's CSS ahead of the stylesheet's own, so an order statement
- * written in the stylesheet compiles after what its modules emit - and a
- * module that emits rules inside one of the layers would declare that layer
- * first, reversing the order. Loading the module first puts the statement
- * first in the compiled CSS, whatever the other modules emit, and a
- * consumer compiling the stylesheet with their own sass gets the same.
+ * The stylesheet's name is the class scope's for the language's extension,
+ * `Chip.module.css` under a scope that names its files so.
  *
  * @param name - The component's name, which names the stylesheet.
  * @param css - The collected CSS, from {@link collectCss}.
- * @param styling - The stylesheet language and layer.
- * @returns The stylesheet first, then the order module when the stylesheet
- *   loads it.
+ * @param styling - The build's resolved `styling` options; or its language
+ *   by name, its layer and its class scope.
+ * @returns The stylesheet first, then the files it loads.
  *
  * @example
- * stylesheetFiles('Chip', css, { language: 'scss', layer: { name: 'kit.components', order: ['kit.base', 'kit.components'] } });
- * // [{ path: 'Chip.scss', content: "@use './layer-order' as *;\n..." },
- * //  { path: '_layer-order.scss', content: '@layer kit.base, kit.components;\n' }]
+ * stylesheetFiles('Chip', css, options.styling);
+ * // [{ path: 'Chip.css', content: '...' }]
  */
 export function stylesheetFiles(
   name: string,
   css: string,
-  styling: { language?: 'css' | 'scss'; layer?: StyleLayer }
+  styling: StylesheetFileStyling,
 ): OutputFile[] {
-  const extension = styling.language === 'scss' ? 'scss' : 'css';
   return [
-    { path: `${name}.${extension}`, content: `${css}\n` },
+    { path: stylesheetFileName(name, styling), content: `${css}\n` },
     ...layerOrderModuleFiles(css, styling),
   ];
 }
 
+/** What names a component's stylesheet files: a build's `styling` options. */
+export interface StylesheetFileStyling {
+  /** The stylesheet writer; read ahead of `language`. */
+  writer?: StylesheetWriter;
+  /** The stylesheet language's name, for a caller that holds no writer. */
+  language?: string | StylesheetWriter;
+  /** The cascade layer. */
+  layer?: StyleLayer;
+  /** The class scope, as the build resolved it. */
+  classScope?: ResolvedClassScope;
+}
+
 /**
- * The generated layer order module, {@link LAYER_ORDER_MODULE_FILE}, when
- * the collected styles load it: under `styling.language: 'scss'` with a
- * `layer.order`, wherever they are written. A Vue or Svelte component that
+ * The files the collected styles load that their writer generates (its
+ * `companionFiles`): a file stating the cascade layer order, under a
+ * language that states it by loading one. A Vue or Svelte component that
  * keeps its styles in its own `<style>` block (the `in-file` and `inline`
- * placements) writes the module beside the component file, which the block
- * loads first, for the reason {@link stylesheetFiles} gives.
+ * placements) writes them beside the component file, which the block loads
+ * them from.
  *
  * @param css - The collected CSS, from {@link collectCss}.
- * @param styling - The stylesheet language and layer.
- * @returns The module, or nothing when the styles do not load it.
+ * @param styling - The build's resolved `styling` options; or its language
+ *   by name and its layer.
+ * @returns The files; none when the styles load none.
  *
  * @example
- * layerOrderModuleFiles(css, { language: 'scss', layer: { name: 'kit.components', order: ['kit.base', 'kit.components'] } });
- * // [{ path: '_layer-order.scss', content: '@layer kit.base, kit.components;\n' }]
+ * layerOrderModuleFiles(css, options.styling);
+ * // [{ path: '_layer-order.<extension>', content: '@layer kit.base, kit.components;\n' }]
  */
 export function layerOrderModuleFiles(
   css: string,
-  styling: { language?: 'css' | 'scss'; layer?: StyleLayer }
+  styling: Pick<StylesheetFileStyling, "writer" | "language" | "layer">,
 ): OutputFile[] {
-  const order = styling.layer?.order;
-  return styling.language === 'scss' &&
-    order !== undefined &&
-    order.length > 0 &&
-    css.startsWith(LAYER_ORDER_MODULE_LOAD)
-    ? [
-        {
-          path: LAYER_ORDER_MODULE_FILE,
-          content: `@layer ${order.join(', ')};\n`,
-        },
-      ]
-    : [];
-}
-
-/**
- * A cascade-layer *statement* (`@layer a, b, c;`) - the order-declaring form,
- * as opposed to the `@layer name { ... }` block form, which is rules.
- */
-const LAYER_STATEMENT_PATTERN = /^@layer\s+[^{};]+;$/;
-
-/**
- * Wraps collected CSS in its cascade layer, declaring the layer order ahead
- * of the wrapper when one is configured.
- *
- * A leading run of at-rules that belong at file scope is hoisted above the
- * wrapper rather than swept into it:
- *
- * - **Sass loads** (`@use`, `@forward`, under `'scss'`) must stay at the top
- *   of the file - `@use` inside `@layer` is a sass error, and a module loaded
- *   before the block emits its own CSS outside the layer.
- * - **Layer statements** (`@layer a, b, c;`, under either language) declare
- *   order, and nesting one inside a layer block declares *sub*-layers of it
- *   (`kit.components.kit.reset`) - silently, and nothing in the author's
- *   source shows why the cascade then misbehaves. A component style that
- *   already states an order keeps stating the same one.
- *
- * The configured `layer.order` is emitted per stylesheet for the same reason
- * order statements exist at all: cascade order is fixed by first declaration,
- * a per-component stylesheet may be the first thing a consumer loads, and
- * repeating an identical order costs nothing. Under `'scss'` it is a load
- * of the generated order module, first of the loads, since sass emits a
- * loaded module's CSS ahead of the stylesheet's own: in a separate
- * stylesheet (see {@link stylesheetFiles}, which writes the module beside
- * it) and in the style block a component file keeps (see
- * {@link layerOrderModuleFiles}, which writes it beside the component).
- * Under `'css'` it is the statement itself, ahead of the wrapper.
- */
-function applyLayer(
-  css: string,
-  layer: StyleLayer | undefined,
-  language: 'css' | 'scss'
-): string {
-  if (layer === undefined || css === '') {
-    return css;
-  }
-  const { hoisted, rules } = splitHoistedAtRules(css, language);
-  if (rules.trim() === '') {
-    return css;
-  }
-
-  const sections: string[] = [];
-  const hasOrder = layer.order !== undefined && layer.order.length > 0;
-  const loadsOrderModule = hasOrder && language === 'scss';
-  const loads = loadsOrderModule
-    ? [LAYER_ORDER_MODULE_LOAD, ...hoisted]
-    : hoisted;
-  if (loads.length > 0) {
-    sections.push(loads.join('\n'));
-  }
-  if (hasOrder && !loadsOrderModule) {
-    sections.push(`@layer ${layer.order!.join(', ')};`);
-  }
-  const body = rules
-    .split('\n')
-    .map((line) => (line === '' ? line : `  ${line}`))
-    .join('\n');
-  sections.push(`@layer ${layer.name} {\n${body}\n}`);
-  return sections.join('\n\n');
-}
-
-/**
- * Splits the leading run of file-scope at-rules off collected CSS. A sass
- * load may span lines (`@use 'x' with (...)`), so it runs to its terminating
- * `;`; blank lines and comments between them stay in the run, and anything
- * else ends it - including a `@layer name { ... }` block, which is rules and
- * belongs inside the wrapper.
- */
-function splitHoistedAtRules(
-  css: string,
-  language: 'css' | 'scss'
-): { hoisted: string[]; rules: string } {
-  const lines = css.split('\n');
-  let index = 0;
-  let lastHoisted = -1;
-  while (index < lines.length) {
-    const line = lines[index].trim();
-    if (line === '' || line.startsWith('//') || line.startsWith('/*')) {
-      index += 1;
-      continue;
-    }
-    if (LAYER_STATEMENT_PATTERN.test(line)) {
-      lastHoisted = index;
-      index += 1;
-      continue;
-    }
-    if (
-      language !== 'scss' ||
-      !SASS_LOAD_PATTERN.test(line) ||
-      line.includes('{')
-    ) {
-      break;
-    }
-    while (index < lines.length && !lines[index].trimEnd().endsWith(';')) {
-      index += 1;
-    }
-    lastHoisted = index;
-    index += 1;
-  }
-  if (lastHoisted === -1) {
-    return { hoisted: [], rules: css };
-  }
-  return {
-    hoisted: lines
-      .slice(0, lastHoisted + 1)
-      .filter((line) => line.trim() !== ''),
-    rules: lines
-      .slice(lastHoisted + 1)
-      .join('\n')
-      .replace(/^\n+/, ''),
-  };
-}
-
-/**
- * Serializes a nested style object into CSS rule blocks for a selector.
- * Pseudo-selector keys append to the selector, keys containing `&`
- * substitute it, and at-rule keys (`@media ...`) wrap their rules; the
- * shapes compose recursively, at-rules wrapping outermost. Expression
- * values are runtime values and never enter generated CSS.
- */
-export function serializeRules(
-  selector: string,
-  style: NestedStyleObject,
-  collapse?: readonly CollapseVocabulary[]
-): string[] {
-  const rules: string[] = [];
-  const declarations: string[] = [];
-
-  for (const [key, value] of Object.entries(style)) {
-    // Sass source keys (`$include`, `@include ...`) never enter flattened CSS -
-    // resolution consumes them ahead of this serializer under language: 'css'.
-    // The whole-object `$expression` is a runtime value (dynamic mechanism),
-    // never a stylesheet declaration. Array and boolean values belong to the
-    // Sass keys; skip any other to stay defensive.
-    if (
-      key === '$expression' ||
-      key === '$include' ||
-      key.startsWith('@include') ||
-      value === undefined
-    ) {
-      continue;
-    }
-    if (typeof value === 'object' || typeof value === 'boolean') {
-      continue;
-    }
-    declarations.push(`  ${toKebabCaseProperty(key)}: ${value};`);
-  }
-
-  if (declarations.length > 0) {
-    rules.push(`${selector} {\n${declarations.join('\n')}\n}`);
-  }
-
-  for (const [key, value] of Object.entries(style)) {
-    if (
-      key === '$include' ||
-      key.startsWith('@include') ||
-      typeof value !== 'object' ||
-      value === null ||
-      Array.isArray(value) ||
-      isExpressionBinding(value)
-    ) {
-      continue;
-    }
-    if (key.startsWith('@')) {
-      const wrapped = serializeRules(selector, value, collapse)
-        .join('\n\n')
-        .split('\n')
-        .map((line) => (line === '' ? line : `  ${line}`))
-        .join('\n');
-      rules.push(`${key} {\n${wrapped}\n}`);
-    } else {
-      const resolved = resolveKey(key, selector, collapse);
-      if (resolved !== '') {
-        rules.push(...serializeRules(resolved, value, collapse));
-      }
-    }
-  }
-
-  return rules;
-}
-
-/**
- * Serializes a nested style object into a single nested SCSS rule block for
- * a selector - the `styling.language: 'scss'` counterpart of
- * `serializeRules`. Plain declarations come first, then each nested key as a
- * nested block: pseudo-selector keys become `&:hover`, parent-modifier keys
- * (`.ancestor &`) and at-rule keys (`@media ...`) nest verbatim, composing
- * recursively. Sass resolves the result to the same selectors and cascade
- * the flat CSS path emits by hand. Expression values never enter the
- * stylesheet.
- */
-export function serializeRulesScss(
-  selector: string,
-  style: NestedStyleObject,
-  collapse?: readonly CollapseVocabulary[]
-): string {
-  return serializeScssBlock(selector, style, 0, selector, collapse);
-}
-
-/**
- * @param ampSelector - The absolute selector `&` resolves to at this nesting
- *   level (the node selector at the top, unchanged through at-rules). Drives
- *   the BEM vocabulary collapse, which fires only where `&` is the node's
- *   own base class.
- */
-function serializeScssBlock(
-  selector: string,
-  style: NestedStyleObject,
-  depth: number,
-  ampSelector: string,
-  collapse: readonly CollapseVocabulary[] | undefined
-): string {
-  const indent = '  '.repeat(depth);
-  const inner = '  '.repeat(depth + 1);
-  const declarations: string[] = [];
-  const nested: string[] = [];
-
-  for (const [key, value] of Object.entries(style)) {
-    if (key === '$include') {
-      for (const statement of includeStatements(value)) {
-        declarations.push(`${inner}@include ${statement};`);
-      }
-      continue;
-    }
-    if (key.startsWith('@include')) {
-      // The `@include ...` at-rule key is itself the statement (mixin name plus
-      // any arguments). A non-empty object value is a content block -
-      // `@include name { ... }` - emitted in authored order alongside sibling
-      // declarations so include-then-override cascades as written. `true` or
-      // an empty object is a no-content `@include name;` statement: Dart Sass
-      // rejects `@include name {}` for a content-free mixin, so no braces.
-      if (isIncludeContent(value)) {
-        declarations.push(
-          serializeScssBlock(key, value, depth + 1, ampSelector, collapse)
-        );
-      } else {
-        declarations.push(`${inner}${key};`);
-      }
-      continue;
-    }
-    if (
-      key === '$expression' ||
-      value === undefined ||
-      typeof value === 'object' ||
-      typeof value === 'boolean'
-    ) {
-      continue;
-    }
-    declarations.push(`${inner}${toKebabCaseProperty(key)}: ${value};`);
-  }
-
-  for (const [key, value] of Object.entries(style)) {
-    if (
-      key === '$include' ||
-      key.startsWith('@include') ||
-      typeof value !== 'object' ||
-      value === null ||
-      Array.isArray(value) ||
-      isExpressionBinding(value)
-    ) {
-      continue;
-    }
-    // Each selector of a list (`&.a--x, &.b--y`) nests and collapses on its
-    // own; an at-rule key is one selector.
-    const nestedSelector = (key.startsWith('@') ? [key] : listMembers(key))
-      .filter((part) => !namesForeignModifier(part, ampSelector, collapse))
-      .map((part) => {
-        const matched = collapseMatch(part, ampSelector, collapse);
-        return matched
-          ? part.replace(`.${matched.baseClass}`, '') // &.card--featured → &--featured
-          : isSelfKey(part)
-            ? '&' // `:is(&)` too, so a collapse inside still appends to the base
-            : scssNestedSelector(part);
-      })
-      .join(', ');
-    if (nestedSelector === '') {
-      continue; // a key of commas alone, or of dropped selectors, has none
-    }
-    // What `&` resolves to inside the child block: unchanged through
-    // at-rules, otherwise the child's own resolved selector.
-    const childAmp = key.startsWith('@')
-      ? ampSelector
-      : resolveKey(key, ampSelector, collapse);
-    const block = serializeScssBlock(
-      nestedSelector,
-      value,
-      depth + 1,
-      childAmp,
-      collapse
-    );
-    if (block !== '') {
-      nested.push(block);
-    }
-  }
-
-  // A blank line separates the declaration group from each nested block,
-  // matching idiomatic (prettier-style) SCSS. An empty block emits nothing,
-  // mirroring the flat CSS path.
-  const groups: string[] = [];
-  if (declarations.length > 0) {
-    groups.push(declarations.join('\n'));
-  }
-  groups.push(...nested);
-  if (groups.length === 0) {
-    return '';
-  }
-  return `${indent}${selector} {\n${groups.join('\n\n')}\n${indent}}`;
-}
-
-/**
- * The selectors of a nested style key's comma-separated list. In a list where
- * some member holds `&`, a member without one that isn't a bare
- * pseudo/attribute selector keeps its nested-selector meaning, a descendant
- * of the parent (`&:disabled, a.x` → `&:disabled, & a.x`), as it does when
- * the list nests whole.
- */
-function listMembers(key: string): string[] {
-  const parts = splitSelectorList(key);
-  if (parts.length < 2 || !parts.some((part) => part.includes('&'))) {
-    return parts;
-  }
-  return parts.map((part) =>
-    part.includes('&') || /^[:[]/.test(part) ? part : `& ${part}`
-  );
-}
-
-/**
- * The selector a nested style key takes inside a parent SCSS block. At-rules
- * (`@media ...`) and keys carrying an explicit parent reference (`.x &`)
- * nest verbatim; a bare pseudo/attribute key is prefixed with `&` so it
- * attaches to the parent (`:hover` → `&:hover`).
- */
-function scssNestedSelector(key: string): string {
-  if (key.startsWith('@') || key.includes('&')) {
-    return key;
-  }
-  return `&${key}`;
-}
-
-/**
- * Resolves a nested style key (other than an at-rule) to its absolute
- * selector against the selector `&` currently denotes, each selector of a
- * comma-separated list on its own: a self-compound modifier of the node's
- * vocabulary collapses (see {@link collapseMatch}) and the others resolve
- * as {@link resolveSelector} does, so `&.cell--numeric, &.is-numeric` on
- * a `.cell` node gives `.cell--numeric, .cell.is-numeric`. A selector
- * naming a modifier of another element of the node's block is dropped (see
- * {@link namesForeignModifier}), so `&.table__cell--numeric,
- * &.table__header--numeric` on the `table__cell` node gives
- * `.table__cell--numeric`. Where `&` denotes a list itself (a key nested
- * under a list key), each selector resolves against each of the list's
- * selectors.
- */
-function resolveKey(
-  key: string,
-  ampSelector: string,
-  collapse: readonly CollapseVocabulary[] | undefined
-): string {
-  const parts = listMembers(key);
-  // Under a parent list, each selector resolves against each parent one.
-  return splitSelectorList(ampSelector)
-    .flatMap((parent) =>
-      parts
-        .filter((part) => !namesForeignModifier(part, parent, collapse))
-        .map((part) =>
-          resolveSelector(part, parent, collapseMatch(part, parent, collapse))
-        )
-    )
-    .join(', ');
-}
-
-/**
- * Whether a self-compound nested key names a modifier of another element of
- * the node's own BEM block (`&.table__header--numeric` on the `table__cell`
- * node), where `&` denotes the node's base class and the BEM extension
- * declares the node can carry no class of another element of its block. No
- * such node carries the class, so the selector can never match, and is
- * dropped: a style object shared between elements may key each element's
- * modifier, and each node keeps its own.
- */
-function namesForeignModifier(
-  key: string,
-  ampSelector: string,
-  collapse: readonly CollapseVocabulary[] | undefined
-): boolean {
-  const className = /^&\.(-?[_a-zA-Z][\w-]*)/.exec(key)?.[1];
-  if (className === undefined || collapse === undefined) {
-    return false;
-  }
-  return collapse.some(
-    ({ baseClass, modifierSeparator, block, elementSeparator }) => {
-      if (
-        block === undefined ||
-        elementSeparator === undefined ||
-        ampSelector !== `.${baseClass}`
-      ) {
-        return false;
-      }
-      const elementPrefix = `${block}${elementSeparator}`;
-      if (!className.startsWith(elementPrefix)) {
-        return false;
-      }
-      const separatorIndex = className.indexOf(
-        modifierSeparator,
-        elementPrefix.length
-      );
-      return (
-        separatorIndex > elementPrefix.length &&
-        className.slice(0, separatorIndex) !== baseClass
-      );
-    }
-  );
-}
-
-/**
- * Splits a selector list at its top-level commas, leaving the commas inside
- * parentheses, brackets and quoted strings (`:is(&, .x)`, `[data-a="1,2"]`),
- * each selector trimmed. A key without a top-level comma is one selector.
- */
-function splitSelectorList(key: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  let quote: string | undefined;
-  for (let i = 0; i < key.length; i += 1) {
-    const character = key[i];
-    if (quote !== undefined) {
-      if (character === '\\') i += 1;
-      else if (character === quote) quote = undefined;
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === '(' || character === '[') depth += 1;
-    else if (character === ')' || character === ']') depth -= 1;
-    else if (character === ',' && depth === 0) {
-      parts.push(key.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  if (parts.length === 0) {
-    return [key];
-  }
-  parts.push(key.slice(start).trim());
-  // An empty selector (a trailing or doubled comma) would stand for the
-  // whole parent selector, widening the rule, so it is dropped.
-  const selectors = parts.filter((part) => part !== '');
-  // A key of commas alone has no selector, and emits nothing.
-  return selectors;
-}
-
-/**
- * Resolves a nested style key (other than an at-rule) to its absolute
- * selector against the selector `&` currently denotes. A matched BEM
- * vocabulary collapse drops the duplicated base class (`&.Block--mod` →
- * `.Block--mod`); otherwise `&` substitutes and a bare pseudo/attribute key
- * appends.
- */
-function resolveSelector(
-  key: string,
-  ampSelector: string,
-  matched: CollapseVocabulary | undefined
-): string {
-  if (matched !== undefined) {
-    return key.replace(/&/g, '');
-  }
-  if (isSelfKey(key)) {
-    return ampSelector;
-  }
-  if (key.includes('&')) {
-    return key.replace(/&/g, ampSelector);
-  }
-  return `${ampSelector}${key}`;
-}
-
-/**
- * Whether a nested key stands for the selector itself - `&`, or `&` wrapped
- * in `:is()` (`:is(&)`, `:is(:is(&))`), which matches the same elements
- * with the same specificity. Such a key leaves the selector `&` denotes
- * unchanged, so a BEM collapse inside it still sees the node's base class.
- */
-export function isSelfKey(key: string): boolean {
-  let inner = key;
-  while (inner.startsWith(':is(') && inner.endsWith(')')) {
-    inner = inner.slice(4, -1);
-  }
-  return inner === '&';
-}
-
-/**
- * Finds the BEM vocabulary a self-compound nested key collapses against:
- * the key compounds a modifier of the node's own base class
- * (`&.{baseClass}{modifierSeparator}...`) and `&` currently denotes that base
- * (`.{baseClass}`). Returns `undefined` when no vocabulary matches -
- * out-of-vocabulary compounds (`&.is-open`) and runs without `bem()` emit
- * the compound as written.
- */
-function collapseMatch(
-  key: string,
-  ampSelector: string,
-  collapse: readonly CollapseVocabulary[] | undefined
-): CollapseVocabulary | undefined {
-  if (collapse === undefined || !key.startsWith('&.')) {
-    return undefined;
-  }
-  return collapse.find(
-    ({ baseClass, modifierSeparator }) =>
-      ampSelector === `.${baseClass}` &&
-      key.startsWith(`&.${baseClass}${modifierSeparator}`)
-  );
-}
-
-/** Normalizes a `$include` value to its list of `@include` statements. */
-function includeStatements(value: unknown): string[] {
-  const statements = Array.isArray(value) ? value : [value];
-  return statements.filter(
-    (statement): statement is string => typeof statement === 'string'
-  );
-}
-
-/**
- * Whether an `@include ...` at-rule key's value is a content block: a non-empty
- * plain object. `true`, an empty object, an array, and an expression binding
- * are all no-content (the include emits as a bare `@include name;` statement).
- */
-function isIncludeContent(value: unknown): value is NestedStyleObject {
   return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !isExpressionBinding(value) &&
-    Object.keys(value).length > 0
+    stylesheetWriterFor(styling.writer ?? styling.language).companionFiles?.(
+      css,
+      { layer: styling.layer },
+    ) ?? []
   );
 }
 
@@ -1083,27 +638,12 @@ function isIncludeContent(value: unknown): value is NestedStyleObject {
 export function serializeInlineStyle(style: NestedStyleObject): string {
   const declarations: string[] = [];
   for (const [key, value] of Object.entries(style)) {
-    if (
-      key === '$expression' ||
-      key === '$include' ||
-      key.startsWith('@include')
-    ) {
+    if (key === "$expression" || deprecatedStatementAtRule(key) !== undefined) {
       continue;
     }
-    if (typeof value === 'string' || typeof value === 'number') {
+    if (typeof value === "string" || typeof value === "number") {
       declarations.push(`${toKebabCaseProperty(key)}: ${value}`);
     }
   }
-  return declarations.join('; ');
-}
-
-/**
- * Converts a camelCase CSS property name to its kebab-case form. A CSS custom
- * property (`--badge-size`, `--kit-component--Badge--size`) passes through
- * untouched: custom property names are case-sensitive, and a capital in one
- * is part of the name, not a word boundary.
- */
-export function toKebabCaseProperty(propertyName: string): string {
-  if (propertyName.startsWith('--')) return propertyName;
-  return propertyName.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  return declarations.join("; ");
 }

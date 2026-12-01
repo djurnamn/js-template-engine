@@ -3,28 +3,28 @@ import {
   normalizeExposes,
   normalizeNamedSlots,
   TemplateError,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   CONSUMER_ATTRIBUTES,
   normalizeSlotName,
   optionalPropType,
   propAliases,
   propDocumentation,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   NormalizedExposedBinding,
   NormalizedTypeParameter,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import type {
   ElementNode,
   ExposedBinding,
   JsonValue,
   PropDefinition,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { attributeName } from './attribute-names';
-import { objectKey, serializeJavaScriptValue } from './literals';
+import { attributeName } from "./attribute-names";
+import { objectKey, serializeJavaScriptValue } from "./literals";
 
 /** A prop synthesized from a slot. */
 export interface SlotProp {
@@ -54,11 +54,11 @@ export interface SlotProp {
  */
 function slotPropType(slotProp: SlotProp): string {
   if (slotProp.exposes.length === 0) {
-    return 'ReactNode';
+    return "ReactNode";
   }
   const scope = slotProp.exposes
-    .map((binding) => `${binding.name}: ${binding.type ?? 'any'}`)
-    .join('; ');
+    .map((binding) => `${binding.name}: ${binding.type ?? "any"}`)
+    .join("; ");
   const renderFunction = `(scope: { ${scope} }) => ReactNode`;
   return slotProp.scopeRequired
     ? `(${renderFunction}) | undefined`
@@ -74,16 +74,16 @@ function slotPropType(slotProp: SlotProp): string {
  */
 export function collectSlotProps(
   children: TemplateNode[],
-  declaredProps: Record<string, PropDefinition>
+  declaredProps: Record<string, PropDefinition>,
 ): SlotProp[] {
   const slotProps: SlotProp[] = [];
   const byPropName = new Map<string, SlotProp>();
 
   const visit = (nodes: TemplateNode[], path: string): void => {
     nodes.forEach((node, index) => {
-      const nodePath = path === '' ? `[${index}]` : `${path}[${index}]`;
+      const nodePath = path === "" ? `[${index}]` : `${path}[${index}]`;
       switch (node.type) {
-        case 'element':
+        case "element":
           if (node.children) {
             visit(node.children, `${nodePath}.children`);
           }
@@ -91,26 +91,26 @@ export function collectSlotProps(
             visit(named.content, `${nodePath}.slots.${named.name}`);
           }
           break;
-        case 'fragment':
+        case "fragment":
           visit(node.children, `${nodePath}.children`);
           break;
-        case 'conditional':
+        case "conditional":
           node.conditions.forEach((branch, branchIndex) => {
             visit(
               branch.children,
-              `${nodePath}.conditions[${branchIndex}].children`
+              `${nodePath}.conditions[${branchIndex}].children`,
             );
           });
           break;
-        case 'iteration':
+        case "iteration":
           visit(node.children, `${nodePath}.children`);
           break;
-        case 'slot': {
+        case "slot": {
           registerSlot(
             node.name,
             node.exposes,
             node.scopeRequired === true,
-            nodePath
+            nodePath,
           );
           if (node.fallback) {
             visit(node.fallback, `${nodePath}.fallback`);
@@ -127,16 +127,16 @@ export function collectSlotProps(
     slotName: string | undefined,
     exposes: Record<string, ExposedBinding> | undefined,
     scopeRequired: boolean,
-    nodePath: string
+    nodePath: string,
   ): void => {
     const propName =
-      slotName === undefined ? 'children' : normalizeSlotName(slotName);
+      slotName === undefined ? "children" : normalizeSlotName(slotName);
     const existing = byPropName.get(propName);
     if (existing !== undefined) {
       if (existing.slotName !== slotName) {
         throw new TemplateError(
-          `Slots '${existing.slotName ?? '(default)'}' and '${slotName ?? '(default)'}' both normalize to the React prop '${propName}'`,
-          nodePath
+          `Slots '${existing.slotName ?? "(default)"}' and '${slotName ?? "(default)"}' both normalize to the React prop '${propName}'`,
+          nodePath,
         );
       }
       // Validation holds every place a slot renders to the same binding
@@ -144,7 +144,7 @@ export function collectSlotProps(
       // place declares still types the prop.
       for (const binding of normalizeExposes(exposes)) {
         const known = existing.exposes.find(
-          (candidate) => candidate.name === binding.name
+          (candidate) => candidate.name === binding.name,
         );
         if (known !== undefined && known.type === undefined && binding.type) {
           known.type = binding.type;
@@ -154,8 +154,8 @@ export function collectSlotProps(
     }
     if (propName in declaredProps) {
       throw new TemplateError(
-        `The slot '${slotName ?? '(default)'}' collides with the declared prop '${propName}'`,
-        nodePath
+        `The slot '${slotName ?? "(default)"}' collides with the declared prop '${propName}'`,
+        nodePath,
       );
     }
     const normalized = normalizeExposes(exposes);
@@ -169,7 +169,7 @@ export function collectSlotProps(
     slotProps.push(slotProp);
   };
 
-  visit(children, '');
+  visit(children, "");
   return slotProps;
 }
 
@@ -196,7 +196,7 @@ const POLYMORPHIC_EXPRESSION =
   /^\s*([A-Za-z_$][\w$]*)\s*(?:\?\?\s*(?:'[^'\\]*'|"[^"\\]*")\s*)?$/;
 
 /** Authored prop types that add nothing to the polymorphic constraint. */
-const UNCONSTRAINED_TYPES = new Set(['any', 'unknown', 'ElementType']);
+const UNCONSTRAINED_TYPES = new Set(["any", "unknown", "ElementType"]);
 
 /**
  * Recognizes a polymorphic root: a passthrough root whose dynamic tag
@@ -224,7 +224,7 @@ const UNCONSTRAINED_TYPES = new Set(['any', 'unknown', 'ElementType']);
 export function polymorphicRootOf(
   root: ElementNode | undefined,
   declaredProps: Record<string, PropDefinition>,
-  typeParameters: readonly NormalizedTypeParameter[] = []
+  typeParameters: readonly NormalizedTypeParameter[] = [],
 ): PolymorphicRoot | undefined {
   if (root === undefined || !isDynamicTag(root.tag)) {
     return undefined;
@@ -234,12 +234,12 @@ export function polymorphicRootOf(
     return undefined;
   }
   const componentValued = root.tag.componentValued === true;
-  const base = componentValued ? 'ElementType' : 'keyof JSX.IntrinsicElements';
+  const base = componentValued ? "ElementType" : "keyof JSX.IntrinsicElements";
   const definition = declaredProps[propName];
   // The tag an omitted prop renders: the prop's own string default, else the
   // tag's `default`.
   const defaultTag =
-    typeof definition.default === 'string'
+    typeof definition.default === "string"
       ? definition.default
       : root.tag.default;
   const defaultLiteral = `'${defaultTag}'`;
@@ -248,7 +248,7 @@ export function polymorphicRootOf(
   // leaves out is added to it.
   if (
     !UNCONSTRAINED_TYPES.has(authored) &&
-    authored !== 'string' &&
+    authored !== "string" &&
     !authored.includes(defaultLiteral) &&
     !authored.includes(`"${defaultTag}"`)
   ) {
@@ -258,14 +258,14 @@ export function polymorphicRootOf(
     ? base
     : `${base} & ${/^[\w$.'"-]+$/.test(authored) ? authored : `(${authored})`}`;
   const taken = new Set(typeParameters.map((parameter) => parameter.name));
-  let name = 'T';
+  let name = "T";
   for (let index = 2; taken.has(name); index++) {
     name = `T${index}`;
   }
   return {
     propName,
     typeParameter: { name, constraint, default: defaultLiteral },
-    usesJsxNamespace: constraint.includes('JSX.'),
+    usesJsxNamespace: constraint.includes("JSX."),
     defaultTag,
   };
 }
@@ -299,18 +299,18 @@ export function propsInterface(
   passthroughTag?: string,
   restTag?: string,
   polymorphic?: PolymorphicRoot,
-  routed?: RoutedSurface
+  routed?: RoutedSurface,
 ): string | undefined {
   const entries: string[] = [];
   for (const [name, definition] of Object.entries(declaredProps)) {
     entries.push(
       ...propDocumentation(
         definition,
-        '  ',
+        "  ",
         definition.default === undefined
           ? undefined
-          : serializeJavaScriptValue(definition.default as JsonValue)
-      )
+          : serializeJavaScriptValue(definition.default as JsonValue),
+      ),
     );
     const type =
       polymorphic?.propName === name
@@ -319,7 +319,7 @@ export function propsInterface(
     entries.push(
       definition.required === true
         ? `  ${objectKey(name)}: ${type};`
-        : `  ${objectKey(name)}?: ${optionalPropType(type)};`
+        : `  ${objectKey(name)}?: ${optionalPropType(type)};`,
     );
   }
   // A slot prop's type has `ReactNode` at its top level, which already
@@ -337,7 +337,7 @@ export function propsInterface(
   // mapped type over a type parameter.
   if (polymorphic !== undefined) {
     const base = omittedSurface(polymorphic.typeParameter.name, omitted, false);
-    return `export type ${componentName}Props = ${base} & {\n${entries.join('\n')}\n};`;
+    return `export type ${componentName}Props = ${base} & {\n${entries.join("\n")}\n};`;
   }
   // A routed element's attributes are typed after its own tag: the root's
   // surface loses the routed keys, and the routed tag's surface supplies them.
@@ -350,24 +350,24 @@ export function propsInterface(
     const rootKeys = routed.handlesRef
       ? "'className' | 'style'"
       : "'className' | 'style' | 'ref'";
-    const rootBase = routed.entries.includes('*')
+    const rootBase = routed.entries.includes("*")
       ? `Pick<ComponentPropsWithRef<'${passthroughTag}'>, ${rootKeys}>`
       : omittedSurface(
           passthroughTag,
-          [...omitted, ...(routed.handlesRef ? ['ref'] : []), keys],
+          [...omitted, ...(routed.handlesRef ? ["ref"] : []), keys],
           true,
-          [keys]
+          [keys],
         );
     const routedBase = [
       `Pick<ComponentPropsWithoutRef<'${routed.tag}'>, ${keys}>`,
       ...(routed.handlesRef
         ? [`Pick<ComponentPropsWithRef<'${routed.tag}'>, 'ref'>`]
         : []),
-    ].join(entries.length === 0 ? ' & ' : ', ');
+    ].join(entries.length === 0 ? " & " : ", ");
     if (entries.length === 0) {
       return `${alias}\n\nexport type ${componentName}Props = ${rootBase} & ${routedBase};`;
     }
-    return `${alias}\n\nexport interface ${componentName}Props extends ${rootBase}, ${routedBase} {\n${entries.join('\n')}\n}`;
+    return `${alias}\n\nexport interface ${componentName}Props extends ${rootBase}, ${routedBase} {\n${entries.join("\n")}\n}`;
   }
   const surfaceTag = passthroughTag ?? restTag;
   if (surfaceTag !== undefined) {
@@ -375,12 +375,12 @@ export function propsInterface(
     if (entries.length === 0) {
       return `export type ${componentName}Props = ${base};`;
     }
-    return `export interface ${componentName}Props extends ${base} {\n${entries.join('\n')}\n}`;
+    return `export interface ${componentName}Props extends ${base} {\n${entries.join("\n")}\n}`;
   }
   if (entries.length === 0) {
     return undefined;
   }
-  return `export interface ${componentName}Props {\n${entries.join('\n')}\n}`;
+  return `export interface ${componentName}Props {\n${entries.join("\n")}\n}`;
 }
 
 /**
@@ -394,14 +394,14 @@ function omittedSurface(
   tag: string,
   omitted: readonly string[],
   literal = true,
-  typeNames: readonly string[] = []
+  typeNames: readonly string[] = [],
 ): string {
   const surface = `ComponentPropsWithRef<${literal ? `'${tag}'` : tag}>`;
   // A component with no default slot takes no children: left in, they would
   // spread onto the root (or a void element) where nothing renders them.
   const names = new Set(omitted.filter((name) => !typeNames.includes(name)));
-  names.add('children');
-  return `Omit<${surface}, ${[...[...names].map((name) => `'${name}'`), ...typeNames].join(' | ')}>`;
+  names.add("children");
+  return `Omit<${surface}, ${[...[...names].map((name) => `'${name}'`), ...typeNames].join(" | ")}>`;
 }
 
 /** The routed element of a passthrough surface, as the props type needs it. */
@@ -429,41 +429,41 @@ export function routedKeysName(componentName: string): string {
  */
 function routedKeysType(
   routed: RoutedSurface,
-  declared: readonly string[]
+  declared: readonly string[],
 ): string {
   const surface = `keyof ComponentPropsWithoutRef<'${routed.tag}'>`;
   const excluded = [
-    ...new Set([...declared, 'children', 'key', 'className', 'style']),
+    ...new Set([...declared, "children", "key", "className", "style"]),
   ]
     .map((name) => `'${name}'`)
-    .join(' | ');
-  if (routed.entries.includes('*')) {
+    .join(" | ");
+  if (routed.entries.includes("*")) {
     return `Exclude<${surface}, ${excluded}>`;
   }
   const patterns = [
-    ...(routed.entries.includes('aria-*') ? ['`aria-${string}`'] : []),
-    ...(routed.entries.includes('on*') ? ['`on${string}`'] : []),
+    ...(routed.entries.includes("aria-*") ? ["`aria-${string}`"] : []),
+    ...(routed.entries.includes("on*") ? ["`on${string}`"] : []),
   ];
   // An HTML name matches its React prop case-blind (`formnovalidate` is
   // `formNoValidate`), or through React's renamed spelling (`htmlFor`).
   const names = [
     ...new Set(
       routed.entries
-        .filter((entry) => entry !== 'aria-*' && entry !== 'on*')
+        .filter((entry) => entry !== "aria-*" && entry !== "on*")
         .flatMap((entry) => [
           entry.toLowerCase(),
           attributeName(entry).toLowerCase(),
-        ])
+        ]),
     ),
   ].map((name) => `'${name}'`);
   const byName =
     names.length === 0
-      ? 'never'
-      : `Lowercase<Key & string> extends ${names.join(' | ')} ? Key : never`;
+      ? "never"
+      : `Lowercase<Key & string> extends ${names.join(" | ")} ? Key : never`;
   const test =
     patterns.length === 0
       ? byName
-      : `Key extends ${patterns.join(' | ')} ? Key : ${byName}`;
+      : `Key extends ${patterns.join(" | ")} ? Key : ${byName}`;
   return `Exclude<{ [Key in ${surface}]-?: ${test} }[${surface}], ${excluded}>`;
 }
 
@@ -493,21 +493,21 @@ export function discriminatedPropsInterface(
   sharedProps: Record<string, PropDefinition>,
   branches: Array<{ tag: string; props: Record<string, PropDefinition> }>,
   slotProps: SlotProp[],
-  presenceDiscriminants: ReadonlyArray<{ name: string; branch: number }> = []
+  presenceDiscriminants: ReadonlyArray<{ name: string; branch: number }> = [],
 ): string {
   const propLine = (name: string, definition: PropDefinition): string =>
     [
       ...propDocumentation(
         definition,
-        '      ',
+        "      ",
         definition.default === undefined
           ? undefined
-          : serializeJavaScriptValue(definition.default as JsonValue)
+          : serializeJavaScriptValue(definition.default as JsonValue),
       ),
       definition.required === true
         ? `      ${objectKey(name)}: ${definition.type};`
         : `      ${objectKey(name)}?: ${optionalPropType(definition.type)};`,
-    ].join('\n');
+    ].join("\n");
 
   // A presence discriminant another branch picks: `?: undefined` here, with the
   // description this branch gives it, if any.
@@ -516,18 +516,18 @@ export function discriminatedPropsInterface(
       ...(definition === undefined
         ? []
         : propDocumentation(
-            { type: 'undefined', description: definition.description },
-            '      ',
-            undefined
+            { type: "undefined", description: definition.description },
+            "      ",
+            undefined,
           )),
       `      ${objectKey(name)}?: undefined;`,
-    ].join('\n');
+    ].join("\n");
 
   const members = branches.map(({ tag, props }, index) => {
     const foreign = new Set(
       presenceDiscriminants
         .filter((discriminant) => discriminant.branch !== index)
-        .map((discriminant) => discriminant.name)
+        .map((discriminant) => discriminant.name),
     );
     const entries: string[] = [];
     for (const [name, definition] of Object.entries(sharedProps)) {
@@ -537,7 +537,7 @@ export function discriminatedPropsInterface(
       entries.push(
         foreign.has(name)
           ? absentLine(name, definition)
-          : propLine(name, definition)
+          : propLine(name, definition),
       );
     }
     for (const name of foreign) {
@@ -557,10 +557,10 @@ export function discriminatedPropsInterface(
     if (entries.length === 0) {
       return `  | ${base}`;
     }
-    return `  | (${base} & {\n${entries.join('\n')}\n    })`;
+    return `  | (${base} & {\n${entries.join("\n")}\n    })`;
   });
 
-  return `export type ${componentName}Props =\n${members.join('\n')};`;
+  return `export type ${componentName}Props =\n${members.join("\n")};`;
 }
 
 /**
@@ -597,12 +597,12 @@ export function propsDestructuring(
     ...Object.keys(declaredProps),
     ...slotPropNames,
   ]),
-  routed = false
+  routed = false,
 ): string | undefined {
   const names = Object.entries(declaredProps).map(([name, definition]) => {
     const initializer =
       definition.default === undefined
-        ? ''
+        ? ""
         : ` = ${serializeJavaScriptValue(definition.default)}`;
     const alias = aliases.get(name);
     return alias === undefined
@@ -614,26 +614,26 @@ export function propsDestructuring(
     // the destructuring, the root's share keeping the name `rest`.
     names.push(
       ...slotPropNames,
-      'className',
-      'style',
-      'ref',
-      routed ? `...${SURFACE_PROPERTIES}` : '...rest'
+      "className",
+      "style",
+      "ref",
+      routed ? `...${SURFACE_PROPERTIES}` : "...rest",
     );
   } else if (rest) {
-    names.push(...slotPropNames, '...rest');
+    names.push(...slotPropNames, "...rest");
   }
   if (names.length === 0) {
     return undefined;
   }
-  return `const { ${names.join(', ')} } = props;`;
+  return `const { ${names.join(", ")} } = props;`;
 }
 
 /** The share of the consumer's props a routed element receives. */
-export const ROUTED_REST = 'routedRest';
+export const ROUTED_REST = "routedRest";
 
 /** The undeclared props of a passthrough surface with a routed element,
  *  before they are split between the root and the routed element. */
-export const SURFACE_PROPERTIES = 'surfaceProperties';
+export const SURFACE_PROPERTIES = "surfaceProperties";
 
 /**
  * The statements that split a routed surface's undeclared props: the root's

@@ -37,7 +37,7 @@ export interface PartitionedImports {
  * //   declarations: ['let nextId = 0;'] }
  */
 export function partitionImports(
-  entries: readonly string[]
+  entries: readonly string[],
 ): PartitionedImports {
   const importStatements: string[] = [];
   const declarations: string[] = [];
@@ -56,7 +56,7 @@ interface Chunk {
   text: string;
 }
 
-type TokenKind = 'word' | 'string' | 'template' | 'regex' | 'punctuation';
+type TokenKind = "word" | "string" | "template" | "regex" | "punctuation";
 
 /** One lexical unit of an entry; strings, templates and regular expressions
  *  are a single token each. */
@@ -69,29 +69,29 @@ interface Token {
   newlineBefore: boolean;
 }
 
-const OPENING_BRACKETS = new Set(['(', '[', '{']);
-const CLOSING_BRACKETS = new Set([')', ']', '}']);
+const OPENING_BRACKETS = new Set(["(", "[", "{"]);
+const CLOSING_BRACKETS = new Set([")", "]", "}"]);
 
 /** The punctuation after which a `/` starts a regular expression rather than
  *  dividing. */
-const REGEX_PRECEDING_PUNCTUATION = new Set([...'(,=:[!&|?{};+-*%<>~^']);
+const REGEX_PRECEDING_PUNCTUATION = new Set([..."(,=:[!&|?{};+-*%<>~^"]);
 
 /** The keywords after which a `/` starts a regular expression. */
 const REGEX_PRECEDING_WORDS = new Set([
-  'return',
-  'typeof',
-  'case',
-  'do',
-  'else',
-  'in',
-  'of',
-  'new',
-  'delete',
-  'void',
-  'throw',
-  'instanceof',
-  'yield',
-  'await',
+  "return",
+  "typeof",
+  "case",
+  "do",
+  "else",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "instanceof",
+  "yield",
+  "await",
 ]);
 
 function isIdentifierCharacter(character: string | undefined): boolean {
@@ -110,7 +110,7 @@ function splitStatements(entry: string): Chunk[] {
 
   const push = (isImport: boolean, start: number, end: number) => {
     const text = entry.slice(start, end).trim();
-    if (text !== '') {
+    if (text !== "") {
       chunks.push({ isImport, text });
     }
   };
@@ -120,11 +120,11 @@ function splitStatements(entry: string): Chunk[] {
     const token = tokens[index];
     // A member access continues an expression, even across a line break.
     const afterMemberAccess =
-      previous?.kind === 'punctuation' && previous.text === '.';
+      previous?.kind === "punctuation" && previous.text === ".";
     const atStatementStart =
       previous === undefined ||
-      (previous.kind === 'punctuation' &&
-        (previous.text === ';' || previous.text === '}')) ||
+      (previous.kind === "punctuation" &&
+        (previous.text === ";" || previous.text === "}")) ||
       (token.newlineBefore && !afterMemberAccess);
     if (depth === 0 && atStatementStart && isImportStart(tokens, index)) {
       let boundary = chunkStart;
@@ -141,7 +141,7 @@ function splitStatements(entry: string): Chunk[] {
       index = last + 1;
       continue;
     }
-    if (token.kind === 'punctuation') {
+    if (token.kind === "punctuation") {
       if (OPENING_BRACKETS.has(token.text)) depth += 1;
       if (CLOSING_BRACKETS.has(token.text)) depth = Math.max(0, depth - 1);
     }
@@ -155,10 +155,10 @@ function splitStatements(entry: string): Chunk[] {
   } else {
     // A comment after the last import statement stays with it.
     const rest = entry.slice(chunkStart).trim();
-    if (rest !== '' && chunks.length > 0) {
+    if (rest !== "" && chunks.length > 0) {
       const last = chunks[chunks.length - 1];
       last.text = `${last.text}\n${rest}`;
-    } else if (rest !== '') {
+    } else if (rest !== "") {
       chunks.push({ isImport: false, text: rest });
     }
   }
@@ -169,7 +169,7 @@ function splitStatements(entry: string): Chunk[] {
  *  `import` not followed by `(` (a dynamic import) or `.` (`import.meta`). */
 function isImportStart(tokens: readonly Token[], index: number): boolean {
   const token = tokens[index];
-  if (token.kind !== 'word' || token.text !== 'import') {
+  if (token.kind !== "word" || token.text !== "import") {
     return false;
   }
   const next = tokens[index + 1];
@@ -177,8 +177,8 @@ function isImportStart(tokens: readonly Token[], index: number): boolean {
     return false;
   }
   return !(
-    next.kind === 'punctuation' &&
-    (next.text === '(' || next.text === '.')
+    next.kind === "punctuation" &&
+    (next.text === "(" || next.text === ".")
   );
 }
 
@@ -196,27 +196,27 @@ function importStatementEnd(tokens: readonly Token[], start: number): number {
     if (depth === 0 && aliased && token.newlineBefore) {
       return index - 1;
     }
-    if (token.kind === 'punctuation') {
+    if (token.kind === "punctuation") {
       if (OPENING_BRACKETS.has(token.text)) depth += 1;
       if (CLOSING_BRACKETS.has(token.text)) depth = Math.max(0, depth - 1);
-      if (depth === 0 && token.text === ';') return index;
-      if (depth === 0 && token.text === '=') aliased = true;
+      if (depth === 0 && token.text === ";") return index;
+      if (depth === 0 && token.text === "=") aliased = true;
       continue;
     }
-    if (token.kind === 'string' && depth === 0) {
+    if (token.kind === "string" && depth === 0) {
       let last = index;
       const keyword = tokens[last + 1];
       const opening = tokens[last + 2];
       if (
-        keyword?.kind === 'word' &&
-        (keyword.text === 'with' || keyword.text === 'assert') &&
-        opening?.kind === 'punctuation' &&
-        opening.text === '{'
+        keyword?.kind === "word" &&
+        (keyword.text === "with" || keyword.text === "assert") &&
+        opening?.kind === "punctuation" &&
+        opening.text === "{"
       ) {
         last = matchingBracket(tokens, last + 2);
       }
       const semicolon = tokens[last + 1];
-      if (semicolon?.kind === 'punctuation' && semicolon.text === ';') {
+      if (semicolon?.kind === "punctuation" && semicolon.text === ";") {
         last += 1;
       }
       return last;
@@ -230,7 +230,7 @@ function matchingBracket(tokens: readonly Token[], opening: number): number {
   let depth = 0;
   for (let index = opening; index < tokens.length; index += 1) {
     const token = tokens[index];
-    if (token.kind !== 'punctuation') continue;
+    if (token.kind !== "punctuation") continue;
     if (OPENING_BRACKETS.has(token.text)) depth += 1;
     if (CLOSING_BRACKETS.has(token.text)) {
       depth -= 1;
@@ -244,14 +244,14 @@ function matchingBracket(tokens: readonly Token[], opening: number): number {
  *  finishes its line. */
 function withTrailingComment(text: string, end: number): number {
   let index = end;
-  while (text[index] === ' ' || text[index] === '\t') index += 1;
-  if (text.startsWith('//', index)) {
-    const newline = text.indexOf('\n', index);
+  while (text[index] === " " || text[index] === "\t") index += 1;
+  if (text.startsWith("//", index)) {
+    const newline = text.indexOf("\n", index);
     return newline === -1 ? text.length : newline;
   }
-  if (text.startsWith('/*', index)) {
-    const close = text.indexOf('*/', index + 2);
-    const newline = text.indexOf('\n', index);
+  if (text.startsWith("/*", index)) {
+    const close = text.indexOf("*/", index + 2);
+    const newline = text.indexOf("\n", index);
     if (close !== -1 && (newline === -1 || close < newline)) {
       return close + 2;
     }
@@ -266,7 +266,7 @@ function withTrailingComment(text: string, end: number): number {
 function tokenize(
   text: string,
   start: number,
-  untilClosingBrace: boolean
+  untilClosingBrace: boolean,
 ): { tokens: Token[]; end: number } {
   const tokens: Token[] = [];
   let braceDepth = 0;
@@ -274,7 +274,7 @@ function tokenize(
   let index = start;
   while (index < text.length) {
     const character = text[index];
-    if (character === '\n') {
+    if (character === "\n") {
       newlineBefore = true;
       index += 1;
       continue;
@@ -283,15 +283,15 @@ function tokenize(
       index += 1;
       continue;
     }
-    if (text.startsWith('//', index)) {
-      const newline = text.indexOf('\n', index);
+    if (text.startsWith("//", index)) {
+      const newline = text.indexOf("\n", index);
       index = newline === -1 ? text.length : newline;
       continue;
     }
-    if (text.startsWith('/*', index)) {
-      const close = text.indexOf('*/', index + 2);
+    if (text.startsWith("/*", index)) {
+      const close = text.indexOf("*/", index + 2);
       const end = close === -1 ? text.length : close + 2;
-      if (text.slice(index, end).includes('\n')) newlineBefore = true;
+      if (text.slice(index, end).includes("\n")) newlineBefore = true;
       index = end;
       continue;
     }
@@ -299,24 +299,24 @@ function tokenize(
     let kind: TokenKind;
     let end: number;
     if (character === '"' || character === "'") {
-      kind = 'string';
+      kind = "string";
       end = skipQuoted(text, index);
-    } else if (character === '`') {
-      kind = 'template';
+    } else if (character === "`") {
+      kind = "template";
       end = skipTemplate(text, index);
-    } else if (character === '/' && startsRegex(tokens)) {
-      kind = 'regex';
+    } else if (character === "/" && startsRegex(tokens)) {
+      kind = "regex";
       end = skipRegex(text, index);
     } else if (isIdentifierCharacter(character)) {
-      kind = 'word';
+      kind = "word";
       end = index + 1;
       while (isIdentifierCharacter(text[end])) end += 1;
     } else {
-      kind = 'punctuation';
+      kind = "punctuation";
       end = index + 1;
       if (untilClosingBrace) {
-        if (character === '{') braceDepth += 1;
-        if (character === '}') {
+        if (character === "{") braceDepth += 1;
+        if (character === "}") {
           if (braceDepth === 0) return { tokens, end };
           braceDepth -= 1;
         }
@@ -340,12 +340,12 @@ function tokenize(
 function startsRegex(tokens: readonly Token[]): boolean {
   const previous = tokens[tokens.length - 1];
   if (previous === undefined) return true;
-  if (previous.kind === 'punctuation') {
+  if (previous.kind === "punctuation") {
     // A postfix `++` or `--` ends an operand, so a `/` after it divides.
     const before = tokens[tokens.length - 2];
     if (
-      (previous.text === '+' || previous.text === '-') &&
-      before?.kind === 'punctuation' &&
+      (previous.text === "+" || previous.text === "-") &&
+      before?.kind === "punctuation" &&
       before.text === previous.text &&
       before.end === previous.start
     ) {
@@ -353,7 +353,7 @@ function startsRegex(tokens: readonly Token[]): boolean {
     }
     return REGEX_PRECEDING_PUNCTUATION.has(previous.text);
   }
-  return previous.kind === 'word' && REGEX_PRECEDING_WORDS.has(previous.text);
+  return previous.kind === "word" && REGEX_PRECEDING_WORDS.has(previous.text);
 }
 
 /** The index after the quoted string starting at `start`. */
@@ -362,11 +362,11 @@ function skipQuoted(text: string, start: number): number {
   let index = start + 1;
   while (index < text.length) {
     const character = text[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index += 2;
       continue;
     }
-    if (character === quote || character === '\n') return index + 1;
+    if (character === quote || character === "\n") return index + 1;
     index += 1;
   }
   return text.length;
@@ -378,12 +378,12 @@ function skipTemplate(text: string, start: number): number {
   let index = start + 1;
   while (index < text.length) {
     const character = text[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index += 2;
       continue;
     }
-    if (character === '`') return index + 1;
-    if (character === '$' && text[index + 1] === '{') {
+    if (character === "`") return index + 1;
+    if (character === "$" && text[index + 1] === "{") {
       index = tokenize(text, index + 2, true).end;
       continue;
     }
@@ -399,14 +399,14 @@ function skipRegex(text: string, start: number): number {
   let inClass = false;
   while (index < text.length) {
     const character = text[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index += 2;
       continue;
     }
-    if (character === '\n') return index;
-    if (character === '[') inClass = true;
-    else if (character === ']') inClass = false;
-    else if (character === '/' && !inClass) {
+    if (character === "\n") return index;
+    if (character === "[") inClass = true;
+    else if (character === "]") inClass = false;
+    else if (character === "/" && !inClass) {
       index += 1;
       while (isIdentifierCharacter(text[index])) index += 1;
       return index;
@@ -439,10 +439,10 @@ export function importedNames(statements: readonly string[]): Set<string> {
     const text = clause[1];
     const braces = /\{([^]*)\}/.exec(text);
     if (braces !== null) {
-      for (const specifier of braces[1].split(',')) {
+      for (const specifier of braces[1].split(",")) {
         const parts = specifier
           .trim()
-          .replace(/^type\s+/, '')
+          .replace(/^type\s+/, "")
           .split(/\s+as\s+/);
         const local = parts[parts.length - 1]?.trim();
         if (local) {
@@ -450,7 +450,7 @@ export function importedNames(statements: readonly string[]): Set<string> {
         }
       }
     }
-    const outside = text.replace(/\{[^]*\}/, '');
+    const outside = text.replace(/\{[^]*\}/, "");
     const namespace = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(outside);
     if (namespace !== null) {
       names.add(namespace[1]);
@@ -461,4 +461,75 @@ export function importedNames(statements: readonly string[]): Set<string> {
     }
   }
   return names;
+}
+
+/** One local name an import statement binds, and what it binds it to. */
+export interface ImportBinding {
+  /** The local name. */
+  local: string;
+  /** The export it binds: a named export, `'default'`, or `'*'` for the namespace. */
+  imported: string;
+  /** The module specifier, unquoted. */
+  module: string;
+  /** Whether the binding imports a type only (`import type`, `type` member). */
+  typeOnly: boolean;
+}
+
+/**
+ * The local names an import statement binds, each with the export and the
+ * module it binds and whether it is a type only: a default import, a
+ * namespace import and each named import under its `as` name. A statement
+ * that binds nothing (a side-effect import) gives none. Comments are
+ * skipped.
+ *
+ * @param statement - One import statement, such as {@link partitionImports}
+ *   returns.
+ * @returns The bindings, in written order.
+ * @example
+ * importBindings("import React, { useId as id } from 'react';");
+ * // [{ local: 'React', imported: 'default', module: 'react', typeOnly: false },
+ * //  { local: 'id', imported: 'useId', module: 'react', typeOnly: false }]
+ */
+export function importBindings(statement: string): ImportBinding[] {
+  const source = statement.replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, " ");
+  const match =
+    /^\s*import\s+(type\s+)?([^'"]*?)\s*\bfrom\s*(['"])([^'"]*)\3/.exec(source);
+  if (match === null) {
+    return [];
+  }
+  const statementTypeOnly = match[1] !== undefined;
+  const clause = match[2];
+  const module = match[4];
+  const bindings: ImportBinding[] = [];
+  const outside = clause.replace(/\{[^]*\}/, "");
+  const defaultImport = /^\s*([A-Za-z_$][\w$]*)/.exec(outside);
+  if (defaultImport !== null) {
+    bindings.push({
+      local: defaultImport[1],
+      imported: "default",
+      module,
+      typeOnly: statementTypeOnly,
+    });
+  }
+  const namespace = /\*\s*as\s+([A-Za-z_$][\w$]*)/.exec(outside);
+  if (namespace !== null) {
+    bindings.push({
+      local: namespace[1],
+      imported: "*",
+      module,
+      typeOnly: statementTypeOnly,
+    });
+  }
+  const braces = /\{([^]*)\}/.exec(clause);
+  for (const specifier of braces?.[1].split(",") ?? []) {
+    const text = specifier.trim();
+    const typeOnly = statementTypeOnly || /^type\s/.test(text);
+    const parts = text.replace(/^type\s+/, "").split(/\s+as\s+/);
+    const imported = parts[0]?.trim();
+    const local = parts[parts.length - 1]?.trim();
+    if (imported && local) {
+      bindings.push({ local, imported, module, typeOnly });
+    }
+  }
+  return bindings;
 }

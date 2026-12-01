@@ -4,9 +4,9 @@ import type {
   JsonValue,
   PropDefinition,
   RelayedBindableDefinition,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { TemplateError } from './TemplateError';
+import { TemplateError } from "./TemplateError";
 
 /**
  * A two-way prop whose `bindable` is an object: the component generates its
@@ -36,10 +36,10 @@ export interface TwoWayBinding {
  * @returns `true` for a {@link BindableDefinition}.
  */
 export function isBindableDefinition(
-  bindable: unknown
+  bindable: unknown,
 ): bindable is BindableDefinition {
   return (
-    typeof bindable === 'object' &&
+    typeof bindable === "object" &&
     bindable !== null &&
     !Array.isArray(bindable)
   );
@@ -53,9 +53,9 @@ export function isBindableDefinition(
  * @returns `true` for a {@link RelayedBindableDefinition}.
  */
 export function isRelayedBindableDefinition(
-  bindable: unknown
+  bindable: unknown,
 ): bindable is RelayedBindableDefinition {
-  return isBindableDefinition(bindable) && 'given' in bindable;
+  return isBindableDefinition(bindable) && "given" in bindable;
 }
 
 /**
@@ -66,9 +66,9 @@ export function isRelayedBindableDefinition(
  * @returns `true` for a {@link CopiedBindableDefinition}.
  */
 export function isCopiedBindableDefinition(
-  bindable: unknown
+  bindable: unknown,
 ): bindable is CopiedBindableDefinition {
-  return isBindableDefinition(bindable) && !('given' in bindable);
+  return isBindableDefinition(bindable) && !("given" in bindable);
 }
 
 /**
@@ -109,7 +109,7 @@ export interface RelayedBinding {
  * // [{ prop: 'value', given: 'givenValue', report: 'reportValue', definition: { ... } }]
  */
 export function relayedBindingsOf(
-  props: Readonly<Record<string, PropDefinition>>
+  props: Readonly<Record<string, PropDefinition>>,
 ): RelayedBinding[] {
   const bindings: RelayedBinding[] = [];
   for (const [prop, definition] of Object.entries(props)) {
@@ -120,7 +120,7 @@ export function relayedBindingsOf(
     if (bindable.changeProp !== undefined && !(bindable.changeProp in props)) {
       throw new TemplateError(
         `The two-way prop '${prop}' names '${bindable.changeProp}' as its changeProp, which this target's props do not declare`,
-        `props.${prop}.bindable.changeProp`
+        `props.${prop}.bindable.changeProp`,
       );
     }
     const changeType =
@@ -157,18 +157,18 @@ export function firstParameterTypeOf(type: string): string | undefined {
   while (wrappedInParentheses(text) && !isFunctionType(text)) {
     text = text.slice(1, -1).trim();
   }
-  if (!isFunctionType(text) || !text.startsWith('(')) {
+  if (!isFunctionType(text) || !text.startsWith("(")) {
     return undefined;
   }
   let depth = 0;
   let end = -1;
   for (let i = 0; i < text.length; i += 1) {
     const character = text[i];
-    if (character === '=' && text[i + 1] === '>') {
+    if (character === "=" && text[i + 1] === ">") {
       i += 1;
-    } else if ('([{<'.includes(character)) {
+    } else if ("([{<".includes(character)) {
       depth += 1;
-    } else if (')]}>'.includes(character)) {
+    } else if (")]}>".includes(character)) {
       depth -= 1;
       if (depth === 0) {
         end = i;
@@ -184,11 +184,11 @@ export function firstParameterTypeOf(type: string): string | undefined {
   depth = 0;
   for (let i = 0; i < parameters.length; i += 1) {
     const character = parameters[i];
-    if (character === '=' && parameters[i + 1] === '>') {
+    if (character === "=" && parameters[i + 1] === ">") {
       i += 1;
-    } else if ('([{<'.includes(character)) depth += 1;
-    else if (')]}>'.includes(character)) depth -= 1;
-    else if (character === ',' && depth === 0) {
+    } else if ("([{<".includes(character)) depth += 1;
+    else if (")]}>".includes(character)) depth -= 1;
+    else if (character === "," && depth === 0) {
       first = parameters.slice(0, i);
       break;
     }
@@ -196,11 +196,11 @@ export function firstParameterTypeOf(type: string): string | undefined {
   depth = 0;
   for (let i = 0; i < first.length; i += 1) {
     const character = first[i];
-    if ('([{<'.includes(character)) depth += 1;
-    else if (')]}>'.includes(character)) depth -= 1;
-    else if (character === ':' && depth === 0) {
+    if ("([{<".includes(character)) depth += 1;
+    else if (")]}>".includes(character)) depth -= 1;
+    else if (character === ":" && depth === 0) {
       const parameterType = first.slice(i + 1).trim();
-      return parameterType === '' ? undefined : parameterType;
+      return parameterType === "" ? undefined : parameterType;
     }
   }
   return undefined;
@@ -222,7 +222,7 @@ export function firstParameterTypeOf(type: string): string | undefined {
  * // [{ prop: 'open', current: 'isOpen', setter: 'setOpen', definition: { ... } }]
  */
 export function twoWayBindingsOf(
-  props: Readonly<Record<string, PropDefinition>>
+  props: Readonly<Record<string, PropDefinition>>,
 ): TwoWayBinding[] {
   const bindings: TwoWayBinding[] = [];
   for (const [prop, definition] of Object.entries(props)) {
@@ -230,12 +230,12 @@ export function twoWayBindingsOf(
     if (!isCopiedBindableDefinition(bindable)) {
       continue;
     }
-    for (const field of ['defaultProp', 'changeProp'] as const) {
+    for (const field of ["defaultProp", "changeProp"] as const) {
       const named = bindable[field];
       if (named !== undefined && !(named in props)) {
         throw new TemplateError(
           `The two-way prop '${prop}' names '${named}' as its ${field}, which this target's props do not declare`,
-          `props.${prop}.bindable.${field}`
+          `props.${prop}.bindable.${field}`,
         );
       }
     }
@@ -264,7 +264,7 @@ export function twoWayBindingsOf(
  */
 export function twoWayCodeProps(
   props: Readonly<Record<string, PropDefinition>>,
-  serialize: (value: JsonValue) => string
+  serialize: (value: JsonValue) => string,
 ): Record<string, PropDefinition> {
   const code: Record<string, PropDefinition> = {};
   for (const [name, definition] of Object.entries(props)) {
@@ -357,7 +357,7 @@ export function twoWaySeed(
   props: Readonly<Record<string, PropDefinition>>,
   local: (name: string) => string,
   serialize: (value: JsonValue) => string,
-  defaultsApplied = true
+  defaultsApplied = true,
 ): TwoWaySeed {
   if (binding.defaultProp !== undefined) {
     const definition = props[binding.defaultProp];
@@ -377,7 +377,7 @@ export function twoWaySeed(
       definite: true,
     };
   }
-  return { expression: 'undefined', definite: false };
+  return { expression: "undefined", definite: false };
 }
 
 /**
@@ -400,7 +400,7 @@ function unionOperand(type: string): string {
  */
 export function twoWayCurrentType(
   binding: TwoWayBinding,
-  seed: TwoWaySeed
+  seed: TwoWaySeed,
 ): string {
   return seed.definite
     ? binding.definition.type.trim()
@@ -466,15 +466,15 @@ export function twoWaySetterLines(parts: TwoWaySetterParts): string[] {
     taken.add(name);
     return name;
   };
-  const next = free(['next', 'nextValue']);
-  const value = free(['value', 'updated']);
+  const next = free(["next", "nextValue"]);
+  const value = free(["value", "updated"]);
   // A current value read through an expression is read once, into a local.
   const simple = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(
-    parts.currentRead
+    parts.currentRead,
   );
   const current = simple
     ? parts.currentRead
-    : free(['current', 'currentValue']);
+    : free(["current", "currentValue"]);
   const type = unionOperand(parts.binding.definition.type);
   const updater = `(current: ${parts.currentType}) => ${type}`;
   const keep = parts.keep(value);
@@ -489,7 +489,7 @@ export function twoWaySetterLines(parts: TwoWaySetterParts): string[] {
       ? []
       : [`  ${parts.changeCall}?.(${value});`]),
     ...after.map((line) => `  ${line}`),
-    '}',
+    "}",
   ];
 }
 
@@ -532,7 +532,7 @@ export function relayedReportLines(parts: RelayedReportParts): string[] {
   const taken = new Set([...parts.reads, ...(parts.declared ?? [])]);
   taken.add(parts.binding.given);
   taken.add(parts.binding.report);
-  let next = ['next', 'nextValue'].find((candidate) => !taken.has(candidate));
+  let next = ["next", "nextValue"].find((candidate) => !taken.has(candidate));
   for (let index = 2; next === undefined; index += 1) {
     next = taken.has(`next${index}`) ? undefined : `next${index}`;
   }
@@ -550,7 +550,7 @@ export function relayedReportLines(parts: RelayedReportParts): string[] {
   return [
     `function ${parts.binding.report}(${parameter}: ${parts.binding.reportType}) {`,
     ...body.map((line) => `  ${line}`),
-    '}',
+    "}",
   ];
 }
 
@@ -564,7 +564,7 @@ export function relayedReportLines(parts: RelayedReportParts): string[] {
 export function isFunctionType(type: string): boolean {
   return (
     /^\s*(?:new\s*)?(?:<[^]*?>\s*)?(\([^]*\)|[A-Za-z_$][\w$]*)\s*=>/.test(
-      type
+      type,
     ) && returnTypeOf(type) !== undefined
   );
 }
@@ -583,7 +583,7 @@ export function admitsFunction(type: string): boolean {
   }
   return unionMembers(type).some((member) => {
     let trimmed = member.trim();
-    while (trimmed.startsWith('(') && trimmed.endsWith(')')) {
+    while (trimmed.startsWith("(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(1, -1).trim();
       if (isFunctionType(inner)) return true;
       trimmed = inner;
@@ -609,14 +609,14 @@ export function holdsOnlyFunctions(type: string): boolean {
   for (const member of unionMembers(type)) {
     let trimmed = member.trim();
     while (
-      trimmed.startsWith('(') &&
-      trimmed.endsWith(')') &&
+      trimmed.startsWith("(") &&
+      trimmed.endsWith(")") &&
       !isFunctionType(trimmed)
     ) {
       trimmed = trimmed.slice(1, -1).trim();
     }
-    if (trimmed === 'undefined' || trimmed === 'null') continue;
-    if (isFunctionType(trimmed) || trimmed === 'Function') {
+    if (trimmed === "undefined" || trimmed === "null") continue;
+    if (isFunctionType(trimmed) || trimmed === "Function") {
       holdsFunction = true;
       continue;
     }
@@ -639,15 +639,15 @@ function unionMembers(type: string): string[] {
   for (let i = 0; i < type.length; i += 1) {
     const character = type[i];
     if (quote !== undefined) {
-      if (character === '\\') i += 1;
+      if (character === "\\") i += 1;
       else if (character === quote) quote = undefined;
-    } else if (character === "'" || character === '"' || character === '`') {
+    } else if (character === "'" || character === '"' || character === "`") {
       quote = character;
-    } else if (character === '=' && type[i + 1] === '>') {
+    } else if (character === "=" && type[i + 1] === ">") {
       i += 1;
-    } else if ('([{<'.includes(character)) depth += 1;
-    else if (')]}>'.includes(character)) depth -= 1;
-    else if (character === '|' && depth === 0) {
+    } else if ("([{<".includes(character)) depth += 1;
+    else if (")]}>".includes(character)) depth -= 1;
+    else if (character === "|" && depth === 0) {
       members.push(type.slice(start, i));
       start = i + 1;
     }
@@ -663,14 +663,14 @@ function unionMembers(type: string): string[] {
  * single quotes, so `"sm"` reads as `'sm'`.
  */
 function normalizeTypeText(type: string): string {
-  let output = '';
+  let output = "";
   let i = 0;
   while (i < type.length) {
     const character = type[i];
-    if (character === "'" || character === '"' || character === '`') {
+    if (character === "'" || character === '"' || character === "`") {
       let end = i + 1;
       while (end < type.length && type[end] !== character) {
-        end += type[end] === '\\' ? 2 : 1;
+        end += type[end] === "\\" ? 2 : 1;
       }
       const body = type.slice(i + 1, end);
       output +=
@@ -681,11 +681,11 @@ function normalizeTypeText(type: string): string {
       continue;
     }
     let end = i;
-    while (end < type.length && !'\'"`'.includes(type[end])) end += 1;
+    while (end < type.length && !"'\"`".includes(type[end])) end += 1;
     output += type
       .slice(i, end)
-      .replace(/\s+/g, ' ')
-      .replace(/ ?([|&<>()[\]{},;:?=]) ?/g, '$1');
+      .replace(/\s+/g, " ")
+      .replace(/ ?([|&<>()[\]{},;:?=]) ?/g, "$1");
     i = end;
   }
   return output.trim();
@@ -693,11 +693,11 @@ function normalizeTypeText(type: string): string {
 
 /** Whether a parenthesis at `0` closes at the type's last character. */
 function wrappedInParentheses(type: string): boolean {
-  if (!type.startsWith('(') || !type.endsWith(')')) return false;
+  if (!type.startsWith("(") || !type.endsWith(")")) return false;
   let depth = 0;
   for (let i = 0; i < type.length; i += 1) {
-    if (type[i] === '(') depth += 1;
-    else if (type[i] === ')') depth -= 1;
+    if (type[i] === "(") depth += 1;
+    else if (type[i] === ")") depth -= 1;
     if (depth === 0 && i < type.length - 1) return false;
   }
   return true;
@@ -715,16 +715,16 @@ function canonicalMembers(type: string): Set<string> {
   for (const written of unionMembers(text)) {
     let member = written.trim();
     while (wrappedInParentheses(member)) member = member.slice(1, -1).trim();
-    if (member === '' || member === 'undefined') continue;
-    if (member === 'boolean') {
-      members.add('true');
-      members.add('false');
+    if (member === "" || member === "undefined") continue;
+    if (member === "boolean") {
+      members.add("true");
+      members.add("false");
       continue;
     }
     const array = /^Array<([^]*)>$/.exec(member);
-    const element = member.endsWith('[]') ? member.slice(0, -2) : array?.[1];
+    const element = member.endsWith("[]") ? member.slice(0, -2) : array?.[1];
     if (element !== undefined) {
-      const inner = [...canonicalMembers(element)].sort().join('|');
+      const inner = [...canonicalMembers(element)].sort().join("|");
       members.add(`Array<${inner}>`);
       continue;
     }
@@ -753,16 +753,16 @@ function canonicalMembers(type: string): Set<string> {
  */
 export function defaultValueFitsType(
   propType: string,
-  value: unknown
+  value: unknown,
 ): boolean {
   const members = canonicalMembers(normalizeTypeText(propType));
   const literals: unknown[] = [];
   for (const member of members) {
-    if (member === 'string' || member === 'number') {
+    if (member === "string" || member === "number") {
       literals.push(member);
-    } else if (member === 'true' || member === 'false') {
-      literals.push(member === 'true');
-    } else if (member === 'null') {
+    } else if (member === "true" || member === "false") {
+      literals.push(member === "true");
+    } else if (member === "null") {
       literals.push(null);
     } else if (/^'[^'\\]*'$/.test(member)) {
       literals.push({ literal: member.slice(1, -1) });
@@ -776,11 +776,11 @@ export function defaultValueFitsType(
     return true;
   }
   return literals.some((literal) =>
-    literal === 'string' || literal === 'number'
+    literal === "string" || literal === "number"
       ? typeof value === literal
-      : typeof literal === 'object' && literal !== null
+      : typeof literal === "object" && literal !== null
         ? (literal as { literal: unknown }).literal === value
-        : literal === value
+        : literal === value,
   );
 }
 
@@ -798,7 +798,7 @@ export function defaultValueFitsType(
  */
 export function defaultTypeMatches(
   propType: string,
-  defaultType: string
+  defaultType: string,
 ): boolean {
   const prop = canonicalMembers(normalizeTypeText(propType));
   const fallback = canonicalMembers(normalizeTypeText(defaultType));
@@ -823,7 +823,7 @@ export function isEventType(type: string): boolean {
   const returned = returnTypeOf(type);
   return (
     returned !== undefined &&
-    /^(void|Promise<void>)$/.test(returned.replace(/\s+/g, ''))
+    /^(void|Promise<void>)$/.test(returned.replace(/\s+/g, ""))
   );
 }
 
@@ -833,11 +833,11 @@ function returnTypeOf(type: string): string | undefined {
   let depth = 0;
   for (let i = 0; i < type.length; i += 1) {
     const character = type[i];
-    if (character === '=' && type[i + 1] === '>') {
+    if (character === "=" && type[i + 1] === ">") {
       if (depth === 0) return type.slice(i + 2).trim();
       i += 1;
-    } else if ('([{<'.includes(character)) depth += 1;
-    else if (')]}>'.includes(character)) depth -= 1;
+    } else if ("([{<".includes(character)) depth += 1;
+    else if (")]}>".includes(character)) depth -= 1;
   }
   return undefined;
 }
@@ -853,7 +853,7 @@ function returnTypeOf(type: string): string | undefined {
  */
 export function twoWayComment(
   binding: TwoWayBinding,
-  serialize: (value: JsonValue) => string
+  serialize: (value: JsonValue) => string,
 ): string {
   const fallback =
     binding.defaultProp ??

@@ -3,10 +3,10 @@ import {
   optionalPropType,
   propAliases,
   propDocumentation,
-} from '@js-template-engine/core/emitter';
-import type { JsonValue, PropDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { JsonValue, PropDefinition } from "@js-template-engine/types";
 
-import { objectKey, serializeJavaScriptValue } from './literals';
+import { objectKey, serializeJavaScriptValue } from "./literals";
 
 /**
  * The key Vue declares a prop under: a hyphenated name camelized as Vue's
@@ -31,7 +31,7 @@ export function vuePropKey(name: string): string {
  * fall through.
  */
 const DATA_ATTRIBUTES_BASE =
-  '/* @vue-ignore */ Record<`data${Capitalize<string>}`, unknown>';
+  "/* @vue-ignore */ Record<`data${Capitalize<string>}`, unknown>";
 
 /**
  * The base admitting a declared `aria-*` prop under its hyphenated name,
@@ -43,17 +43,17 @@ const DATA_ATTRIBUTES_BASE =
  * Returns `undefined` when no declared prop is an `aria-*` name.
  */
 function hyphenatedAriaBase(
-  declaredProps: Record<string, PropDefinition>
+  declaredProps: Record<string, PropDefinition>,
 ): string | undefined {
   const members = Object.entries(declaredProps)
-    .filter(([name]) => name.startsWith('aria-'))
+    .filter(([name]) => name.startsWith("aria-"))
     .map(
       ([name, definition]) =>
-        `'${name}': ${definition.required === true ? definition.type : optionalPropType(definition.type)}`
+        `'${name}': ${definition.required === true ? definition.type : optionalPropType(definition.type)}`,
     );
   return members.length === 0
     ? undefined
-    : `/* @vue-ignore */ Partial<{ ${members.join('; ')} }>`;
+    : `/* @vue-ignore */ Partial<{ ${members.join("; ")} }>`;
 }
 
 /**
@@ -87,7 +87,7 @@ export function propsInterface(
   componentName: string,
   declaredProps: Record<string, PropDefinition>,
   attributesTags: string | string[] = [],
-  routed?: { tag: string; entries: readonly string[] }
+  routed?: { tag: string; entries: readonly string[] },
 ): string | undefined {
   const entries = Object.entries(declaredProps).map(([name, definition]) => {
     const member =
@@ -97,17 +97,17 @@ export function propsInterface(
     return [
       ...propDocumentation(
         definition,
-        '  ',
+        "  ",
         definition.default === undefined
           ? undefined
-          : serializeJavaScriptValue(definition.default as JsonValue)
+          : serializeJavaScriptValue(definition.default as JsonValue),
       ),
       `  ${objectKey(vuePropKey(name))}${member};`,
-    ].join('\n');
+    ].join("\n");
   });
   const tags = [
     ...new Set(
-      typeof attributesTags === 'string' ? [attributesTags] : attributesTags
+      typeof attributesTags === "string" ? [attributesTags] : attributesTags,
     ),
   ];
   const ariaBase = hyphenatedAriaBase(declaredProps);
@@ -115,8 +115,8 @@ export function propsInterface(
     if (entries.length === 0) {
       return undefined;
     }
-    const extended = ariaBase === undefined ? '' : ` extends ${ariaBase}`;
-    return `export interface ${componentName}Props${extended} {\n${entries.join('\n')}\n}`;
+    const extended = ariaBase === undefined ? "" : ` extends ${ariaBase}`;
+    return `export interface ${componentName}Props${extended} {\n${entries.join("\n")}\n}`;
   }
   const declaredNames = Object.keys(declaredProps);
   if (routed !== undefined && tags.length === 1) {
@@ -126,14 +126,14 @@ export function propsInterface(
       routed,
       declaredNames,
       entries,
-      ariaBase
+      ariaBase,
     );
   }
   // Vue types an input's `autocomplete` as a union of every autofill token,
   // which `defineProps` cannot infer the props through (TS2590, "union type
   // that is too complex"); it is taken out and typed as a string instead.
   const narrowsAutocomplete =
-    tags.includes('input') && !declaredNames.includes('autocomplete');
+    tags.includes("input") && !declaredNames.includes("autocomplete");
   // An interface can extend only a named type with type arguments, never an
   // indexed access; every attribute is already optional, so `Partial` leaves
   // the type as it is and gives the bare case that form.
@@ -141,11 +141,11 @@ export function propsInterface(
     const attributes = `IntrinsicElementAttributes['${tag}']`;
     const omitted = [
       ...declaredNames,
-      ...(tag === 'input' && narrowsAutocomplete ? ['autocomplete'] : []),
+      ...(tag === "input" && narrowsAutocomplete ? ["autocomplete"] : []),
     ];
     return omitted.length === 0
       ? `/* @vue-ignore */ Partial<${attributes}>`
-      : `/* @vue-ignore */ Omit<${attributes}, ${omitted.map((name) => `'${name}'`).join(' | ')}>`;
+      : `/* @vue-ignore */ Omit<${attributes}, ${omitted.map((name) => `'${name}'`).join(" | ")}>`;
   });
   if (narrowsAutocomplete) {
     bases.push(`/* @vue-ignore */ Partial<Record<'autocomplete', string>>`);
@@ -154,8 +154,8 @@ export function propsInterface(
     bases.push(ariaBase);
   }
   bases.push(DATA_ATTRIBUTES_BASE);
-  const body = entries.length === 0 ? '{}' : `{\n${entries.join('\n')}\n}`;
-  return `export interface ${componentName}Props extends ${bases.join(', ')} ${body}`;
+  const body = entries.length === 0 ? "{}" : `{\n${entries.join("\n")}\n}`;
+  return `export interface ${componentName}Props extends ${bases.join(", ")} ${body}`;
 }
 
 /**
@@ -174,41 +174,41 @@ function routedPropsInterface(
   routed: { tag: string; entries: readonly string[] },
   declaredNames: readonly string[],
   entries: readonly string[],
-  ariaBase: string | undefined
+  ariaBase: string | undefined,
 ): string {
   const keys = `${componentName}RoutedKeys`;
   const surface = `keyof IntrinsicElementAttributes['${routed.tag}']`;
   const narrowsAutocomplete =
-    routed.tag === 'input' &&
-    !declaredNames.includes('autocomplete') &&
-    (routed.entries.includes('*') || routed.entries.includes('autocomplete'));
+    routed.tag === "input" &&
+    !declaredNames.includes("autocomplete") &&
+    (routed.entries.includes("*") || routed.entries.includes("autocomplete"));
   const excluded = [
     ...new Set([
       ...declaredNames,
-      'class',
-      'style',
-      ...(routed.tag === 'input' ? ['autocomplete'] : []),
+      "class",
+      "style",
+      ...(routed.tag === "input" ? ["autocomplete"] : []),
     ]),
   ]
     .map((name) => `'${name}'`)
-    .join(' | ');
+    .join(" | ");
   const patterns = routed.entries.map((entry) =>
-    entry === 'aria-*'
-      ? '`aria-${string}`'
-      : entry === 'on*'
-        ? '`on${string}`'
-        : `'${entry}'`
+    entry === "aria-*"
+      ? "`aria-${string}`"
+      : entry === "on*"
+        ? "`on${string}`"
+        : `'${entry}'`,
   );
-  const keysType = routed.entries.includes('*')
+  const keysType = routed.entries.includes("*")
     ? `Exclude<${surface}, ${excluded}>`
-    : `Exclude<Extract<${surface}, ${patterns.join(' | ')}>, ${excluded}>`;
+    : `Exclude<Extract<${surface}, ${patterns.join(" | ")}>, ${excluded}>`;
   const rootOmitted = [...declaredNames.map((name) => `'${name}'`), keys];
   // With '*' the root keeps only what the runtime leaves it: its class and
   // style, and data-* (the last base).
   const bases = [
-    routed.entries.includes('*')
+    routed.entries.includes("*")
       ? `/* @vue-ignore */ Pick<IntrinsicElementAttributes['${rootTag}'], 'class' | 'style'>`
-      : `/* @vue-ignore */ Omit<IntrinsicElementAttributes['${rootTag}'], ${rootOmitted.join(' | ')}>`,
+      : `/* @vue-ignore */ Omit<IntrinsicElementAttributes['${rootTag}'], ${rootOmitted.join(" | ")}>`,
     `/* @vue-ignore */ Pick<IntrinsicElementAttributes['${routed.tag}'], ${keys}>`,
     ...(narrowsAutocomplete
       ? [`/* @vue-ignore */ Partial<Record<'autocomplete', string>>`]
@@ -216,8 +216,8 @@ function routedPropsInterface(
     ...(ariaBase === undefined ? [] : [ariaBase]),
     DATA_ATTRIBUTES_BASE,
   ];
-  const body = entries.length === 0 ? '{}' : `{\n${entries.join('\n')}\n}`;
-  return `export type ${keys} = ${keysType};\n\nexport interface ${componentName}Props extends ${bases.join(', ')} ${body}`;
+  const body = entries.length === 0 ? "{}" : `{\n${entries.join("\n")}\n}`;
+  return `export type ${keys} = ${keysType};\n\nexport interface ${componentName}Props extends ${bases.join(", ")} ${body}`;
 }
 
 /**
@@ -237,11 +237,11 @@ function routedPropsInterface(
  * union is not visible in the type string and stays unmatched: an author
  * using one declares the `undefined` default explicitly.
  */
-const BOOLEAN_CASTING_MEMBERS = new Set(['boolean', 'false', 'true']);
+const BOOLEAN_CASTING_MEMBERS = new Set(["boolean", "false", "true"]);
 
 function includesBooleanType(type: string): boolean {
   return type
-    .split('|')
+    .split("|")
     .some((part) => BOOLEAN_CASTING_MEMBERS.has(part.trim()));
 }
 
@@ -255,7 +255,7 @@ function destructuredDefault(definition: PropDefinition): string | undefined {
     return serializeJavaScriptValue(definition.default as JsonValue);
   }
   if (definition.required !== true && includesBooleanType(definition.type)) {
-    return 'undefined';
+    return "undefined";
   }
   return undefined;
 }
@@ -318,11 +318,11 @@ export function definePropsStatement(
   componentName: string,
   declaredProps: Record<string, PropDefinition>,
   defaultedProps: Record<string, PropDefinition> = declaredProps,
-  typeArguments = '',
+  typeArguments = "",
   aliases: ReadonlyMap<string, string> = propAliases(
-    Object.keys(declaredProps)
+    Object.keys(declaredProps),
   ),
-  omitted: ReadonlySet<string> = new Set()
+  omitted: ReadonlySet<string> = new Set(),
 ): string | undefined {
   if (Object.keys(declaredProps).length === 0) {
     return undefined;
@@ -335,21 +335,21 @@ export function definePropsStatement(
     const definition = defaultedProps[name];
     const defaultValue =
       definition === undefined ? undefined : destructuredDefault(definition);
-    const initializer = defaultValue === undefined ? '' : ` = ${defaultValue}`;
+    const initializer = defaultValue === undefined ? "" : ` = ${defaultValue}`;
     const local = aliases.get(name) ?? name;
     const key = vuePropKey(name);
     entries.push(
       key === local
         ? `${local}${initializer}`
-        : `${objectKey(key)}: ${local}${initializer}`
+        : `${objectKey(key)}: ${local}${initializer}`,
     );
   }
   if (entries.length === 0) {
     return `${call};`;
   }
-  const singleLine = `const { ${entries.join(', ')} } = ${call};`;
+  const singleLine = `const { ${entries.join(", ")} } = ${call};`;
   if (singleLine.length <= 80) {
     return singleLine;
   }
-  return `const {\n${entries.map((entry) => `  ${entry},`).join('\n')}\n} = ${call};`;
+  return `const {\n${entries.map((entry) => `  ${entry},`).join("\n")}\n} = ${call};`;
 }

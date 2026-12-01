@@ -2,7 +2,7 @@ import type {
   AttributeOverrides,
   ComponentExtensionOverride,
   EventDefinition,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * Node-level overrides for the Svelte extension, carried under
@@ -81,7 +81,7 @@ export interface SvelteComponentOverride extends ComponentExtensionOverride {
   runes?: ComponentExtensionOverride;
 }
 
-declare module '@js-template-engine/types' {
+declare module "@js-template-engine/types" {
   interface ExtensionOverrides {
     svelte?: SvelteNodeOverrides;
   }

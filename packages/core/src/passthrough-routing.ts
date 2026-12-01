@@ -3,39 +3,43 @@ import type {
   PassthroughRouting,
   TemplateNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { isDynamicTag } from './dynamic-tag';
-import { passthroughNodeOf } from './passthrough';
-import { visitElements } from './traverse';
+import { isDynamicTag } from "./dynamic-tag";
+import { passthroughNodeOf } from "./passthrough";
+import { visitElements } from "./traverse";
 
 /** The entry routing every attribute but `class`, `style` and `data-*`. */
-export const ROUTE_ALL = '*';
+export const ROUTE_ALL = "*";
 /** The entry routing every `aria-` attribute. */
-export const ROUTE_ARIA = 'aria-*';
+export const ROUTE_ARIA = "aria-*";
 /** The entry routing every event handler. */
-export const ROUTE_HANDLERS = 'on*';
+export const ROUTE_HANDLERS = "on*";
 
 /**
  * The names a routing list may not name: the consumer's class and style and
  * the DOM handle stay on the root, and the rest are never attributes.
  */
 export const RESERVED_ROUTED_NAMES: readonly string[] = [
-  'class',
-  'classname',
-  'style',
-  'ref',
-  'element',
-  'children',
-  'key',
-  'rest',
+  "class",
+  "classname",
+  "style",
+  "ref",
+  "element",
+  "children",
+  "key",
+  "rest",
 ];
 
 /** The name of the generated helper that selects one share of the rest. */
-export const CONSUMER_ATTRIBUTES = 'consumerAttributes';
+export const CONSUMER_ATTRIBUTES = "consumerAttributes";
 
 /** The name of the generated helper that joins two id-reference lists. */
-export const AUTHORED_AND_CONSUMER = 'authoredAndConsumer';
+export const AUTHORED_AND_CONSUMER = "authoredAndConsumer";
+
+/** The name of the generated helper that joins a consumer's node marker with
+ *  the element's own, the consumer's first. */
+export const CONSUMER_AND_AUTHORED = "consumerAndAuthored";
 
 /**
  * The id-reference list attributes a passthrough surface merges: where the
@@ -44,11 +48,11 @@ export const AUTHORED_AND_CONSUMER = 'authoredAndConsumer';
  * element's ids first, rather than the authored value winning.
  */
 export const TOKEN_LIST_ATTRIBUTES: readonly string[] = [
-  'aria-describedby',
-  'aria-labelledby',
-  'aria-controls',
-  'aria-owns',
-  'aria-details',
+  "aria-describedby",
+  "aria-labelledby",
+  "aria-controls",
+  "aria-owns",
+  "aria-details",
 ];
 
 /** The component's routed element: the element below its passthrough root
@@ -72,9 +76,9 @@ export interface RoutedElement {
  * @returns `true` for a routing object.
  */
 export function isPassthroughRouting(
-  value: unknown
+  value: unknown,
 ): value is PassthroughRouting {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -88,7 +92,7 @@ export function isPassthroughRouting(
  * @returns The routed element, its tag and its entries.
  */
 export function routedElementOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): RoutedElement | undefined {
   const root = passthroughNodeOf(children);
   if (root === undefined || isDynamicTag(root.tag)) {
@@ -99,13 +103,13 @@ export function routedElementOf(
     if (
       found === undefined &&
       isPassthroughRouting(element.passthrough) &&
-      typeof element.tag === 'string'
+      typeof element.tag === "string"
     ) {
       found = {
         node: element,
         tag: element.tag,
         entries: element.passthrough.attributes,
-        handlesRef: element.passthrough.handle === 'routed',
+        handlesRef: element.passthrough.handle === "routed",
       };
     }
   });
@@ -127,7 +131,7 @@ export function routedElementOf(
 export function isRoutedAttribute(
   entries: readonly string[],
   name: string,
-  spelling: (htmlName: string) => string = (htmlName) => htmlName
+  spelling: (htmlName: string) => string = (htmlName) => htmlName,
 ): boolean {
   if (routedNames(entries, spelling).has(name.toLowerCase())) {
     return true;
@@ -147,7 +151,7 @@ export function isRoutedAttribute(
 /** The lowercase names the exact entries match, in HTML and target spelling. */
 function routedNames(
   entries: readonly string[],
-  spelling: (htmlName: string) => string
+  spelling: (htmlName: string) => string,
 ): Set<string> {
   const names = new Set<string>();
   for (const entry of entries) {
@@ -186,43 +190,43 @@ function routedNames(
 export function consumerAttributesDeclaration(
   entries: readonly string[],
   spelling: (htmlName: string) => string = (htmlName) => htmlName,
-  camelCaseKeys = false
+  camelCaseKeys = false,
 ): string {
   const tests: string[] = [];
   const names = [...routedNames(entries, spelling)];
   if (names.length > 0) {
     tests.push(
-      `[${names.map((name) => `'${name}'`).join(', ')}].includes(name.toLowerCase())`
+      `[${names.map((name) => `'${name}'`).join(", ")}].includes(name.toLowerCase())`,
     );
   }
-  const hyphenated = names.filter((name) => name.includes('-'));
+  const hyphenated = names.filter((name) => name.includes("-"));
   if (camelCaseKeys && hyphenated.length > 0) {
     tests.push(
-      `[${hyphenated.map((name) => `'${name}'`).join(', ')}].includes(name.replace(/[A-Z]/g, (letter) => '-' + letter).toLowerCase())`
+      `[${hyphenated.map((name) => `'${name}'`).join(", ")}].includes(name.replace(/[A-Z]/g, (letter) => '-' + letter).toLowerCase())`,
     );
   }
   if (entries.includes(ROUTE_ARIA)) {
-    tests.push('/^aria-|^aria[A-Z]/.test(name)');
+    tests.push("/^aria-|^aria[A-Z]/.test(name)");
   }
   if (entries.includes(ROUTE_HANDLERS)) {
-    tests.push('/^on[a-z]/i.test(name)');
+    tests.push("/^on[a-z]/i.test(name)");
   }
   if (entries.includes(ROUTE_ALL)) {
-    tests.push('!/^(class|classname|style)$|^data-/i.test(name)');
+    tests.push("!/^(class|classname|style)$|^data-/i.test(name)");
   }
   return [
     `function ${CONSUMER_ATTRIBUTES}<T = Record<string, unknown>>(attributes: object, share: 'root' | 'routed', omitted: readonly string[] = []): T {`,
-    '  const selected: Record<string, unknown> = {};',
-    '  for (const [name, value] of Object.entries(attributes)) {',
-    '    if (omitted.includes(name)) continue;',
-    `    const routed = ${tests.length === 0 ? 'false' : tests.join(' || ')};`,
+    "  const selected: Record<string, unknown> = {};",
+    "  for (const [name, value] of Object.entries(attributes)) {",
+    "    if (omitted.includes(name)) continue;",
+    `    const routed = ${tests.length === 0 ? "false" : tests.join(" || ")};`,
     "    if (routed === (share === 'routed')) {",
-    '      selected[name] = value;',
-    '    }',
-    '  }',
-    '  return selected as T;',
-    '}',
-  ].join('\n');
+    "      selected[name] = value;",
+    "    }",
+    "  }",
+    "  return selected as T;",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -249,7 +253,7 @@ export function isTokenListAttribute(name: string): boolean {
  */
 export function mergesTokenList(
   entries: readonly string[],
-  name: string
+  name: string,
 ): boolean {
   return isTokenListAttribute(name) && isRoutedAttribute(entries, name);
 }
@@ -269,16 +273,16 @@ export function mergesTokenList(
  */
 export function joinTokenLists(
   authored: unknown,
-  consumer: unknown
+  consumer: unknown,
 ): string | undefined {
   const tokens = [authored, consumer].flatMap((value) =>
     value === undefined || value === null || value === false
       ? []
       : String(value)
           .split(/\s+/)
-          .filter((token) => token !== '')
+          .filter((token) => token !== ""),
   );
-  return tokens.length === 0 ? undefined : [...new Set(tokens)].join(' ');
+  return tokens.length === 0 ? undefined : [...new Set(tokens)].join(" ");
 }
 
 /**
@@ -296,12 +300,38 @@ export function joinTokenLists(
 export function authoredAndConsumerDeclaration(): string {
   return [
     `function ${AUTHORED_AND_CONSUMER}(authored: unknown, consumer: object, ...names: string[]): string | undefined {`,
-    '  const tokens = [authored, ...names.map((name) => (consumer as Record<string, unknown>)[name])].flatMap((value) =>',
+    "  const tokens = [authored, ...names.map((name) => (consumer as Record<string, unknown>)[name])].flatMap((value) =>",
     "    value === undefined || value === null || value === false ? [] : String(value).split(/\\s+/).filter((token) => token !== '')",
-    '  );',
+    "  );",
     "  return tokens.length === 0 ? undefined : [...new Set(tokens)].join(' ');",
-    '}',
-  ].join('\n');
+    "}",
+  ].join("\n");
+}
+
+/**
+ * The generated helper a scripted target declares beside a component whose
+ * passthrough root carries a `data-jte-node` marker of its own: the
+ * consumer's marker under each name given, the one a composing component
+ * marks its reference with, then the element's own, each token once. The
+ * two share the attribute as a space-separated list, and each component's
+ * rule matches its own token with `~=`, so neither replaces the other.
+ *
+ * @returns The TypeScript function declaration.
+ * @example
+ * // data-jte-node={consumerAndAuthored('Button-0', rest, 'data-jte-node')}
+ */
+export function consumerAndAuthoredDeclaration(): string {
+  // The element's own marker is never empty, so the list never is: typed
+  // `string`, it fits an attribute typed `string` under
+  // `exactOptionalPropertyTypes` as well (Vue's `data-jte-node` augmentation).
+  return [
+    `function ${CONSUMER_AND_AUTHORED}(authored: string, consumer: object, ...names: string[]): string {`,
+    "  const tokens = [...names.map((name) => (consumer as Record<string, unknown>)[name]), authored].flatMap((value) =>",
+    "    value === undefined || value === null || value === false ? [] : String(value).split(/\\s+/).filter((token) => token !== '')",
+    "  );",
+    "  return [...new Set(tokens)].join(' ');",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -314,21 +344,21 @@ export function authoredAndConsumerDeclaration(): string {
  * @returns The description, starting `the consumer's`.
  */
 export function routedAttributesDescription(
-  entries: readonly string[]
+  entries: readonly string[],
 ): string {
   const names = entries.filter(
     (entry) =>
-      entry !== ROUTE_ALL && entry !== ROUTE_ARIA && entry !== ROUTE_HANDLERS
+      entry !== ROUTE_ALL && entry !== ROUTE_ARIA && entry !== ROUTE_HANDLERS,
   );
   if (entries.includes(ROUTE_ALL)) {
-    const extra = names.filter((name) => name.startsWith('data-'));
+    const extra = names.filter((name) => name.startsWith("data-"));
     return extra.length === 0
       ? "the consumer's attributes other than class, style and data-*"
       : `the consumer's attributes other than class, style and data-* (${joinList(extra)} included)`;
   }
   const parts = [
-    ...(entries.includes(ROUTE_ARIA) ? ['aria-* attributes'] : []),
-    ...(entries.includes(ROUTE_HANDLERS) ? ['event handlers'] : []),
+    ...(entries.includes(ROUTE_ARIA) ? ["aria-* attributes"] : []),
+    ...(entries.includes(ROUTE_HANDLERS) ? ["event handlers"] : []),
     ...names,
   ];
   return `the consumer's ${joinList(parts)}`;
@@ -347,11 +377,11 @@ export function routedAttributesDescription(
 export function routingRootDescription(routed: RoutedElement): string {
   if (routed.entries.includes(ROUTE_ALL)) {
     const routedData = routed.entries.filter((entry) =>
-      entry.startsWith('data-')
+      entry.startsWith("data-"),
     );
     const data =
       routedData.length === 0
-        ? 'data-*'
+        ? "data-*"
         : `data-* other than ${joinList(routedData)}`;
     return `the consumer's class, style and ${data} apply here, the rest on the <${routed.tag}>`;
   }
@@ -366,9 +396,9 @@ export function routingRootDescription(routed: RoutedElement): string {
  */
 export function joinList(items: readonly string[]): string {
   if (items.length <= 1) {
-    return items.join('');
+    return items.join("");
   }
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
 /**
@@ -382,14 +412,14 @@ export function joinList(items: readonly string[]): string {
  */
 export function collectRoutingWarnings(
   children: readonly TemplateNode[],
-  path: string
+  path: string,
 ): Warning[] {
   const routed = routedElementOf(children);
   if (routed === undefined) {
     return [];
   }
   const repeated = routed.entries.filter(
-    (entry) => entry === 'id' || entry === 'autofocus'
+    (entry) => entry === "id" || entry === "autofocus",
   );
   if (repeated.length === 0) {
     return [];
@@ -415,9 +445,9 @@ export function collectRoutingWarnings(
  */
 export function isInsideIteration(
   children: readonly TemplateNode[],
-  target: ElementNode
+  target: ElementNode,
 ): boolean {
-  return iterationPathOf(children, '', target, false) !== undefined;
+  return iterationPathOf(children, "", target, false) !== undefined;
 }
 
 /**
@@ -431,15 +461,15 @@ export function isInsideIteration(
  */
 export function isInsideConditional(
   children: readonly TemplateNode[],
-  target: ElementNode
+  target: ElementNode,
 ): boolean {
   return (
     iterationPathOf(
       children,
-      '',
+      "",
       target,
       false,
-      (node) => node.type === 'conditional' || node.type === 'slot'
+      (node) => node.type === "conditional" || node.type === "slot",
     ) !== undefined
   );
 }
@@ -453,7 +483,7 @@ function iterationPathOf(
   path: string,
   target: ElementNode,
   insideIteration: boolean,
-  wraps: (node: TemplateNode) => boolean = (node) => node.type === 'iteration'
+  wraps: (node: TemplateNode) => boolean = (node) => node.type === "iteration",
 ): string | undefined {
   for (const [index, node] of nodes.entries()) {
     const nodePath = `${path}[${index}]`;
@@ -462,19 +492,19 @@ function iterationPathOf(
     }
     let nested: Array<[readonly TemplateNode[], string]> = [];
     switch (node.type) {
-      case 'element':
+      case "element":
         nested = [[node.children ?? [], `${nodePath}.children`]];
         break;
-      case 'fragment':
+      case "fragment":
         nested = [[node.children, `${nodePath}.children`]];
         break;
-      case 'iteration':
+      case "iteration":
         nested = [[node.children, `${nodePath}.children`]];
         break;
-      case 'slot':
+      case "slot":
         nested = [[node.fallback ?? [], `${nodePath}.fallback`]];
         break;
-      case 'conditional':
+      case "conditional":
         nested = node.conditions.map((branch, branchIndex) => [
           branch.children,
           `${nodePath}.conditions[${branchIndex}].children`,
@@ -489,7 +519,7 @@ function iterationPathOf(
         childPath,
         target,
         insideIteration || wraps(node),
-        wraps
+        wraps,
       );
       if (found !== undefined) {
         return found;

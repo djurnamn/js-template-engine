@@ -1,7 +1,7 @@
 import {
   type RelayedBinding,
   type TwoWayBinding,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   latestValueName,
   ownSetterName,
@@ -10,10 +10,10 @@ import {
   twoWayCurrentType,
   twoWaySeed,
   twoWaySetterLines,
-} from '@js-template-engine/core/emitter';
-import type { PropDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { PropDefinition } from "@js-template-engine/types";
 
-import { serializeJavaScriptValue } from './literals';
+import { serializeJavaScriptValue } from "./literals";
 
 /**
  * The statements that give each two-way prop its value and setter in a
@@ -42,7 +42,7 @@ export function twoWayStatements(
   props: Readonly<Record<string, PropDefinition>>,
   read: (name: string) => string,
   local: (name: string) => string,
-  defaultsApplied = true
+  defaultsApplied = true,
 ): string[][] {
   return bindings.map((binding) => {
     const seed = twoWaySeed(
@@ -50,7 +50,7 @@ export function twoWayStatements(
       props,
       read,
       serializeJavaScriptValue,
-      defaultsApplied
+      defaultsApplied,
     );
     const currentType = twoWayCurrentType(binding, seed);
     const own = ownValueName(local(binding.prop));
@@ -69,7 +69,7 @@ export function twoWayStatements(
         currentType,
         currentRead: `${latest}.current !== null ? ${latest}.current.value : ${binding.current}`,
         keep: (value) => [
-          `${latest}.current = { ${value === 'value' ? 'value' : `value: ${value}`} };`,
+          `${latest}.current = { ${value === "value" ? "value" : `value: ${value}`} };`,
           `queueMicrotask(() => (${latest}.current = null));`,
           `if (${given} === undefined) ${setOwn}(${value});`,
         ],
@@ -79,12 +79,12 @@ export function twoWayStatements(
             : read(binding.changeProp),
         declared: Object.keys(props).map(local),
         reads: [
-          given.split('.')[0],
+          given.split(".")[0],
           setOwn,
           latest,
           ...(binding.changeProp === undefined
             ? []
-            : [read(binding.changeProp).split('.')[0]]),
+            : [read(binding.changeProp).split(".")[0]]),
         ],
       }),
     ];
@@ -113,7 +113,7 @@ export function relayedStatements(
   bindings: readonly RelayedBinding[],
   props: Readonly<Record<string, PropDefinition>>,
   read: (name: string) => string,
-  local: (name: string) => string
+  local: (name: string) => string,
 ): string[][] {
   return bindings.map((binding) => {
     const given = read(binding.prop);
@@ -126,8 +126,8 @@ export function relayedStatements(
         changeCall,
         declared: Object.keys(props).map(local),
         reads: [
-          given.split('.')[0],
-          ...(changeCall === undefined ? [] : [changeCall.split('.')[0]]),
+          given.split(".")[0],
+          ...(changeCall === undefined ? [] : [changeCall.split(".")[0]]),
         ],
       }),
     ];

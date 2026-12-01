@@ -1,10 +1,11 @@
 import type {
   NestedSelectorBlock,
   NestedStyleObject,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { isExpressionBinding } from './expression-binding';
-import { isSelfKey, toKebabCaseProperty } from './html/styles';
+import { isExpressionBinding } from "./expression-binding";
+import { isSelfKey, toKebabCaseProperty } from "./html/styles";
+import { isStatementKey } from "./html/writers/style-keys";
 
 type StyleValue = NestedStyleObject[string];
 
@@ -21,10 +22,10 @@ type StyleValue = NestedStyleObject[string];
  */
 export function mergeStyleObjects(
   base: NestedStyleObject,
-  override: NestedStyleObject
+  override: NestedStyleObject,
 ): NestedStyleObject {
   const entries: Array<[string, StyleValue]> = Object.entries(base).filter(
-    ([, value]) => value !== undefined
+    ([, value]) => value !== undefined,
   );
   const indexByCanonicalKey = new Map<string, number>();
   entries.forEach(([key], index) => {
@@ -81,6 +82,17 @@ export function mergeStyleObjects(
  * is emitted after the contributed blocks as a second rule for the same
  * selector, under a `&` key standing for the selector itself.
  *
+ * Where the contributed style holds a statement at-rule (`@apply ...`), the
+ * authored declarations are written as a second rule, placed after the
+ * contributed declarations and ahead of the contributed nested blocks. A
+ * later build expands the statement, possibly into nested rules, and the
+ * place of a declaration that follows those in one rule is that build's and
+ * the browser's to decide; a rule of its own always follows the whole
+ * expansion. The rule's key is `:is(&, &)`, which matches the same elements
+ * with the same specificity under a selector of its own: tailwindcss joins
+ * two adjacent rules of one selector into one, which would put the
+ * declarations back behind the nested rules.
+ *
  * @param contributed - The style the styling extensions contributed.
  * @param authored - The node's authored style, which wins conflicts.
  * @returns The layered style object.
@@ -94,16 +106,81 @@ export function mergeStyleObjects(
  */
 export function layerStyleObjects(
   contributed: NestedStyleObject,
-  authored: NestedStyleObject
+  authored: NestedStyleObject,
+): NestedStyleObject {
+  if (
+    Object.entries(contributed).some(([key, value]) =>
+      isStatementKey(key, value),
+    )
+  ) {
+    return layerAfterStatement(contributed, authored);
+  }
+  return layerEntries(contributed, authored);
+}
+
+/**
+ * Layers an authored style over a contributed one holding a statement
+ * at-rule: the authored declarations as a second rule for the selector,
+ * after the contributed declarations, and everything else as
+ * {@link layerStyleObjects} layers it.
+ */
+function layerAfterStatement(
+  contributed: NestedStyleObject,
+  authored: NestedStyleObject,
+): NestedStyleObject {
+  const declarations: Array<[string, StyleValue]> = [];
+  const rest: NestedStyleObject = {};
+  for (const [key, value] of Object.entries(authored)) {
+    if (
+      !key.startsWith("$") &&
+      (typeof value === "string" || typeof value === "number")
+    ) {
+      declarations.push([key, value]);
+    } else if (value !== undefined) {
+      rest[key] = value;
+    }
+  }
+  if (declarations.length === 0) {
+    return layerEntries(contributed, authored);
+  }
+  const contributedEntries = Object.entries(contributed).filter(
+    ([, value]) => value !== undefined,
+  );
+  const firstBlock = contributedEntries.findIndex(([, value]) =>
+    isSelectorBlock(value),
+  );
+  const head =
+    firstBlock === -1
+      ? contributedEntries
+      : contributedEntries.slice(0, firstBlock);
+  const tail = firstBlock === -1 ? [] : contributedEntries.slice(firstBlock);
+  const taken = [...Object.keys(contributed), ...Object.keys(authored)];
+  let key = ":is(&, &)";
+  while (taken.includes(key)) {
+    key = `${key.slice(0, -1)}, &)`;
+  }
+  return layerEntries(
+    Object.fromEntries([
+      ...head,
+      [key, Object.fromEntries(declarations)],
+      ...tail,
+    ]),
+    rest,
+  );
+}
+
+function layerEntries(
+  contributed: NestedStyleObject,
+  authored: NestedStyleObject,
 ): NestedStyleObject {
   const entries: Array<[string, StyleValue]> = Object.entries(
-    contributed
+    contributed,
   ).filter(([, value]) => value !== undefined);
   const authoredEntries = new Set<[string, StyleValue]>();
   const indexOf = (key: string) => {
     const canonicalKey = canonicalStyleKey(key);
     const index = entries.findIndex(
-      ([entryKey]) => canonicalStyleKey(entryKey) === canonicalKey
+      ([entryKey]) => canonicalStyleKey(entryKey) === canonicalKey,
     );
     return index === -1 ? undefined : index;
   };
@@ -136,7 +213,7 @@ export function layerStyleObjects(
       const blocked = after.some(
         (entry) =>
           !isSelectorBlock(entry[1]) &&
-          (authoredEntries.has(entry) || propertiesInteract(entry[0], key))
+          (authoredEntries.has(entry) || propertiesInteract(entry[0], key)),
       );
       if (blocked) {
         entries.splice(existingIndex, 1);
@@ -169,7 +246,7 @@ export function layerStyleObjects(
         entries
           .slice(laterSelfIndex + 1)
           .some(
-            (entry) => isSelectorBlock(entry[1]) && authoredEntries.has(entry)
+            (entry) => isSelectorBlock(entry[1]) && authoredEntries.has(entry),
           );
       if (!selfBlocked) {
         place(
@@ -179,7 +256,7 @@ export function layerStyleObjects(
               [key]: value,
             }) as StyleValue,
           ],
-          laterSelfIndex
+          laterSelfIndex,
         );
         continue;
       }
@@ -188,12 +265,12 @@ export function layerStyleObjects(
     }
     const contributedValue = entries[existingIndex][1];
     const blocked = after.some(
-      (entry) => isSelectorBlock(entry[1]) && authoredEntries.has(entry)
+      (entry) => isSelectorBlock(entry[1]) && authoredEntries.has(entry),
     );
     if (isSelectorBlock(contributedValue) && !blocked) {
       place(
         [key, layerStyleObjects(contributedValue, value) as StyleValue],
-        existingIndex
+        existingIndex,
       );
       continue;
     }
@@ -216,7 +293,7 @@ export function layerStyleObjects(
 function lastSelfBlockHolding(
   entries: ReadonlyArray<[string, StyleValue]>,
   key: string,
-  fromIndex: number
+  fromIndex: number,
 ): number | undefined {
   for (let index = entries.length - 1; index > fromIndex; index -= 1) {
     const [entryKey, value] = entries[index];
@@ -239,7 +316,7 @@ function blockHolds(block: NestedSelectorBlock, key: string): boolean {
       (canonicalStyleKey(entryKey) === canonicalKey ||
         (isSelfKey(entryKey) &&
           isSelectorBlock(value) &&
-          blockHolds(value, key)))
+          blockHolds(value, key))),
   );
 }
 
@@ -264,50 +341,52 @@ export function propertiesInteract(first: string, second: string): boolean {
   if (firstName === secondName) {
     return true;
   }
-  if (firstName.startsWith('--') || secondName.startsWith('--')) {
+  if (firstName.startsWith("--") || secondName.startsWith("--")) {
     return false;
   }
-  if (firstName === 'all' || secondName === 'all') {
+  if (firstName === "all" || secondName === "all") {
     return true;
   }
   return propertyFamily(firstName) === propertyFamily(secondName);
 }
 
 const PROPERTY_FAMILIES: Record<string, string> = {
-  top: 'inset',
-  right: 'inset',
-  bottom: 'inset',
-  left: 'inset',
-  width: 'size',
-  height: 'size',
-  min: 'size',
-  max: 'size',
-  inline: 'size',
-  block: 'size',
-  gap: 'gap',
-  'row-gap': 'gap',
-  'column-gap': 'gap',
-  'grid-gap': 'gap',
-  'grid-row-gap': 'gap',
-  'grid-column-gap': 'gap',
-  column: 'columns',
+  top: "inset",
+  right: "inset",
+  bottom: "inset",
+  left: "inset",
+  width: "size",
+  height: "size",
+  min: "size",
+  max: "size",
+  inline: "size",
+  block: "size",
+  gap: "gap",
+  "row-gap": "gap",
+  "column-gap": "gap",
+  "grid-gap": "gap",
+  "grid-row-gap": "gap",
+  "grid-column-gap": "gap",
+  column: "columns",
   // `white-space` and `text-wrap` are both shorthands setting
   // `text-wrap-mode`.
-  white: 'text',
-  place: 'alignment',
-  align: 'alignment',
-  justify: 'alignment',
-  'line-height': 'font',
-  'text-decoration': 'text',
+  white: "text",
+  place: "alignment",
+  align: "alignment",
+  justify: "alignment",
+  "line-height": "font",
+  // `word-wrap` is the earlier name of `overflow-wrap`.
+  "word-wrap": "overflow",
+  "text-decoration": "text",
 };
 
 function propertyFamily(property: string): string {
-  const unprefixed = property.replace(/^-[a-z]+-/, '');
+  const unprefixed = property.replace(/^-[a-z]+-/, "");
   const full = PROPERTY_FAMILIES[unprefixed];
   if (full !== undefined) {
     return full;
   }
-  const word = unprefixed.split('-')[0];
+  const word = unprefixed.split("-")[0];
   return PROPERTY_FAMILIES[word] ?? word;
 }
 
@@ -317,7 +396,7 @@ function propertyFamily(property: string): string {
  * the same specificity, wrapped further as needed.
  */
 function selfKey(taken: readonly string[]): string {
-  let key = '&';
+  let key = "&";
   while (taken.includes(key)) {
     key = `:is(${key})`;
   }
@@ -338,6 +417,6 @@ function canonicalStyleKey(key: string): string {
 
 function isSelectorBlock(value: StyleValue): value is NestedSelectorBlock {
   return (
-    typeof value === 'object' && value !== null && !isExpressionBinding(value)
+    typeof value === "object" && value !== null && !isExpressionBinding(value)
   );
 }

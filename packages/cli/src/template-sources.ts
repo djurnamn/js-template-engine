@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
 
-import type { Template } from '@js-template-engine/types';
-import { createJiti } from 'jiti';
+import type { Template } from "@js-template-engine/types";
+import { createJiti } from "jiti";
 
 /** The file extensions recognized as template sources. */
-const templateFileExtensions = ['.json', '.ts', '.js', '.mjs', '.cjs'];
+const templateFileExtensions = [".json", ".ts", ".js", ".mjs", ".cjs"];
 
 const jiti = createJiti(__filename, { interopDefault: true });
 
@@ -33,7 +33,7 @@ export function resolveTemplateSources(source: string): string[] {
       (entry) =>
         entry.isFile() &&
         templateFileExtensions.includes(extname(entry.name)) &&
-        !entry.name.endsWith('.d.ts')
+        !entry.name.endsWith(".d.ts"),
     )
     .map((entry) => join(absolute, entry.name))
     .sort();
@@ -54,8 +54,8 @@ export function resolveTemplateSources(source: string): string[] {
  * @returns The template the file defines.
  */
 export async function loadTemplate(filePath: string): Promise<Template> {
-  if (extname(filePath) === '.json') {
-    return JSON.parse(readFileSync(filePath, 'utf8')) as Template;
+  if (extname(filePath) === ".json") {
+    return JSON.parse(readFileSync(filePath, "utf8")) as Template;
   }
 
   const template = await jiti.import(filePath, { default: true });
@@ -75,8 +75,8 @@ function isTemplateShaped(value: unknown): boolean {
     return true;
   }
   return (
-    typeof value === 'object' &&
+    typeof value === "object" &&
     value !== null &&
-    typeof (value as { type?: unknown }).type === 'string'
+    typeof (value as { type?: unknown }).type === "string"
   );
 }

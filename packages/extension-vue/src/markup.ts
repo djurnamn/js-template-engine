@@ -1,6 +1,8 @@
 import {
   classExpressions,
-  formatBemCall,
+  classListFunctionCallFor,
+  formatClassListFunctionCall,
+  formatClassRuntimeCall,
   GENERATED_NODE_ATTRIBUTE,
   hasNestedSelectors,
   hasPlainProperties,
@@ -13,22 +15,30 @@ import {
   rewriteSlotReferences,
   serializeInlineStyle,
   wholeStyleExpression,
-  type BemRuntimeCall,
+  type ClassListFunctionCall,
+  type ClassListFunctionUse,
+  type ClassRuntimeCall,
   type TargetPlan,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   AUTHORED_AND_CONSUMER,
+  CONSUMER_AND_AUTHORED,
   camelizePropName,
   INVOKE_HANDLER,
   AUTHORED_OR_CONSUMER,
   CONSUMER_ATTRIBUTES,
+  classRuns,
   classStringLiteral,
+  PLAIN_CLASS_REFERENCE,
+  referencesClass,
+  type ClassReference,
   escapeComment,
   fragmentWrapper,
   groupConditionalClasses,
   isRoutedAttribute,
   isTokenListAttribute,
   mergeAttributeOverride,
+  mergesConsumerStyle,
   selectedOptions,
   joinConditions,
   joinSiblingLines,
@@ -38,7 +48,7 @@ import {
   tagLines,
   textLines,
   type SiblingLines,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   Attributes,
   AttributeValue,
@@ -53,13 +63,13 @@ import type {
   TemplateNode,
   TextNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 import {
   consumerListenerKey,
   eventAttributes,
   isTypedElementEvent,
-} from './events';
+} from "./events";
 import {
   directiveValue,
   escapeAttributeValue,
@@ -68,8 +78,8 @@ import {
   quoteSingle,
   recordExpression,
   withTemplateLocals,
-} from './literals';
-import type { VueNodeOverrides } from './overrides';
+} from "./literals";
+import type { VueNodeOverrides } from "./overrides";
 
 /** Everything the template renderer needs besides the nodes themselves. */
 export interface VueContext {
@@ -85,11 +95,25 @@ export interface VueContext {
    */
   surfaceElements?: ReadonlySet<ElementNode>;
   /**
+   * The root elements Vue's attribute fallthrough would land on, when the
+   * component has no passthrough root and one of them carries a
+   * `data-jte-node` marker (see {@link markedFallthroughRootsOf}). Under
+   * `inheritAttrs: false` each binds `$attrs` itself, after its own
+   * attributes as the fallthrough merges them, and a marked one joins the
+   * consumer's marker with its own.
+   */
+  fallthroughElements?: ReadonlySet<ElementNode>;
+  /** The children of each fragment whose Vue wrapper is such a root. */
+  fallthroughFragmentChildren?: ReadonlySet<readonly TemplateNode[]>;
+  /**
    * The element of a conditional passthrough root, if the component has one.
    * Its branch puts `v-if` on the element itself, with the branch's comments
    * before it, so a template ref's `$el` is the element while it renders.
    */
   conditionalPassthroughElement?: ElementNode;
+  /** The declared props that are neither required nor defaulted, so may be
+   *  `undefined`. */
+  optionalProps?: ReadonlySet<string>;
   /** The component's declared prop names: never in `$attrs`, so an attribute
    *  of one of these names takes no fallback to it. */
   declaredNames?: ReadonlySet<string>;
@@ -112,6 +136,12 @@ export interface VueContext {
    *  through the generated `authoredAndConsumer` helper, so `<script setup>`
    *  declares it. */
   usesAuthoredAndConsumer?: boolean;
+  /** Set when a fallthrough root binds the consumer's listeners through the
+   *  generated `consumerListeners` helpers, so `<script setup>` declares
+   *  them. */
+  usesConsumerListeners?: boolean;
+  /** Set when a surface joins the consumer's node marker. */
+  usesConsumerAndAuthored?: boolean;
   /** Whether a passthrough root without a routed element binds its
    *  `$attrs` through the generated `consumerAttributes` helper. */
   usesConsumerAttributes?: boolean;
@@ -149,11 +179,31 @@ export interface VueContext {
    * mode. A node present here renders its BEM classes as the `bem(...)` call
    * instead of the literal classes.
    */
-  bemRuntimeCalls?: ReadonlyMap<ElementNode, BemRuntimeCall>;
+  classRuntimeCalls?: ReadonlyMap<ElementNode, ClassRuntimeCall>;
+  /** The local name the runtime helper is called by. Defaults to `bem`. */
+  classRuntimeHelperName?: string;
+  /**
+   * The component's class list functions, when a styling extension declares
+   * one: an element that carries the extension's classes beside a class
+   * decided when the component runs passes them through the function.
+   */
+  classListFunction?: ClassListFunctionUse;
+  /**
+   * Set when a class list function call reads an expression class or the
+   * consumer's class through Vue's `normalizeClass`, so the component
+   * imports it.
+   */
+  usesNormalizeClass?: boolean;
+  /**
+   * How a class name is written: the expression reading it from the
+   * component's class scope (`$style.button`), or `undefined` for a plain
+   * string. Omitted, every class is a plain string.
+   */
+  classReference?: ClassReference;
   warnings: Warning[];
 }
 
-const INDENTATION = '  ';
+const INDENTATION = "  ";
 const MAXIMUM_WIDTH = 80;
 
 /**
@@ -165,10 +215,10 @@ const MAXIMUM_WIDTH = 80;
 let preservingWhitespace = 0;
 
 /** The elements whose content keeps its whitespace when rendered. */
-const WHITESPACE_PRESERVING_TAGS = new Set(['pre', 'textarea']);
+const WHITESPACE_PRESERVING_TAGS = new Set(["pre", "textarea"]);
 
 function pad(indent: number): string {
-  return preservingWhitespace > 0 ? '' : INDENTATION.repeat(indent);
+  return preservingWhitespace > 0 ? "" : INDENTATION.repeat(indent);
 }
 
 /**
@@ -176,12 +226,12 @@ function pad(indent: number): string {
  * begins with one, so the content keeps its own.
  */
 function leadingLineBreak(content: string): string {
-  return content.startsWith('\n') || content.startsWith('\r\n') ? '\n' : '';
+  return content.startsWith("\n") || content.startsWith("\r\n") ? "\n" : "";
 }
 
 /** One level of indentation, or none inside a whitespace-preserving element. */
 function indentation(): string {
-  return preservingWhitespace > 0 ? '' : INDENTATION;
+  return preservingWhitespace > 0 ? "" : INDENTATION;
 }
 
 function fits(line: string): boolean {
@@ -193,7 +243,7 @@ export function renderNodes(
   nodes: TemplateNode[],
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   return renderSiblings(nodes, path, indent, context).lines;
 }
@@ -208,14 +258,14 @@ function renderSiblings(
   nodes: TemplateNode[],
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): SiblingLines {
   return layoutSiblings(
     nodes,
     path,
     indent,
     context,
-    preservingWhitespace > 0 ? new Set() : condensedAwayText(nodes)
+    preservingWhitespace > 0 ? new Set() : condensedAwayText(nodes),
   );
 }
 
@@ -225,7 +275,7 @@ function layoutSiblings(
   path: string,
   indent: number,
   context: VueContext,
-  condensedAway: ReadonlySet<TextNode>
+  condensedAway: ReadonlySet<TextNode>,
 ): SiblingLines {
   const parts = nodes.flatMap((node, index) =>
     renderNode(
@@ -233,13 +283,13 @@ function layoutSiblings(
       joinPath(path, `[${index}]`),
       indent,
       context,
-      condensedAway
-    )
+      condensedAway,
+    ),
   );
   if (preservingWhitespace > 0) {
     return tagLines(parts.flatMap((part) => part.lines));
   }
-  return joinSiblingLines(parts, 'between-tags');
+  return joinSiblingLines(parts, "between-tags");
 }
 
 /**
@@ -250,34 +300,34 @@ function layoutSiblings(
 function wrapChildren(
   open: string[],
   children: SiblingLines,
-  close: string
+  close: string,
 ): string[] {
   return joinSiblingLines(
     [tagLines(open), children, tagLines([close])],
-    'between-tags'
+    "between-tags",
   ).lines;
 }
 
 /** What Vue's parser sees a rendered node as, for whitespace condensing. */
 type ParsedSibling =
-  | { kind: 'text'; node: TextNode }
-  | { kind: 'interpolation' | 'comment' | 'element' };
+  | { kind: "text"; node: TextNode }
+  | { kind: "interpolation" | "comment" | "element" };
 
 /** The nodes of one parent as its parser sees them, fragments flattened. */
 function parsedSiblings(nodes: readonly TemplateNode[]): ParsedSibling[] {
   return nodes.flatMap((node): ParsedSibling[] => {
-    if (node.type === 'fragment') {
-      return fragmentWrapper(node, 'vue') === undefined
+    if (node.type === "fragment") {
+      return fragmentWrapper(node, "vue") === undefined
         ? parsedSiblings(node.children)
-        : [{ kind: 'element' }];
+        : [{ kind: "element" }];
     }
-    if (node.type === 'text') {
+    if (node.type === "text") {
       if (node.content === undefined) {
-        return [{ kind: 'interpolation' }];
+        return [{ kind: "interpolation" }];
       }
-      return node.content === '' ? [] : [{ kind: 'text', node }];
+      return node.content === "" ? [] : [{ kind: "text", node }];
     }
-    return [{ kind: node.type === 'comment' ? 'comment' : 'element' }];
+    return [{ kind: node.type === "comment" ? "comment" : "element" }];
   });
 }
 
@@ -294,7 +344,7 @@ function removedWhitespace(siblings: readonly ParsedSibling[]): TextNode[] {
   const removed: TextNode[] = [];
   let index = 0;
   while (index < siblings.length) {
-    if (siblings[index].kind !== 'text') {
+    if (siblings[index].kind !== "text") {
       index += 1;
       continue;
     }
@@ -302,12 +352,12 @@ function removedWhitespace(siblings: readonly ParsedSibling[]): TextNode[] {
     const run: TextNode[] = [];
     for (; index < siblings.length; index += 1) {
       const sibling = siblings[index];
-      if (sibling.kind !== 'text') {
+      if (sibling.kind !== "text") {
         break;
       }
       run.push(sibling.node);
     }
-    const content = run.map((node) => node.content).join('');
+    const content = run.map((node) => node.content).join("");
     if (!ONLY_WHITESPACE.test(content)) {
       continue;
     }
@@ -316,9 +366,9 @@ function removedWhitespace(siblings: readonly ParsedSibling[]): TextNode[] {
     if (
       previous === undefined ||
       next === undefined ||
-      (previous === 'comment' && (next === 'comment' || next === 'element')) ||
-      (previous === 'element' &&
-        (next === 'comment' || (next === 'element' && /[\r\n]/.test(content))))
+      (previous === "comment" && (next === "comment" || next === "element")) ||
+      (previous === "element" &&
+        (next === "comment" || (next === "element" && /[\r\n]/.test(content))))
     ) {
       removed.push(...run);
     }
@@ -337,7 +387,7 @@ function condensedAwayText(nodes: readonly TemplateNode[]): Set<TextNode> {
   return new Set([
     ...removedWhitespace(siblings),
     ...removedWhitespace(
-      siblings.filter((sibling) => sibling.kind !== 'comment')
+      siblings.filter((sibling) => sibling.kind !== "comment"),
     ),
   ]);
 }
@@ -345,18 +395,18 @@ function condensedAwayText(nodes: readonly TemplateNode[]): Set<TextNode> {
 /** Whitespace as a string literal, written where the parser cannot remove it. */
 function whitespaceLiteral(content: string): string {
   const escaped = content
-    .replace(/\t/g, '\\t')
-    .replace(/\r/g, '\\r')
-    .replace(/\n/g, '\\n')
-    .replace(/\f/g, '\\f');
+    .replace(/\t/g, "\\t")
+    .replace(/\r/g, "\\r")
+    .replace(/\n/g, "\\n")
+    .replace(/\f/g, "\\f");
   return `'${escaped}'`;
 }
 
 function joinPath(parent: string, segment: string): string {
-  if (parent === '') {
+  if (parent === "") {
     return segment;
   }
-  return segment.startsWith('[')
+  return segment.startsWith("[")
     ? `${parent}${segment}`
     : `${parent}.${segment}`;
 }
@@ -366,18 +416,18 @@ function renderNode(
   path: string,
   indent: number,
   context: VueContext,
-  condensedAway: ReadonlySet<TextNode>
+  condensedAway: ReadonlySet<TextNode>,
 ): SiblingLines[] {
   const padding = pad(indent);
   switch (node.type) {
-    case 'element':
+    case "element":
       return [tagLines(renderElement(node, path, indent, context))];
-    case 'text':
+    case "text":
       return [textLines(padding, textPiece(node, condensedAway.has(node)))];
-    case 'comment':
+    case "comment":
       return [tagLines([`${padding}<!-- ${escapeComment(node.content)} -->`])];
-    case 'fragment': {
-      const wrapper = fragmentWrapper(node, 'vue');
+    case "fragment": {
+      const wrapper = fragmentWrapper(node, "vue");
       if (wrapper !== undefined) {
         return [tagLines(renderElement(wrapper, path, indent, context))];
       }
@@ -387,15 +437,15 @@ function renderNode(
           `${path}.children`,
           indent,
           context,
-          condensedAway
+          condensedAway,
         ),
       ];
     }
-    case 'slot':
+    case "slot":
       return [tagLines(renderSlot(node, path, indent, context))];
-    case 'conditional':
+    case "conditional":
       return [tagLines(renderConditional(node, path, indent, context))];
-    case 'iteration':
+    case "iteration":
       return [tagLines(renderIteration(node, path, indent, context))];
     default:
       return [];
@@ -415,17 +465,17 @@ function renderConditional(
   node: ConditionalNode,
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   const padding = pad(indent);
   const lines: string[] = [];
 
   node.conditions.forEach((branch, index) => {
     const directive =
-      branch.statement === 'else'
-        ? 'v-else'
-        : `v-${branch.statement === 'if' ? 'if' : 'else-if'}=${directiveValue(
-            conditionExpression(branch, context)
+      branch.statement === "else"
+        ? "v-else"
+        : `v-${branch.statement === "if" ? "if" : "else-if"}=${directiveValue(
+            conditionExpression(branch, context),
           )}`;
     const childPath = `${path}.conditions[${index}].children`;
 
@@ -438,7 +488,7 @@ function renderConditional(
         : branch.children.indexOf(context.conditionalPassthroughElement);
     if (surfaceIndex !== -1) {
       for (const child of branch.children) {
-        if (child.type === 'comment') {
+        if (child.type === "comment") {
           lines.push(`${padding}<!-- ${escapeComment(child.content)} -->`);
         }
       }
@@ -448,8 +498,8 @@ function renderConditional(
           `${childPath}[${surfaceIndex}]`,
           indent,
           context,
-          [directive]
-        )
+          [directive],
+        ),
       );
       return;
     }
@@ -465,15 +515,15 @@ function renderConditional(
       lines.push(
         ...renderElement(element, `${childPath}[0]`, indent, context, [
           directive,
-        ])
+        ]),
       );
     } else {
       lines.push(
         ...wrapChildren(
           [`${padding}<template ${directive}>`],
           renderSiblings(branch.children, childPath, indent + 1, context),
-          `${padding}</template>`
-        )
+          `${padding}</template>`,
+        ),
       );
     }
   });
@@ -487,7 +537,72 @@ function renderConditional(
  * fragment's Vue wrapper. A fragment with no wrapper renders none.
  */
 function loneElementOf(node: TemplateNode): ElementNode | undefined {
-  return node.type === 'element' ? node : fragmentWrapper(node, 'vue');
+  return node.type === "element" ? node : fragmentWrapper(node, "vue");
+}
+
+/** The roots Vue's attribute fallthrough lands on (see
+ *  {@link markedFallthroughRootsOf}). */
+export interface FallthroughRoots {
+  /** The root elements. */
+  elements: ElementNode[];
+  /** The children of each fragment whose Vue wrapper element is a root: the
+   *  wrapper is built anew each time it renders, so it is known by them. */
+  fragmentChildren: Array<readonly TemplateNode[]>;
+}
+
+/**
+ * The roots Vue's attribute fallthrough lands on, when one of them carries a
+ * `data-jte-node` marker; otherwise `undefined`.
+ *
+ * Vue applies a consumer's undeclared attributes to a component's single root
+ * element after the root's own, so the consumer's marker would replace the
+ * root's and the component's own rule would stop applying. The roots it lands
+ * on are the root when the component renders one element, and each branch of
+ * a root conditional that renders one element. A fragment without a Vue
+ * wrapper renders its children in its place, so it counts as them; one with
+ * a wrapper renders that element. Comments are not counted, as Vue's
+ * production build drops them. A branch that renders nothing, text or several
+ * nodes, a nested conditional, an iteration root and several roots take no
+ * fallthrough in Vue, so they keep their marker and are left out.
+ *
+ * @param children - The component's top-level nodes.
+ * @param plan - The target plan, which holds each node's marker.
+ * @returns The fallthrough roots, or `undefined` when none is marked.
+ */
+export function markedFallthroughRootsOf(
+  children: readonly TemplateNode[],
+  plan: TargetPlan,
+): FallthroughRoots | undefined {
+  const rendered = (nodes: readonly TemplateNode[]): TemplateNode[] =>
+    nodes.flatMap((node) =>
+      node.type === "comment"
+        ? []
+        : node.type === "fragment" && fragmentWrapper(node, "vue") === undefined
+          ? rendered(node.children ?? [])
+          : [node],
+    );
+  const [root, ...others] = rendered(children);
+  if (root === undefined || others.length > 0) {
+    return undefined;
+  }
+  const branchRoots =
+    root.type === "conditional"
+      ? root.conditions.map((branch) => rendered(branch.children))
+      : [[root]];
+  const elements: ElementNode[] = [];
+  const fragmentChildren: Array<readonly TemplateNode[]> = [];
+  for (const nodes of branchRoots) {
+    const [only] = nodes;
+    if (nodes.length !== 1 || only === undefined) continue;
+    if (only.type === "element") elements.push(only);
+    else if (only.type === "fragment")
+      fragmentChildren.push(only.children ?? []);
+  }
+  return elements.some(
+    (element) => plan.get(element)?.generatedNodeValue !== undefined,
+  )
+    ? { elements, fragmentChildren }
+    : undefined;
 }
 
 /** Vue's slot-presence form for a named slot. */
@@ -502,11 +617,11 @@ function vuePresence(slotName: string): string {
  * verbatim.
  */
 function conditionExpression(
-  branch: ConditionalNode['conditions'][number],
-  context: VueContext
+  branch: ConditionalNode["conditions"][number],
+  context: VueContext,
 ): string {
   return String(
-    rewriteSlotReferences(branch.condition, context.namedSlots, vuePresence)
+    rewriteSlotReferences(branch.condition, context.namedSlots, vuePresence),
   );
 }
 
@@ -515,11 +630,11 @@ function conditionExpression(
  * conditional modifiers resolved to Vue's `$slots.<name>` presence form - the
  * same resolution the conditional nodes apply.
  */
-function bemCallExpression(
-  runtimeCall: BemRuntimeCall,
-  context: VueContext
+function classRuntimeCallExpression(
+  runtimeCall: ClassRuntimeCall,
+  context: VueContext,
 ): string {
-  return formatBemCall(
+  return formatClassRuntimeCall(
     runtimeCall.elementName,
     runtimeCall.staticModifiers,
     runtimeCall.conditionalModifiers.map((modifier) => ({
@@ -527,9 +642,11 @@ function bemCallExpression(
       condition: rewriteSlotReferences(
         modifier.condition,
         context.namedSlots,
-        vuePresence
+        vuePresence,
       )!,
-    }))
+    })),
+    context.classRuntimeHelperName,
+    runtimeCall.trailingClasses,
   );
 }
 
@@ -541,10 +658,10 @@ function bemCallExpression(
 function withScopeLocals<Result>(
   context: VueContext,
   names: readonly string[],
-  render: () => Result
+  render: () => Result,
 ): Result {
   return withTemplateLocals(names, () =>
-    withShadowedSlotNames(context, names, render)
+    withShadowedSlotNames(context, names, render),
   );
 }
 
@@ -552,14 +669,14 @@ function renderIteration(
   node: IterationNode,
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   // The loop item and index are template locals for every expression the
   // loop binds, its `v-for` and `:key` included; the source the loop reads
   // is outside them (`document in document.forms` reads the global).
   recordExpression(node.items);
   return withTemplateLocals([node.item, node.index], () =>
-    renderIterationScope(node, path, indent, context)
+    renderIterationScope(node, path, indent, context),
   );
 }
 
@@ -567,7 +684,7 @@ function renderIterationScope(
   node: IterationNode,
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   const padding = pad(indent);
   const iterator =
@@ -598,14 +715,14 @@ function renderIterationScope(
         `${childPath}[0]`,
         indent,
         context,
-        directives
+        directives,
       );
     }
 
     return wrapChildren(
-      [`${padding}<template ${directives.join(' ')}>`],
+      [`${padding}<template ${directives.join(" ")}>`],
       renderSiblings(node.children, childPath, indent + 1, context),
-      `${padding}</template>`
+      `${padding}</template>`,
     );
   });
 }
@@ -614,7 +731,7 @@ function renderSlot(
   node: SlotNode,
   path: string,
   indent: number,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   const padding = pad(indent);
   const slotAttributes: string[] = [];
@@ -626,13 +743,13 @@ function renderSlot(
   // slot's own name.
   for (const binding of normalizeExposes(node.exposes)) {
     slotAttributes.push(
-      binding.name === 'name'
+      binding.name === "name"
         ? `v-bind=${directiveValue(`{ name: ${binding.value.trim()} }`)}`
-        : `:${binding.name}=${directiveValue(binding.value)}`
+        : `:${binding.name}=${directiveValue(binding.value)}`,
     );
   }
   const nameAttribute =
-    slotAttributes.length > 0 ? ` ${slotAttributes.join(' ')}` : '';
+    slotAttributes.length > 0 ? ` ${slotAttributes.join(" ")}` : "";
   const fallback = node.fallback ?? [];
 
   if (fallback.length === 0) {
@@ -640,11 +757,11 @@ function renderSlot(
   }
 
   const open = `<slot${nameAttribute}>`;
-  const close = '</slot>';
+  const close = "</slot>";
 
   if (
     fallback.length === 1 &&
-    (fallback[0].type === 'element' || fallback[0].type === 'fragment')
+    (fallback[0].type === "element" || fallback[0].type === "fragment")
   ) {
     const inner = renderNodes(fallback, `${path}.fallback`, indent, context);
     if (inner.length === 1) {
@@ -659,7 +776,7 @@ function renderSlot(
   return wrapChildren(
     [`${padding}${open}`],
     renderSiblings(fallback, `${path}.fallback`, indent + 1, context),
-    `${padding}${close}`
+    `${padding}${close}`,
   );
 }
 
@@ -668,7 +785,7 @@ function renderElement(
   path: string,
   indent: number,
   context: VueContext,
-  directives: string[] = []
+  directives: string[] = [],
 ): string[] {
   const padding = pad(indent);
   // A per-target `tag` override replaces the element wholesale (a capitalized
@@ -680,7 +797,7 @@ function renderElement(
     ?.tag;
   const dynamic =
     tagOverride === undefined && isDynamicTag(node.tag) ? node.tag : undefined;
-  const tag = tagOverride ?? (dynamic ? 'component' : node.tag);
+  const tag = tagOverride ?? (dynamic ? "component" : node.tag);
   const isBinding = dynamic
     ? [`:is=${directiveValue(dynamic.$expression)}`]
     : [];
@@ -692,8 +809,8 @@ function renderElement(
           isIntrinsicElement(node),
           mergeAttributeOverride(
             node.attributes,
-            (node.extensions?.vue as VueNodeOverrides | undefined)?.attributes
-          )
+            (node.extensions?.vue as VueNodeOverrides | undefined)?.attributes,
+          ),
         )
       : undefined;
   const children = defaultText === undefined ? ownChildren : [defaultText];
@@ -704,7 +821,7 @@ function renderElement(
   const hasNamedSlots = namedSlots.length > 0;
   const defaultSlotScope =
     node.slotScope !== undefined && node.slotScope.length > 0
-      ? `{ ${node.slotScope.join(', ')} }`
+      ? `{ ${node.slotScope.join(", ")} }`
       : undefined;
   // A component-reference node with `slotScope` receives the composed
   // component's default scoped slot via `v-slot`, scoping its children. Beside
@@ -721,9 +838,9 @@ function renderElement(
       ...slotScopeBinding,
       ...buildAttributeParts(node, path, context),
     ],
-    context
+    context,
   );
-  const joined = parts.length > 0 ? ` ${parts.join(' ')}` : '';
+  const joined = parts.length > 0 ? ` ${parts.join(" ")}` : "";
 
   const multilineOpen = (closer: string): string[] => [
     `${padding}<${tag}`,
@@ -733,7 +850,7 @@ function renderElement(
 
   if (children.length === 0 && !hasNamedSlots) {
     const single = `${padding}<${tag}${joined} />`;
-    return fits(single) ? [single] : multilineOpen('/>');
+    return fits(single) ? [single] : multilineOpen("/>");
   }
 
   const open = `<${tag}${joined}>`;
@@ -747,18 +864,18 @@ function renderElement(
   if (
     preservingWhitespace === 0 &&
     !hasNamedSlots &&
-    typeof tag === 'string' &&
+    typeof tag === "string" &&
     WHITESPACE_PRESERVING_TAGS.has(tag)
   ) {
     const openLines = fits(`${padding}${open}`)
       ? [`${padding}${open}`]
-      : multilineOpen('>');
+      : multilineOpen(">");
     preservingWhitespace += 1;
     let content: string;
     try {
       content = withScopeLocals(context, node.slotScope ?? [], () =>
-        renderNodes(children, `${path}.children`, 0, context)
-      ).join('');
+        renderNodes(children, `${path}.children`, 0, context),
+      ).join("");
     } finally {
       preservingWhitespace -= 1;
     }
@@ -776,66 +893,66 @@ function renderElement(
       binding: string,
       content: TemplateNode[],
       contentPath: string,
-      slotScope: string[]
+      slotScope: string[],
     ): string[] =>
       wrapChildren(
         [`${pad(indent + 1)}<template ${binding}>`],
         withScopeLocals(context, slotScope, () =>
-          renderSiblings(content, contentPath, indent + 2, context)
+          renderSiblings(content, contentPath, indent + 2, context),
         ),
-        `${pad(indent + 1)}</template>`
+        `${pad(indent + 1)}</template>`,
       );
     const bodyLines: string[] = [];
     for (const named of namedSlots) {
       const binding =
         named.slotScope.length > 0
-          ? `#${named.name}="{ ${named.slotScope.join(', ')} }"`
+          ? `#${named.name}="{ ${named.slotScope.join(", ")} }"`
           : `#${named.name}`;
       bodyLines.push(
         ...slotTemplate(
           binding,
           named.content,
           `${path}.slots.${named.name}.content`,
-          named.slotScope
-        )
+          named.slotScope,
+        ),
       );
     }
     if (children.length > 0) {
       const binding =
         defaultSlotScope !== undefined
           ? `#default="${defaultSlotScope}"`
-          : '#default';
+          : "#default";
       bodyLines.push(
         ...slotTemplate(
           binding,
           children,
           `${path}.children`,
-          node.slotScope ?? []
-        )
+          node.slotScope ?? [],
+        ),
       );
     }
     const openLines = fits(`${padding}${open}`)
       ? [`${padding}${open}`]
-      : multilineOpen('>');
+      : multilineOpen(">");
     return [...openLines, ...bodyLines, `${padding}${close}`];
   }
 
   // Text, alone or beside other nodes, holds to the tags around it. When it
   // pushes the opening line past the width, several attributes wrap instead.
   const content = withScopeLocals(context, node.slotScope ?? [], () =>
-    renderSiblings(children, `${path}.children`, indent + 1, context)
+    renderSiblings(children, `${path}.children`, indent + 1, context),
   );
   if (fits(`${padding}${open}`)) {
     const lines = wrapChildren(
       [`${padding}${open}`],
       content,
-      `${padding}${close}`
+      `${padding}${close}`,
     );
     if (fits(lines[0]) || parts.length < 2) {
       return lines;
     }
   }
-  return wrapChildren(multilineOpen('>'), content, `${padding}${close}`);
+  return wrapChildren(multilineOpen(">"), content, `${padding}${close}`);
 }
 
 /**
@@ -853,7 +970,7 @@ export function vueRemovesClass(node: ElementNode): boolean {
 function buildAttributeParts(
   node: ElementNode,
   path: string,
-  context: VueContext
+  context: VueContext,
 ): string[] {
   const override = node.extensions?.vue as VueNodeOverrides | undefined;
   // DOM properties bound on an intrinsic element, gathered into one object
@@ -868,8 +985,8 @@ function buildAttributeParts(
     textareaDefaultText(node, intrinsic, merged) === undefined
       ? merged
       : (Object.fromEntries(
-          Object.entries(merged).filter(([name]) => name !== 'defaultValue')
-        ) as Attributes)
+          Object.entries(merged).filter(([name]) => name !== "defaultValue"),
+        ) as Attributes),
   );
   const events = override?.events ?? node.events ?? [];
   // Named-slot references in each condition resolve to Vue's `$slots` presence
@@ -885,7 +1002,7 @@ function buildAttributeParts(
     condition: rewriteSlotReferences(
       conditional.condition,
       context.namedSlots,
-      vuePresence
+      vuePresence,
     )!,
   }));
 
@@ -893,12 +1010,17 @@ function buildAttributeParts(
   // call: the contributed literals are suppressed from the static class list
   // and the folded conditional classes from the conditional rendering. A
   // node whose class the override removes has no call (`vueRemovesClass`).
-  const runtimeCall = context.bemRuntimeCalls?.get(node);
+  const runtimeCall = context.classRuntimeCalls?.get(node);
   const runtimeCallExpression =
     runtimeCall === undefined
       ? undefined
-      : bemCallExpression(runtimeCall, context);
-  const contributedClasses = new Set(runtimeCall?.contributedClasses ?? []);
+      : classRuntimeCallExpression(runtimeCall, context);
+  // The classes the call stands for: the ones it computes, and the literal
+  // ones joined after it.
+  const contributedClasses = new Set([
+    ...(runtimeCall?.contributedClasses ?? []),
+    ...(runtimeCall?.trailingClasses ?? []),
+  ]);
   const foldedClasses = new Set(runtimeCall?.foldedConditionalClasses ?? []);
   // A conditional class the call already renders - folded into it, or a
   // contributed BEM class - is dropped from the conditional rendering.
@@ -912,7 +1034,7 @@ function buildAttributeParts(
             class: normalizeClassList(conditional.attributes.class).filter(
               (className) =>
                 !foldedClasses.has(className) &&
-                !contributedClasses.has(className)
+                !contributedClasses.has(className),
             ),
           },
         }));
@@ -930,6 +1052,13 @@ function buildAttributeParts(
     context.routedNode !== undefined && node === context.routedNode;
   const surfaceElement =
     context.surfaceElements?.has(node) === true || routedElement;
+  // A marked root of a component with no passthrough root binds `$attrs`
+  // after everything of its own instead (see fallthroughElements).
+  const fallthroughElement =
+    !surfaceElement &&
+    (context.fallthroughElements?.has(node) === true ||
+      (node.children !== undefined &&
+        context.fallthroughFragmentChildren?.has(node.children) === true));
   // Whether a consumer attribute of this name lands on this element's share:
   // a declared prop never reaches either.
   const inShare = (name: string): boolean =>
@@ -952,33 +1081,63 @@ function buildAttributeParts(
           [
             ...Object.entries(attributes).filter(
               ([, value]) =>
-                isExpressionBinding(value) || typeof value === 'string'
+                isExpressionBinding(value) || typeof value === "string",
             ),
             ...conditionals.flatMap((conditional) =>
-              Object.entries(conditional.attributes)
+              Object.entries(conditional.attributes),
             ),
           ]
             .filter(
-              ([name, value]) => value !== undefined && joinsTokenList(name)
+              ([name, value]) => value !== undefined && joinsTokenList(name),
             )
             .map(([name]) => camelizePropName(name))
-            .filter((camelCase) => !camelCase.includes('-'))
+            .filter((camelCase) => !camelCase.includes("-")),
         ),
       ]
     : [];
-  if (context.routedNode === undefined && joinedCamelCase.length > 0) {
+  // The node's class passes through its class list function where it
+  // carries the declaring extension's classes beside a class decided when
+  // the component runs: a condition-gated class of the extension, an
+  // expression class, or, on a surface element, the consumer's class. An
+  // override's class replaces the node's, so it is written as the override
+  // spells it. A node spreading `rest` is no different from the other
+  // targets here: only an expression entry reading the consumer's class
+  // (`consumerClass(rest)`) brings it into the call.
+  const takesConsumerClass = surfaceElement && inShare("class");
+  const authoredClass = attributes.class as Attributes["class"] | undefined;
+  const classListFunction =
+    override?.attributes?.class !== undefined
+      ? undefined
+      : classListFunctionCallFor(
+          context.classListFunction,
+          node,
+          normalizeClassList(authoredClass).filter(
+            (className) => !contributedClasses.has(className),
+          ),
+          classConditionals,
+          classExpressions(authoredClass).length + (takesConsumerClass ? 1 : 0),
+        );
+  // A surface element whose class passes through the function hands the
+  // consumer's class to the call, so the class stays out of the spread,
+  // which would join it to the call's result again.
+  const classThroughFunction =
+    classListFunction !== undefined && takesConsumerClass;
+  const omitted = classThroughFunction
+    ? [...joinedCamelCase, "class"]
+    : joinedCamelCase;
+  if (context.routedNode === undefined && omitted.length > 0) {
     context.usesConsumerAttributes = true;
   }
   // With a routed element the root and that element each bind their share of
   // `$attrs`, in the place `$attrs` takes; a root without one binds the whole
-  // of it, through the same helper when a joined spelling stays out.
+  // of it, through the same helper when a name stays out.
   const attributesBinding =
-    context.routedNode === undefined && joinedCamelCase.length === 0
+    context.routedNode === undefined && omitted.length === 0
       ? 'v-bind="$attrs"'
-      : `v-bind="${CONSUMER_ATTRIBUTES}($attrs, '${routedElement ? 'routed' : 'root'}'${
-          joinedCamelCase.length === 0
-            ? ''
-            : `, [${joinedCamelCase.map(quoteSingle).join(', ')}]`
+      : `v-bind="${CONSUMER_ATTRIBUTES}($attrs, '${routedElement ? "routed" : "root"}'${
+          omitted.length === 0
+            ? ""
+            : `, [${omitted.map(quoteSingle).join(", ")}]`
         })"`;
   // A node spreading `rest` binds its listeners after its spreads too, so the
   // consumer's handler runs first; its class and style move before the
@@ -986,7 +1145,7 @@ function buildAttributeParts(
   const spreadsRest =
     !surfaceElement &&
     context.declaresRest === true &&
-    nodeSpreads(attributes).includes('rest');
+    nodeSpreads(attributes).includes("rest");
   // Whether an event composes with a consumer handler the spread carries.
   const composes = (event: EventDefinition): boolean => {
     const key = consumerListenerKey(event);
@@ -1005,34 +1164,49 @@ function buildAttributeParts(
   }
   parts.push(
     ...nodeSpreads(attributes).map(
-      (expression) => `v-bind=${directiveValue(expression)}`
-    )
+      (expression) => `v-bind=${directiveValue(expression)}`,
+    ),
   );
   // A class leads the authored attributes, where hand-written markup puts it.
   const attributesStart = parts.length;
   let classRendered = false;
+  // The consumer's class as Vue hands it to a surface element. It may be
+  // a string, an array or an object, as an expression class may, so each
+  // is read through `normalizeClass`.
+  const consumerClass = classThroughFunction
+    ? "normalizeClass($attrs.class)"
+    : undefined;
+  if (
+    classListFunction !== undefined &&
+    (consumerClass !== undefined || classExpressions(authoredClass).length > 0)
+  ) {
+    context.usesNormalizeClass = true;
+  }
 
   for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || name === '$spread') {
+    if (value === undefined || name === "$spread") {
       continue;
     }
-    if (name === 'class') {
-      const classValue = value as Attributes['class'];
+    if (name === "class") {
+      const classValue = value as Attributes["class"];
       const staticClasses = normalizeClassList(classValue).filter(
-        (className) => !contributedClasses.has(className)
+        (className) => !contributedClasses.has(className),
       );
       parts.push(
         ...classParts(
           staticClasses,
           classConditionals,
           classExpressions(classValue),
-          runtimeCallExpression
-        )
+          runtimeCallExpression,
+          context.classReference,
+          classListFunction,
+          consumerClass,
+        ),
       );
       classRendered = true;
-    } else if (name === 'style') {
+    } else if (name === "style") {
       parts.push(
-        ...styleParts(value as NestedStyleObject, context.stylingInline)
+        ...styleParts(value as NestedStyleObject, context.stylingInline),
       );
     } else if (isExpressionBinding(value)) {
       // On a surface element an authored value that resolves to nothing
@@ -1044,8 +1218,8 @@ function buildAttributeParts(
         rewriteSlotReferences(
           value.$expression.trim(),
           context.namedSlots,
-          vuePresence
-        )
+          vuePresence,
+        ),
       );
       const fallsBack = surfaceElement && inShare(name);
       // An id list the surface sets keeps its ids and gains the consumer's.
@@ -1065,22 +1239,22 @@ function buildAttributeParts(
       parts.push(
         reflected === undefined
           ? `:${name}=${directiveValue(expression)}`
-          : reflectedBinding(reflected, expression)
+          : reflectedBinding(reflected, expression),
       );
-    } else if (typeof value === 'string' && joinsTokenList(name)) {
+    } else if (typeof value === "string" && joinsTokenList(name)) {
       // A static id list on the surface joins the consumer's too.
       context.usesAuthoredAndConsumer = true;
       parts.push(
-        `:${name}=${directiveValue(`${AUTHORED_AND_CONSUMER}(${quoteSingle(value)}, $attrs, ${consumerSpellings(name)})`)}`
+        `:${name}=${directiveValue(`${AUTHORED_AND_CONSUMER}(${quoteSingle(value)}, $attrs, ${consumerSpellings(name)})`)}`,
       );
     } else {
       // A static default is the attribute it reflects, written as such.
       const attribute = reflectedAttribute(node, intrinsic, name) ?? name;
-      if (typeof value === 'boolean') {
+      if (typeof value === "boolean") {
         if (value) {
           parts.push(attribute);
         }
-      } else if (typeof value === 'number') {
+      } else if (typeof value === "number") {
         parts.push(`:${attribute}="${value}"`);
       } else {
         // A directive an override writes as a plain attribute (`':title':
@@ -1097,17 +1271,25 @@ function buildAttributeParts(
     parts.splice(
       attributesStart,
       0,
-      ...classParts([], classConditionals, [], runtimeCallExpression)
+      ...classParts(
+        [],
+        classConditionals,
+        [],
+        runtimeCallExpression,
+        context.classReference,
+        classListFunction,
+        consumerClass,
+      ),
     );
   }
 
   for (const conditional of conditionals) {
     for (const [name, value] of Object.entries(conditional.attributes)) {
-      if (name === 'class' || name === 'style' || value === undefined) {
+      if (name === "class" || name === "style" || value === undefined) {
         continue;
       }
       const expression = `${conditional.condition} ? ${conditionalValueExpression(
-        value as AttributeValue
+        value as AttributeValue,
       )} : undefined`;
       if (intrinsic && DOM_PROPERTIES.has(name)) {
         domProperties.push(`${name}: ${expression}`);
@@ -1118,7 +1300,7 @@ function buildAttributeParts(
         // which stands alone while the condition is false.
         context.usesAuthoredAndConsumer = true;
         parts.push(
-          `:${name}=${directiveValue(`${AUTHORED_AND_CONSUMER}(${expression}, $attrs, ${consumerSpellings(name)})`)}`
+          `:${name}=${directiveValue(`${AUTHORED_AND_CONSUMER}(${expression}, $attrs, ${consumerSpellings(name)})`)}`,
         );
         continue;
       }
@@ -1126,7 +1308,7 @@ function buildAttributeParts(
       parts.push(
         reflected === undefined
           ? `:${name}=${directiveValue(expression)}`
-          : reflectedBinding(reflected, expression)
+          : reflectedBinding(reflected, expression),
       );
     }
   }
@@ -1134,12 +1316,24 @@ function buildAttributeParts(
   if (domProperties.length > 0) {
     context.usesDefinedProperties = true;
     parts.push(
-      `v-bind=${directiveValue(`${DEFINED_PROPERTIES}({ ${domProperties.join(', ')} })`)}`
+      `v-bind=${directiveValue(`${DEFINED_PROPERTIES}({ ${domProperties.join(", ")} })`)}`,
     );
   }
 
   const target = context.plan.get(node);
-  if (target?.generatedNodeValue !== undefined) {
+  if (
+    target?.generatedNodeValue !== undefined &&
+    surfaceElement &&
+    inShare(GENERATED_NODE_ATTRIBUTE)
+  ) {
+    // A surface's marker joins the one a composing component marks its
+    // reference with, the consumer's first, so each component's rule still
+    // matches its own token.
+    context.usesConsumerAndAuthored = true;
+    parts.push(
+      `:${GENERATED_NODE_ATTRIBUTE}=${directiveValue(`${CONSUMER_AND_AUTHORED}(${quoteSingle(target.generatedNodeValue)}, $attrs, ${quoteSingle(GENERATED_NODE_ATTRIBUTE)})`)}`,
+    );
+  } else if (target?.generatedNodeValue !== undefined && !fallthroughElement) {
     parts.push(`${GENERATED_NODE_ATTRIBUTE}="${target.generatedNodeValue}"`);
   }
 
@@ -1155,8 +1349,8 @@ function buildAttributeParts(
       // an element none for an event Vue types no listener for.
       (event) =>
         (override?.tag === undefined && isDynamicTag(node.tag)) ||
-        (intrinsic && !isTypedElementEvent(event))
-    )
+        (intrinsic && !isTypedElementEvent(event)),
+    ),
   );
   if (events.some(composes)) {
     context.usesUnlessDefaultPrevented = true;
@@ -1165,17 +1359,48 @@ function buildAttributeParts(
     context.usesInvokeHandler = true;
   }
 
+  if (fallthroughElement) {
+    // Where Vue's fallthrough would merge the consumer's attributes: after
+    // the element's own, so the consumer's class follows the element's, its
+    // style wins per property, its listeners run after the element's and its
+    // other attributes replace the element's. The marker comes last, the
+    // consumer's joined before the element's own, so neither rule is lost.
+    if (parts.some((part) => SPREAD_PART.test(part))) {
+      // Vue takes one object binding per element, so a root spreading
+      // objects of its own folds its attributes, spreads and `$attrs` into
+      // one `mergeProps` in their order: its attributes still win over its
+      // spreads, and the consumer's over both.
+      parts.splice(
+        0,
+        parts.length,
+        ...foldedWithAttributes(
+          mergeSpreads(parts, context),
+          context,
+          intrinsic ? "element" : "component",
+        ),
+      );
+    } else {
+      parts.push('v-bind="$attrs"');
+    }
+    if (target?.generatedNodeValue !== undefined) {
+      context.usesConsumerAndAuthored = true;
+      parts.push(
+        `:${GENERATED_NODE_ATTRIBUTE}=${directiveValue(`${CONSUMER_AND_AUTHORED}(${quoteSingle(target.generatedNodeValue)}, $attrs, ${quoteSingle(GENERATED_NODE_ATTRIBUTE)})`)}`,
+      );
+    }
+  }
+
   if (surfaceElement || spreadsRest) {
     // The element's own class and style lead `$attrs` (or a `rest` spread)
     // too: Vue merges both whatever the order, so the own class comes first
     // as on the other targets and the consumer's style, applied after, wins
     // per property.
     const ownClassAndStyle = parts.filter((part) =>
-      /^:?(class|style)=/.test(part)
+      /^:?(class|style)=/.test(part),
     );
     const rest = parts.filter((part) => !/^:?(class|style)=/.test(part));
     const attributesAt = rest.indexOf(
-      surfaceElement ? attributesBinding : `v-bind=${directiveValue('rest')}`
+      surfaceElement ? attributesBinding : `v-bind=${directiveValue("rest")}`,
     );
     if (attributesAt === -1) {
       return parts;
@@ -1185,8 +1410,34 @@ function buildAttributeParts(
       parts.length,
       ...rest.slice(0, attributesAt),
       ...ownClassAndStyle,
-      ...rest.slice(attributesAt)
+      ...rest.slice(attributesAt),
     );
+  }
+
+  // A node spreading `withoutClass(rest)` beside a `consumerClass(rest)`
+  // class entry binds its own style before that spread, as a node spreading
+  // `rest` does, so the consumer's style the spread carries wins per
+  // property. Its class stays where it is: the spread carries none.
+  if (
+    !surfaceElement &&
+    !spreadsRest &&
+    context.declaresRest === true &&
+    mergesConsumerStyle(attributes)
+  ) {
+    const isStyle = (part: string) => /^:?style=/.test(part);
+    const others = parts.filter((part) => !isStyle(part));
+    const spreadAt = others.findIndex((part) =>
+      /^v-bind="withoutClass\s*\(\s*rest\s*\)"$/.test(part),
+    );
+    if (spreadAt !== -1) {
+      parts.splice(
+        0,
+        parts.length,
+        ...others.slice(0, spreadAt),
+        ...parts.filter(isStyle),
+        ...others.slice(spreadAt),
+      );
+    }
   }
 
   return parts;
@@ -1203,32 +1454,153 @@ function buildAttributeParts(
  * in array order, then expression classes) is applied; a conditional class
  * is dropped when a static class carries it, and one repeated across
  * conditional entries applies whenever any of its conditions holds.
+ *
+ * A class the `classReference` reads from the component's class scope is
+ * written as that expression, as an entry of the `:class` array: a
+ * condition-gated one guarded by its condition
+ * (`isActive ? $style['active'] : ''`), and a static one leading the
+ * binding, where the node's other static classes join it as string entries
+ * so the authored order holds.
+ *
+ * With a `classListFunction` call, the classes of the declaring extension
+ * and the run-time sources are the arguments of one call of it, in the same
+ * order (`:class="twMerge('h-9 px-4', normalizeClass($attrs.class))"`): an
+ * expression class and the `consumerClass`, which Vue would otherwise join
+ * by itself, are read through `normalizeClass`, since either may be an
+ * array or an object. Every other literal class is joined in front of the
+ * call's result, in its own order, where the function cannot drop it: the
+ * unconditional ones as the static attribute, the rest as entries of the
+ * binding's array before the call.
  */
 function classParts(
   staticClasses: string[],
   conditionals: ConditionalAttributes[],
   expressionClasses: string[],
-  runtimeCall?: string
+  runtimeCall?: string,
+  classReference: ClassReference = PLAIN_CLASS_REFERENCE,
+  classListFunction?: ClassListFunctionCall,
+  consumerClass?: string,
 ): string[] {
+  if (classListFunction !== undefined) {
+    const source = (classes: string[]): string[] =>
+      classRuns(classes, classReference).map((run) =>
+        run.kind === "reference"
+          ? run.expression
+          : classStringLiteral(run.text, {
+              allowDoubleQuote: false,
+            }).replace(/&(?=[A-Za-z0-9#])/g, "&amp;"),
+      );
+    const gated = (group: {
+      conditions: string[];
+      classes: string[];
+    }): string[] =>
+      source(group.classes).map(
+        (classes) =>
+          `${joinConditions(group.conditions).trim()} ? ${classes} : ''`,
+      );
+    const call = formatClassListFunctionCall(classListFunction.name, [
+      ...source(classListFunction.argumentClasses),
+      ...classListFunction.argumentGroups.flatMap(gated),
+      ...expressionClasses.map(
+        (expression) => `normalizeClass(${expression.trim()})`,
+      ),
+      ...(consumerClass === undefined ? [] : [consumerClass]),
+    ]);
+    const outsideClasses = classListFunction.outsideClasses;
+    const staticAttribute =
+      outsideClasses.length > 0 &&
+      !referencesClass(outsideClasses, classReference);
+    const entries = [
+      ...(staticAttribute ? [] : source(outsideClasses)),
+      ...(runtimeCall === undefined ? [] : [runtimeCall.trim()]),
+      ...classListFunction.outsideGroups.flatMap(gated),
+      call,
+    ];
+    return [
+      ...(staticAttribute
+        ? [`class=${quoteClassAttributeValue(outsideClasses.join(" "))}`]
+        : []),
+      `:class=${directiveValue(entries.length === 1 ? call : `[${entries.join(", ")}]`)}`,
+    ];
+  }
   const parts: string[] = [];
-  if (staticClasses.length > 0) {
-    parts.push(`class=${quoteClassAttributeValue(staticClasses.join(' '))}`);
+  // The static classes as entries of the binding, when one of them is read
+  // from the class scope; otherwise they are the static attribute.
+  const staticEntries = referencesClass(staticClasses, classReference)
+    ? classRuns(staticClasses, classReference).map((run) =>
+        run.kind === "reference"
+          ? run.expression
+          : classStringLiteral(run.text, {
+              allowDoubleQuote: false,
+            }).replace(/&(?=[A-Za-z0-9#])/g, "&amp;"),
+      )
+    : [];
+  if (staticClasses.length > 0 && staticEntries.length === 0) {
+    parts.push(`class=${quoteClassAttributeValue(staticClasses.join(" "))}`);
   }
 
   // A conditional class repeated across entries is one key whose value
   // joins its conditions, so it applies whenever any of them holds.
   // A key that needs a template literal is written as a computed key.
-  const entries = groupConditionalClasses(conditionals, staticClasses).map(
-    (group) => {
-      const literal = classStringLiteral(group.classes.join(' '), {
-        allowDoubleQuote: false,
-      });
-      const key = literal.startsWith('`') ? `[${literal}]` : literal;
-      return `${key.replace(/&(?=[A-Za-z0-9#])/g, '&amp;')}: ${joinConditions(
-        group.conditions
-      ).trim()}`;
-    }
+  const objectEntry = (text: string, condition: string): string => {
+    const literal = classStringLiteral(text, { allowDoubleQuote: false });
+    const key = literal.startsWith("`") ? `[${literal}]` : literal;
+    return `${key.replace(/&(?=[A-Za-z0-9#])/g, "&amp;")}: ${condition}`;
+  };
+  const groups = groupConditionalClasses(conditionals, staticClasses).map(
+    (group) => ({
+      condition: joinConditions(group.conditions).trim(),
+      classes: group.classes,
+    }),
   );
+  const entries = groups.map((group) =>
+    objectEntry(group.classes.join(" "), group.condition),
+  );
+
+  if (
+    staticEntries.length > 0 ||
+    groups.some((group) => referencesClass(group.classes, classReference))
+  ) {
+    // A class read from the class scope is an entry of its own, guarded by
+    // its condition: a lookup may be typed as possibly absent, which an
+    // object's computed key does not accept. Plain classes between them
+    // keep the object form, so the conditional classes hold their order.
+    const conditionalEntries: string[] = [];
+    let plain: string[] = [];
+    const flush = (): void => {
+      if (plain.length > 0) {
+        conditionalEntries.push(`{ ${plain.join(", ")} }`);
+        plain = [];
+      }
+    };
+    for (const group of groups) {
+      for (const run of classRuns(group.classes, classReference)) {
+        if (run.kind === "plain") {
+          plain.push(objectEntry(run.text, group.condition));
+        } else {
+          flush();
+          conditionalEntries.push(
+            `${group.condition} ? ${run.expression} : ''`,
+          );
+        }
+      }
+    }
+    flush();
+    const bindingEntries = [
+      ...staticEntries,
+      ...(runtimeCall === undefined ? [] : [runtimeCall.trim()]),
+      ...conditionalEntries,
+      ...expressionClasses.map((expression) => expression.trim()),
+    ];
+    parts.push(
+      `:class=${directiveValue(
+        bindingEntries.length === 1
+          ? bindingEntries[0]
+          : `[${bindingEntries.join(", ")}]`,
+      )}`,
+    );
+    return parts;
+  }
 
   // The runtime call leads the `:class` binding (a non-empty string, no falsy
   // guard); a lone call binds directly, otherwise it joins the array form.
@@ -1236,29 +1608,29 @@ function classParts(
     if (expressionClasses.length > 0) {
       const bindingEntries: string[] = [];
       if (entries.length > 0) {
-        bindingEntries.push(`{ ${entries.join(', ')} }`);
+        bindingEntries.push(`{ ${entries.join(", ")} }`);
       }
       bindingEntries.push(
-        ...expressionClasses.map((expression) => expression.trim())
+        ...expressionClasses.map((expression) => expression.trim()),
       );
-      parts.push(`:class=${directiveValue(`[${bindingEntries.join(', ')}]`)}`);
+      parts.push(`:class=${directiveValue(`[${bindingEntries.join(", ")}]`)}`);
     } else if (entries.length > 0) {
-      parts.push(`:class=${directiveValue(`{ ${entries.join(', ')} }`)}`);
+      parts.push(`:class=${directiveValue(`{ ${entries.join(", ")} }`)}`);
     }
     return parts;
   }
 
   const bindingEntries: string[] = [runtimeCall.trim()];
   if (entries.length > 0) {
-    bindingEntries.push(`{ ${entries.join(', ')} }`);
+    bindingEntries.push(`{ ${entries.join(", ")} }`);
   }
   bindingEntries.push(
-    ...expressionClasses.map((expression) => expression.trim())
+    ...expressionClasses.map((expression) => expression.trim()),
   );
   if (bindingEntries.length === 1) {
     parts.push(`:class=${directiveValue(bindingEntries[0])}`);
   } else {
-    parts.push(`:class=${directiveValue(`[${bindingEntries.join(', ')}]`)}`);
+    parts.push(`:class=${directiveValue(`[${bindingEntries.join(", ")}]`)}`);
   }
   return parts;
 }
@@ -1274,7 +1646,7 @@ function classParts(
  */
 function styleParts(
   style: NestedStyleObject,
-  stylingInline: boolean
+  stylingInline: boolean,
 ): string[] {
   const wholeExpression = wholeStyleExpression(style);
   const parts: string[] = [];
@@ -1287,12 +1659,12 @@ function styleParts(
   }
   const entries: string[] = [];
   for (const [property, value] of Object.entries(style)) {
-    if (property === '$expression') {
+    if (property === "$expression") {
       continue;
     }
     if (isExpressionBinding(value)) {
       entries.push(
-        `${stylePropertyKey(property)}: ${value.$expression.trim()}`
+        `${stylePropertyKey(property)}: ${value.$expression.trim()}`,
       );
     }
   }
@@ -1301,12 +1673,12 @@ function styleParts(
   // with later winning.
   if (wholeExpression !== undefined && entries.length > 0) {
     parts.push(
-      `:style=${directiveValue(`[${wholeExpression.trim()}, { ${entries.join(', ')} }]`)}`
+      `:style=${directiveValue(`[${wholeExpression.trim()}, { ${entries.join(", ")} }]`)}`,
     );
   } else if (wholeExpression !== undefined) {
     parts.push(`:style=${directiveValue(wholeExpression)}`);
   } else if (entries.length > 0) {
-    parts.push(`:style=${directiveValue(`{ ${entries.join(', ')} }`)}`);
+    parts.push(`:style=${directiveValue(`{ ${entries.join(", ")} }`)}`);
   }
   return parts;
 }
@@ -1316,7 +1688,7 @@ function styleParts(
  * quoted keys; everything else converts to the camelCase style property.
  */
 function stylePropertyKey(property: string): string {
-  if (property.startsWith('--')) {
+  if (property.startsWith("--")) {
     return quoteSingle(property);
   }
   return toCamelCaseProperty(property);
@@ -1325,7 +1697,7 @@ function stylePropertyKey(property: string): string {
 /** Converts a kebab-case CSS property name to its camelCase form. */
 function toCamelCaseProperty(propertyName: string): string {
   return propertyName.replace(/-([a-z])/g, (_, letter: string) =>
-    letter.toUpperCase()
+    letter.toUpperCase(),
   );
 }
 
@@ -1333,7 +1705,7 @@ function conditionalValueExpression(value: AttributeValue): string {
   if (isExpressionBinding(value)) {
     return value.$expression.trim();
   }
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return quoteSingle(value);
   }
   return String(value);
@@ -1347,11 +1719,11 @@ function conditionalValueExpression(value: AttributeValue): string {
  * an `undefined` value leaves the property unset, as React and Svelte do.
  */
 const DOM_PROPERTIES = new Set([
-  'checked',
-  'value',
-  'selected',
-  'indeterminate',
-  'muted',
+  "checked",
+  "value",
+  "selected",
+  "indeterminate",
+  "muted",
 ]);
 
 /**
@@ -1364,8 +1736,8 @@ const DOM_PROPERTIES = new Set([
  * state, which the user's input then takes over.
  */
 const REFLECTED_ATTRIBUTES: Record<string, Record<string, string>> = {
-  input: { defaultChecked: 'checked', defaultValue: 'value' },
-  option: { defaultSelected: 'selected' },
+  input: { defaultChecked: "checked", defaultValue: "value" },
+  option: { defaultSelected: "selected" },
 };
 
 /**
@@ -1373,7 +1745,7 @@ const REFLECTED_ATTRIBUTES: Record<string, Record<string, string>> = {
  * value. Vue writes any bound value other than `null` and `undefined` with
  * `.attr`, `false` as `checked="false"`, which checks the input.
  */
-const BOOLEAN_REFLECTED_ATTRIBUTES = new Set(['checked', 'selected']);
+const BOOLEAN_REFLECTED_ATTRIBUTES = new Set(["checked", "selected"]);
 
 /**
  * A default-value property bound as the attribute it reflects:
@@ -1401,7 +1773,7 @@ const IDENTIFIER_PATH = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
  */
 const optionSelections = new WeakMap<
   ElementNode,
-  { name: 'defaultSelected' | 'selected'; value: AttributeValue }
+  { name: "defaultSelected" | "selected"; value: AttributeValue }
 >();
 
 /**
@@ -1421,31 +1793,31 @@ const optionSelections = new WeakMap<
 function selectDefaults(
   node: ElementNode,
   intrinsic: boolean,
-  attributes: Attributes
+  attributes: Attributes,
 ): Attributes {
   if (!intrinsic) {
     return attributes;
   }
-  if (node.tag === 'option') {
+  if (node.tag === "option") {
     const selected = optionSelections.get(node);
     return selected === undefined
       ? attributes
       : { ...attributes, [selected.name]: selected.value };
   }
-  if (node.tag !== 'select') {
+  if (node.tag !== "select") {
     return attributes;
   }
   const defaultValue = attributes.defaultValue as AttributeValue | undefined;
   if (defaultValue === undefined) {
     const value = attributes.value as AttributeValue | undefined;
     return isExpressionBinding(value) ||
-      typeof value === 'string' ||
-      typeof value === 'number'
+      typeof value === "string" ||
+      typeof value === "number"
       ? withOptionSelections(node, value, attributes)
       : attributes;
   }
   const rest = Object.fromEntries(
-    Object.entries(attributes).filter(([name]) => name !== 'defaultValue')
+    Object.entries(attributes).filter(([name]) => name !== "defaultValue"),
   ) as Attributes;
   const authored = rest.value as AttributeValue | undefined;
   if (authored === undefined) {
@@ -1453,20 +1825,20 @@ function selectDefaults(
     for (const [option, value] of selectedOptions(node, defaultValue, {
       multiple: multiple !== undefined && multiple !== false,
     })) {
-      optionSelections.set(option, { name: 'defaultSelected', value });
+      optionSelections.set(option, { name: "defaultSelected", value });
     }
     return rest;
   }
   if (isExpressionBinding(authored)) {
     const fallback = isExpressionBinding(defaultValue)
       ? `(${defaultValue.$expression.trim()})`
-      : typeof defaultValue === 'string'
-        ? `'${defaultValue.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+      : typeof defaultValue === "string"
+        ? `'${defaultValue.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`
         : String(defaultValue);
     return withOptionSelections(
       node,
       { $expression: `(${authored.$expression.trim()}) ?? ${fallback}` },
-      rest
+      rest,
     );
   }
   return rest;
@@ -1484,7 +1856,7 @@ function selectDefaults(
 function withOptionSelections(
   select: ElementNode,
   value: ExpressionBinding | string | number,
-  attributes: Attributes
+  attributes: Attributes,
 ): Attributes {
   const multiple = attributes.multiple as AttributeValue | undefined;
   const listed = multiple !== undefined && multiple !== false;
@@ -1493,7 +1865,7 @@ function withOptionSelections(
     multiple: listed,
   })) {
     optionSelections.set(option, {
-      name: property ? 'selected' : 'defaultSelected',
+      name: property ? "selected" : "defaultSelected",
       value: selected,
     });
   }
@@ -1502,7 +1874,7 @@ function withOptionSelections(
   }
   if (!isExpressionBinding(multiple)) {
     return Object.fromEntries(
-      Object.entries(attributes).filter(([name]) => name !== 'value')
+      Object.entries(attributes).filter(([name]) => name !== "value"),
     ) as Attributes;
   }
   return {
@@ -1530,9 +1902,9 @@ function selectOperand(expression: string): string {
 function textareaDefaultText(
   node: ElementNode,
   intrinsic: boolean,
-  attributes: Attributes
+  attributes: Attributes,
 ): TextNode | undefined {
-  if (!intrinsic || node.tag !== 'textarea') {
+  if (!intrinsic || node.tag !== "textarea") {
     return undefined;
   }
   const defaultValue = attributes.defaultValue as AttributeValue | undefined;
@@ -1540,8 +1912,8 @@ function textareaDefaultText(
     return undefined;
   }
   return isExpressionBinding(defaultValue)
-    ? { type: 'text', expression: defaultValue.$expression.trim() }
-    : { type: 'text', content: String(defaultValue) };
+    ? { type: "text", expression: defaultValue.$expression.trim() }
+    : { type: "text", content: String(defaultValue) };
 }
 
 /** Whether an element renders as the literal HTML element its tag names. */
@@ -1549,7 +1921,7 @@ function isIntrinsicElement(node: ElementNode): boolean {
   const override = node.extensions?.vue as VueNodeOverrides | undefined;
   return (
     override?.tag === undefined &&
-    typeof node.tag === 'string' &&
+    typeof node.tag === "string" &&
     /^[a-z]/.test(node.tag)
   );
 }
@@ -1557,9 +1929,9 @@ function isIntrinsicElement(node: ElementNode): boolean {
 function reflectedAttribute(
   node: ElementNode,
   intrinsic: boolean,
-  name: string
+  name: string,
 ): string | undefined {
-  if (!intrinsic || typeof node.tag !== 'string') {
+  if (!intrinsic || typeof node.tag !== "string") {
     return undefined;
   }
   return REFLECTED_ATTRIBUTES[node.tag]?.[name];
@@ -1574,7 +1946,7 @@ function consumerSpellings(name: string): string {
   const camelCase = camelizePropName(name);
   return [name, ...(camelCase === name ? [] : [camelCase])]
     .map(quoteSingle)
-    .join(', ');
+    .join(", ");
 }
 
 /**
@@ -1582,13 +1954,13 @@ function consumerSpellings(name: string): string {
  * (`handle: 'routed'`), exposed as the component's `$el` and, typed after
  * the routed tag, as `element`.
  */
-export const ROUTED_ELEMENT = 'routedElement';
+export const ROUTED_ELEMENT = "routedElement";
 
 /** The generated directive that records the routed element. */
-export const ROUTED_ELEMENT_DIRECTIVE_NAME = 'vRoutedElement';
+export const ROUTED_ELEMENT_DIRECTIVE_NAME = "vRoutedElement";
 
 /** The directive as the routed element's template writes it. */
-const ROUTED_ELEMENT_DIRECTIVE = 'v-routed-element';
+const ROUTED_ELEMENT_DIRECTIVE = "v-routed-element";
 
 /**
  * The routed handle's declarations, as `<script setup>` writes them: the
@@ -1604,40 +1976,40 @@ const ROUTED_ELEMENT_DIRECTIVE = 'v-routed-element';
  */
 export function routedElementDeclaration(
   elementType: string,
-  exposes = true
+  exposes = true,
 ): string {
   return [
     `const ${ROUTED_ELEMENT} = shallowRef<${elementType} | null>(null);`,
     `const ${ROUTED_ELEMENT_DIRECTIVE_NAME} = {`,
     `  mounted(element: ${elementType}): void {`,
     `    ${ROUTED_ELEMENT}.value = element;`,
-    '  },',
+    "  },",
     `  unmounted(element: ${elementType}): void {`,
     `    if (${ROUTED_ELEMENT}.value === element) {`,
     `      ${ROUTED_ELEMENT}.value = null;`,
-    '    }',
-    '  },',
-    '};',
+    "    }",
+    "  },",
+    "};",
     ...(exposes
       ? [
           `defineExpose({ $el: ${ROUTED_ELEMENT}, element: ${ROUTED_ELEMENT} });`,
         ]
       : []),
-  ].join('\n');
+  ].join("\n");
 }
 
 /** The generated helper that leaves `undefined` properties out of an object. */
-export const DEFINED_PROPERTIES = 'definedProperties';
+export const DEFINED_PROPERTIES = "definedProperties";
 
 /** The `definedProperties` helper, as `<script setup>` declares it. */
 export function definedPropertiesDeclaration(): string {
   return [
     `function ${DEFINED_PROPERTIES}<T extends object>(properties: T): Partial<T> {`,
-    '  return Object.fromEntries(',
-    '    Object.entries(properties).filter(([, propertyValue]) => propertyValue !== undefined)',
-    '  ) as Partial<T>;',
-    '}',
-  ].join('\n');
+    "  return Object.fromEntries(",
+    "    Object.entries(properties).filter(([, propertyValue]) => propertyValue !== undefined)",
+    "  ) as Partial<T>;",
+    "}",
+  ].join("\n");
 }
 
 /** Matches one `v-bind="<expression>"` object spread. */
@@ -1651,12 +2023,12 @@ const SPREAD_PART = /^v-bind=(["'])(.*)\1$/s;
  */
 function spreadsConsumerAttributes(
   expression: string,
-  context: VueContext
+  context: VueContext,
 ): boolean {
   return (
-    expression === '$attrs' ||
+    expression === "$attrs" ||
     expression.startsWith(`${CONSUMER_ATTRIBUTES}($attrs, `) ||
-    (expression === 'rest' && context.declaresRest === true)
+    (expression === "rest" && context.declaresRest === true)
   );
 }
 
@@ -1665,35 +2037,171 @@ function spreadsConsumerAttributes(
  * element or a `rest` node binds, and its `$spread`s - into one `v-bind`,
  * since Vue's compiler rejects a repeated attribute. The objects spread in
  * order, so a later one wins per key as separate spreads would; the merged
- * binding takes the first one's place. With the consumer's attributes among
- * them (`$attrs`, a `consumerAttributes($attrs, ...)` share or `rest`) the
- * merge goes through Vue's `mergeProps`, which joins the consumer's `class`,
- * `style` and listeners with a spread's rather than letting the spread
- * replace them.
+ * binding takes the first one's place. With the consumer's
+ * attributes among them (`$attrs`, a `consumerAttributes($attrs, ...)` share
+ * or `rest`) the merge goes through Vue's `mergeProps`, which joins the
+ * consumer's `class`, `style` and listeners with a spread's rather than
+ * letting the spread replace them.
  */
 function mergeSpreads(parts: string[], context: VueContext): string[] {
   const spreads = parts
     .map((part) => SPREAD_PART.exec(part))
     .filter((match): match is RegExpExecArray => match !== null)
     .map(([, quote, value]) =>
-      quote === '"' ? value.replace(/&quot;/g, '"') : value
+      quote === '"' ? value.replace(/&quot;/g, '"') : value,
     );
   if (spreads.length < 2) {
     return parts;
   }
   const mergesAttributes = spreads.some((expression) =>
-    spreadsConsumerAttributes(expression, context)
+    spreadsConsumerAttributes(expression, context),
   );
   if (mergesAttributes) {
     context.usesMergeProps = true;
   }
   const merged = `v-bind=${directiveValue(
     mergesAttributes
-      ? `mergeProps(${spreads.join(', ')})`
-      : `{ ${spreads.map((expression) => `...${expression}`).join(', ')} }`
+      ? `mergeProps(${spreads.map((expression) => spreadOperand(expression, context)).join(", ")})`
+      : `{ ${spreads.map((expression) => `...${expression}`).join(", ")} }`,
   )}`;
   const first = parts.findIndex((part) => SPREAD_PART.test(part));
   return parts.flatMap((part, index) =>
-    index === first ? [merged] : SPREAD_PART.test(part) ? [] : [part]
+    index === first ? [merged] : SPREAD_PART.test(part) ? [] : [part],
   );
+}
+
+/** Matches an attribute part an object binding can hold: a static
+ *  `name="value"`, a bare boolean `name`, or a bound `:name="expression"`,
+ *  with an `.attr` or `.prop` modifier. */
+const ATTRIBUTE_PART =
+  /^(:?)([A-Za-z_][\w:-]*?)(\.attr|\.prop)?(?:=(["'])(.*)\4)?$/s;
+
+/** Names an object binding does not take the place of. */
+const UNFOLDED_NAMES = new Set(["ref", "key", "is"]);
+
+/**
+ * Folds a fallthrough root's attributes, its own spreads and the consumer's
+ * `$attrs` into one `v-bind="mergeProps(...)"`, in the order the attributes
+ * and spreads were written, `$attrs` last: Vue merges `class`, `style` and
+ * listeners and lets a later object win per other key, as writing them on
+ * the element would. Listeners and directives stay on the element, ahead of
+ * the binding, so the root's listeners still run before the consumer's.
+ *
+ * @param parts - The element's attribute parts, its spreads merged into one.
+ * @param context - The render context, which records the `mergeProps` use.
+ * @returns The parts with the attributes and spreads folded into the binding.
+ */
+function foldedWithAttributes(
+  parts: readonly string[],
+  context: VueContext,
+  onto: "element" | "component",
+): string[] {
+  const kept: string[] = [];
+  const segments: string[] = [];
+  let entries: Array<[string, string[]]> | undefined;
+  const closeObject = (): void => {
+    if (entries === undefined) return;
+    segments.push(
+      `{ ${entries
+        .map(
+          ([key, values]) =>
+            `${quoteSingle(key)}: ${values.length === 1 ? values[0] : `[${values.join(", ")}]`}`,
+        )
+        .join(", ")} }`,
+    );
+    entries = undefined;
+  };
+  const decode = (quote: string, value: string): string =>
+    quote === '"' ? value.replace(/&quot;/g, '"') : value;
+  for (const part of parts) {
+    const spread = SPREAD_PART.exec(part);
+    if (spread !== null) {
+      closeObject();
+      segments.push(spreadOperand(decode(spread[1], spread[2]), context));
+      continue;
+    }
+    const attribute = ATTRIBUTE_PART.exec(part);
+    if (
+      attribute === null ||
+      attribute[2].startsWith("v-") ||
+      UNFOLDED_NAMES.has(attribute[2])
+    ) {
+      kept.push(part);
+      continue;
+    }
+    const [, bound, name, modifier, quote, value] = attribute;
+    const key =
+      modifier === ".attr"
+        ? `^${name}`
+        : modifier === ".prop"
+          ? `.${name}`
+          : name;
+    const expression =
+      quote === undefined || value === undefined
+        ? "''"
+        : bound === ":"
+          ? decode(quote, value)
+          : quoteSingle(decode(quote, value).replace(/&amp;/g, "&"));
+    entries ??= [];
+    const existing = entries.find(([entryKey]) => entryKey === key);
+    if (existing !== undefined) existing[1].push(expression);
+    else entries.push([key, [expression]]);
+  }
+  closeObject();
+  context.usesMergeProps = true;
+  context.usesConsumerListeners = true;
+  const isListener = (part: string): boolean => /^(?:@|v-on:)/.test(part);
+  return [
+    ...kept.filter((part) => !isListener(part)),
+    `v-bind=${directiveValue(`mergeProps(${[...segments, `${WITHOUT_CONSUMER_LISTENERS}($attrs)`].join(", ")})`)}`,
+    ...kept.filter(isListener),
+    `v-on=${directiveValue(`${CONSUMER_LISTENERS}($attrs, ${quoteSingle(onto)})`)}`,
+  ];
+}
+
+/** The generated helper that leaves the listeners out of `$attrs`. */
+export const WITHOUT_CONSUMER_LISTENERS = "withoutConsumerListeners";
+
+/** The generated helper that hands `$attrs`' listeners to `v-on`. */
+export const CONSUMER_LISTENERS = "consumerListeners";
+
+/**
+ * The two helpers a fallthrough root folding a spread of its own declares:
+ * `$attrs` without its listeners, which the root's one object binding takes,
+ * and its listeners keyed as `v-on`'s object form writes them back (a DOM
+ * event's name on an element, the emitted event on a component), which the
+ * root binds after its own, so the consumer's run last, as Vue's
+ * fallthrough runs them.
+ *
+ * @returns The TypeScript function declarations.
+ */
+export function consumerListenersDeclaration(): string {
+  return [
+    `function ${WITHOUT_CONSUMER_LISTENERS}(attributes: object): Record<string, unknown> {`,
+    "  return Object.fromEntries(Object.entries(attributes).filter(([name]) => !/^on[^a-z]/.test(name)));",
+    "}",
+    "",
+    `function ${CONSUMER_LISTENERS}(attributes: object, onto: 'element' | 'component'): Record<string, (...parameters: never[]) => unknown> {`,
+    "  const listeners: Record<string, (...parameters: never[]) => unknown> = {};",
+    "  for (const [name, handler] of Object.entries(attributes)) {",
+    "    const match = /^on([^a-z].*?)((?:Once|Passive|Capture)*)$/.exec(name);",
+    "    if (match === null) continue;",
+    "    const [, event = '', options = ''] = match;",
+    "    const key = onto === 'element' ? event.replace(/\\B([A-Z])/g, '-$1').toLowerCase() : event.charAt(0).toLowerCase() + event.slice(1);",
+    "    listeners[key + options] = handler as (...parameters: never[]) => unknown;",
+    "  }",
+    "  return listeners;",
+    "}",
+  ].join("\n");
+}
+
+/**
+ * A spread as an argument of `mergeProps`, which takes no `undefined`: a
+ * spread of an optional prop with no default stands for an empty object
+ * while the prop is left out, as `v-bind` alone treats it.
+ */
+function spreadOperand(expression: string, context: VueContext): string {
+  return context.optionalProps?.has(expression) === true
+    ? `${expression} ?? {}`
+    : expression;
 }

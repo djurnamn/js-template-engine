@@ -1,4 +1,4 @@
-import type { ElementNode, TemplateNode } from '@js-template-engine/types';
+import type { ElementNode, TemplateNode } from "@js-template-engine/types";
 
 /**
  * The element a fragment renders around its children in a framework
@@ -26,17 +26,17 @@ import type { ElementNode, TemplateNode } from '@js-template-engine/types';
  */
 export function fragmentWrapper(
   node: TemplateNode,
-  extensionKey: string
+  extensionKey: string,
 ): ElementNode | undefined {
-  if (node.type !== 'fragment') {
+  if (node.type !== "fragment") {
     return undefined;
   }
   const override = node.extensions?.[extensionKey];
-  if (typeof override?.tag !== 'string') {
+  if (typeof override?.tag !== "string") {
     return undefined;
   }
   return {
-    type: 'element',
+    type: "element",
     tag: override.tag,
     extensions: { [extensionKey]: override },
     children: node.children,

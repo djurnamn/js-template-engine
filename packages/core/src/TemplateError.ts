@@ -18,11 +18,11 @@ export class TemplateError extends Error {
 
   constructor(
     message: string,
-    nodePath = '',
-    errors?: readonly TemplateErrorDetail[]
+    nodePath = "",
+    errors?: readonly TemplateErrorDetail[],
   ) {
-    super(nodePath === '' ? message : `${message} (at ${nodePath})`);
-    this.name = 'TemplateError';
+    super(nodePath === "" ? message : `${message} (at ${nodePath})`);
+    this.name = "TemplateError";
     this.nodePath = nodePath;
     if (errors !== undefined) {
       this.errors = errors;
@@ -47,14 +47,14 @@ export interface TemplateErrorDetail {
  * @returns One detail per reported error.
  */
 export function templateErrorDetails(
-  error: TemplateError
+  error: TemplateError,
 ): readonly TemplateErrorDetail[] {
   if (error.errors !== undefined) {
     return error.errors;
   }
   const suffix = ` (at ${error.nodePath})`;
   const message =
-    error.nodePath !== '' && error.message.endsWith(suffix)
+    error.nodePath !== "" && error.message.endsWith(suffix)
       ? error.message.slice(0, -suffix.length)
       : error.message;
   return [{ message, nodePath: error.nodePath }];
@@ -70,7 +70,7 @@ export function templateErrorDetails(
  */
 export function throwTemplateErrors(
   errors: readonly TemplateErrorDetail[],
-  kind: string
+  kind: string,
 ): never {
   if (errors.length === 1) {
     throw new TemplateError(errors[0].message, errors[0].nodePath);
@@ -79,10 +79,10 @@ export function throwTemplateErrors(
     [
       `${errors.length} ${kind} errors:`,
       ...errors.map(({ message, nodePath }) =>
-        nodePath === '' ? `  ${message}` : `  ${message} (at ${nodePath})`
+        nodePath === "" ? `  ${message}` : `  ${message} (at ${nodePath})`,
       ),
-    ].join('\n'),
-    '',
-    errors
+    ].join("\n"),
+    "",
+    errors,
   );
 }

@@ -2,12 +2,12 @@ import type {
   ExposedBinding,
   NamedSlotContent,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 import {
   readExpressionIdentifiers,
   tokenizeExpression,
-} from './expression-scope';
+} from "./expression-scope";
 
 /** One runtime value a scoped slot exposes, in normalized form. */
 export interface NormalizedExposedBinding {
@@ -29,15 +29,15 @@ export interface NormalizedExposedBinding {
  * @returns The normalized bindings in declaration order.
  */
 export function normalizeExposes(
-  exposes: Record<string, ExposedBinding> | undefined
+  exposes: Record<string, ExposedBinding> | undefined,
 ): NormalizedExposedBinding[] {
   if (exposes === undefined) {
     return [];
   }
   return Object.entries(exposes).map(([name, binding]) =>
-    typeof binding === 'string'
+    typeof binding === "string"
       ? { name, value: binding }
-      : { name, value: binding.value, type: binding.type }
+      : { name, value: binding.value, type: binding.type },
   );
 }
 
@@ -65,7 +65,7 @@ export interface NormalizedNamedSlot {
  * @returns The normalized named slots in declaration order.
  */
 export function normalizeNamedSlots(
-  slots: Record<string, NamedSlotContent> | undefined
+  slots: Record<string, NamedSlotContent> | undefined,
 ): NormalizedNamedSlot[] {
   if (slots === undefined) {
     return [];
@@ -73,7 +73,7 @@ export function normalizeNamedSlots(
   return Object.entries(slots).map(([name, value]) =>
     Array.isArray(value)
       ? { name, content: value, slotScope: [] }
-      : { name, content: value.content, slotScope: value.slotScope ?? [] }
+      : { name, content: value.content, slotScope: value.slotScope ?? [] },
   );
 }
 
@@ -92,7 +92,7 @@ export function collectNamedSlotNames(nodes: TemplateNode[]): Set<string> {
   const visit = (children: TemplateNode[]): void => {
     for (const node of children) {
       switch (node.type) {
-        case 'slot':
+        case "slot":
           if (node.name !== undefined) {
             names.add(node.name);
           }
@@ -100,7 +100,7 @@ export function collectNamedSlotNames(nodes: TemplateNode[]): Set<string> {
             visit(node.fallback);
           }
           break;
-        case 'element':
+        case "element":
           if (node.children) {
             visit(node.children);
           }
@@ -108,15 +108,15 @@ export function collectNamedSlotNames(nodes: TemplateNode[]): Set<string> {
             visit(named.content);
           }
           break;
-        case 'fragment':
+        case "fragment":
           visit(node.children);
           break;
-        case 'conditional':
+        case "conditional":
           for (const branch of node.conditions) {
             visit(branch.children);
           }
           break;
-        case 'iteration':
+        case "iteration":
           visit(node.children);
           break;
         default:
@@ -161,7 +161,7 @@ export function collectNamedSlotNames(nodes: TemplateNode[]): Set<string> {
 export function rewriteSlotReferences(
   expression: string | undefined,
   namedSlots: ReadonlySet<string>,
-  toPresence: (slotName: string) => string
+  toPresence: (slotName: string) => string,
 ): string | undefined {
   if (expression === undefined || namedSlots.size === 0) {
     return expression;
@@ -184,7 +184,7 @@ export function rewriteSlotReferences(
         ? `${token.text}: ${presence}`
         : presence;
     })
-    .join('');
+    .join("");
 }
 
 /**
@@ -217,17 +217,17 @@ export interface SlotReferenceScope {
 export function withShadowedSlotNames<Result>(
   scope: SlotReferenceScope,
   names: ReadonlyArray<string | undefined>,
-  render: () => Result
+  render: () => Result,
 ): Result {
   const shadowed = names.filter(
-    (name): name is string => name !== undefined && scope.namedSlots.has(name)
+    (name): name is string => name !== undefined && scope.namedSlots.has(name),
   );
   if (shadowed.length === 0) {
     return render();
   }
   const enclosing = scope.namedSlots;
   scope.namedSlots = new Set(
-    [...enclosing].filter((name) => !shadowed.includes(name))
+    [...enclosing].filter((name) => !shadowed.includes(name)),
   );
   try {
     return render();

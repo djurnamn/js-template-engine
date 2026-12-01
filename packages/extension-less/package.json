@@ -1,0 +1,64 @@
+{
+  "name": "@js-template-engine/extension-less",
+  "version": "2.4.0",
+  "description": "Less extension for the JS Template Engine: writes a component's stylesheet as nested Less blocks that compile to the CSS the css language writes",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "clean": "rimraf dist",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
+  },
+  "dependencies": {
+    "@js-template-engine/core": "workspace:*",
+    "@js-template-engine/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "less": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "less": {
+      "optional": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djurnamn/js-template-engine.git",
+    "directory": "packages/extension-less"
+  },
+  "keywords": [
+    "js-template-engine",
+    "less",
+    "stylesheet",
+    "extension"
+  ],
+  "author": "Björn Djurnamn <bjorn@djurnamn.co>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/djurnamn/js-template-engine/issues"
+  },
+  "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/extension-less",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "rimraf": "^5.0.5",
+    "typescript": "^5.3.3",
+    "vitest": "^1.6.1",
+    "@types/less": "^3.0.8",
+    "less": "^4.9.1"
+  }
+}

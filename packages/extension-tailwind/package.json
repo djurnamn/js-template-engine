@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-tailwind",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Tailwind extension for the JS Template Engine: contributes utility classes to data-defined component templates",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -9,10 +9,23 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.js"
+    },
+    "./cva": {
+      "types": "./dist/cva.d.ts",
+      "import": "./dist/cva.js",
+      "require": "./dist/cva.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "cva": [
+        "./dist/cva.d.ts"
+      ]
     }
   },
   "files": [
     "dist",
+    "documentation",
     "README.md"
   ],
   "scripts": {
@@ -21,11 +34,20 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.type-check.json"
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
   },
   "dependencies": {
     "@js-template-engine/core": "workspace:*",
     "@js-template-engine/types": "workspace:^"
+  },
+  "peerDependencies": {
+    "tailwindcss": "^4.1.18"
+  },
+  "peerDependenciesMeta": {
+    "tailwindcss": {
+      "optional": true
+    }
   },
   "repository": {
     "type": "git",
@@ -45,7 +67,10 @@
   },
   "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/extension-tailwind",
   "devDependencies": {
+    "@js-template-engine/extension-css-modules": "workspace:^",
+    "@js-template-engine/extension-less": "workspace:^",
     "rimraf": "^5.0.5",
+    "tailwindcss": "4.3.5",
     "typescript": "^5.3.3",
     "vitest": "^1.6.1"
   }

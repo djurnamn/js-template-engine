@@ -2,15 +2,15 @@ import {
   isKeyEventModifier,
   KEY_EVENT_MODIFIER_KEYS,
   keyGuardStatement,
-} from '@js-template-engine/core';
-import { handlerCallStatement } from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core";
+import { handlerCallStatement } from "@js-template-engine/core/emitter";
 import type {
   EventDefinition,
   EventModifier,
   KeyEventModifier,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { expression } from './literals';
+import { expression } from "./literals";
 
 type NativeModifier = Exclude<EventModifier, KeyEventModifier>;
 
@@ -19,12 +19,12 @@ type NativeModifier = Exclude<EventModifier, KeyEventModifier>;
  * Svelte event modifiers.
  */
 const NATIVE_MODIFIERS: Record<NativeModifier, string> = {
-  prevent: 'preventDefault',
-  stop: 'stopPropagation',
-  self: 'self',
-  once: 'once',
-  capture: 'capture',
-  passive: 'passive',
+  prevent: "preventDefault",
+  stop: "stopPropagation",
+  self: "self",
+  once: "once",
+  capture: "capture",
+  passive: "passive",
 };
 
 /**
@@ -32,16 +32,16 @@ const NATIVE_MODIFIERS: Record<NativeModifier, string> = {
  * wrapper: listener options rather than handler statements.
  */
 const LISTENER_OPTION_MODIFIERS = new Set<EventModifier>([
-  'once',
-  'capture',
-  'passive',
+  "once",
+  "capture",
+  "passive",
 ]);
 
 /**
  * The events Svelte attaches passively by default, where the `passive`
  * modifier is already satisfied by the plain event attribute.
  */
-const PASSIVE_BY_DEFAULT_EVENTS = new Set(['touchstart', 'touchmove']);
+const PASSIVE_BY_DEFAULT_EVENTS = new Set(["touchstart", "touchmove"]);
 
 /**
  * The handler statements a modifier list contributes to a generated wrapper:
@@ -57,12 +57,12 @@ function handlerStatementGuards(modifiers: EventModifier[]): string[] {
     }
   }
   for (const modifier of modifiers) {
-    if (modifier === 'self') {
-      guards.push('if (event.target !== event.currentTarget) return;');
-    } else if (modifier === 'prevent') {
-      guards.push('event.preventDefault();');
-    } else if (modifier === 'stop') {
-      guards.push('event.stopPropagation();');
+    if (modifier === "self") {
+      guards.push("if (event.target !== event.currentTarget) return;");
+    } else if (modifier === "prevent") {
+      guards.push("event.preventDefault();");
+    } else if (modifier === "stop") {
+      guards.push("event.stopPropagation();");
     }
   }
   return guards;
@@ -87,11 +87,11 @@ export interface EventRenderingOptions {
  */
 function wrapperParameter(
   event: EventDefinition,
-  options: EventRenderingOptions
+  options: EventRenderingOptions,
 ): string {
   return options.typedEventParameter === true
     ? `(event: HTMLElementEventMap['${event.name}'])`
-    : '(event)';
+    : "(event)";
 }
 
 /**
@@ -103,13 +103,13 @@ function wrapperParameter(
 function wrappedHandler(
   event: EventDefinition,
   guards: string[],
-  options: EventRenderingOptions = {}
+  options: EventRenderingOptions = {},
 ): string {
   const handler = expression(event.handler);
   if (guards.length === 0) {
     return handler;
   }
-  return `${wrapperParameter(event, options)} => { ${[...guards, handlerCallStatement(handler)].join(' ')} }`;
+  return `${wrapperParameter(event, options)} => { ${[...guards, handlerCallStatement(handler)].join(" ")} }`;
 }
 
 /**
@@ -128,34 +128,34 @@ function wrappedHandler(
  */
 export function eventAttribute(
   event: EventDefinition,
-  options: EventRenderingOptions = {}
+  options: EventRenderingOptions = {},
 ): string {
   const modifiers = event.modifiers ?? [];
 
   if (!modifiers.some(isKeyEventModifier)) {
     const suffix = modifiers
       .map((modifier) => `|${NATIVE_MODIFIERS[modifier as NativeModifier]}`)
-      .join('');
+      .join("");
     return `on:${event.name}${suffix}={${expression(event.handler)}}`;
   }
 
   const suffix = modifiers
     .filter((modifier) => LISTENER_OPTION_MODIFIERS.has(modifier))
     .map((modifier) => `|${NATIVE_MODIFIERS[modifier as NativeModifier]}`)
-    .join('');
+    .join("");
 
   return `on:${event.name}${suffix}={${wrappedHandler(
     event,
     handlerStatementGuards(modifiers),
-    options
+    options,
   )}}`;
 }
 
 /** The name of the generated one-shot handler helper. */
-export const ONCE_HELPER_NAME = 'once';
+export const ONCE_HELPER_NAME = "once";
 
 /** The name of the generated handler-composition helper. */
-export const COMPOSE_HELPER_NAME = 'composeEventHandlers';
+export const COMPOSE_HELPER_NAME = "composeEventHandlers";
 
 /**
  * A read of one event attribute off the passthrough rest object, as the
@@ -165,7 +165,7 @@ export const COMPOSE_HELPER_NAME = 'composeEventHandlers';
  */
 function restHandlerAccess(
   restIdentifier: string,
-  attributeName: string
+  attributeName: string,
 ): string {
   return /^[A-Za-z_$][\w$]*$/.test(attributeName)
     ? `${restIdentifier}.${attributeName}`
@@ -194,7 +194,7 @@ function composedAttributeValue(
   value: string,
   attributeName: string,
   restIdentifier: string | undefined,
-  declaredNames: Pick<ReadonlySet<string>, 'has'>
+  declaredNames: Pick<ReadonlySet<string>, "has">,
 ): { value: string; usesComposeHelper: boolean } {
   if (restIdentifier === undefined || declaredNames.has(attributeName)) {
     return { value, usesComposeHelper: false };
@@ -202,7 +202,7 @@ function composedAttributeValue(
   return {
     value: `${COMPOSE_HELPER_NAME}(${restHandlerAccess(
       restIdentifier,
-      attributeName
+      attributeName,
     )}, ${value})`,
     usesComposeHelper: true,
   };
@@ -210,7 +210,7 @@ function composedAttributeValue(
 
 /** An event's runes attribute name: `onclick`, or `onclickcapture`. */
 function eventAttributeName(event: EventDefinition): string {
-  return (event.modifiers ?? []).includes('capture')
+  return (event.modifiers ?? []).includes("capture")
     ? `on${event.name}capture`
     : `on${event.name}`;
 }
@@ -223,7 +223,7 @@ function eventAttributeName(event: EventDefinition): string {
 function composesWithSpread(
   attributeName: string,
   restIdentifier: string | undefined,
-  declaredNames: Pick<ReadonlySet<string>, 'has'>
+  declaredNames: Pick<ReadonlySet<string>, "has">,
 ): boolean {
   return restIdentifier !== undefined && !declaredNames.has(attributeName);
 }
@@ -241,15 +241,15 @@ function composesWithSpread(
 function attachesPassive(
   event: EventDefinition,
   restIdentifier: string | undefined,
-  declaredNames: Pick<ReadonlySet<string>, 'has'>
+  declaredNames: Pick<ReadonlySet<string>, "has">,
 ): boolean {
   return (
-    (event.modifiers ?? []).includes('passive') &&
+    (event.modifiers ?? []).includes("passive") &&
     !PASSIVE_BY_DEFAULT_EVENTS.has(event.name) &&
     !composesWithSpread(
       eventAttributeName(event),
       restIdentifier,
-      declaredNames
+      declaredNames,
     )
   );
 }
@@ -295,18 +295,18 @@ export interface RunesEventEmission {
 export function runesEventAttribute(
   event: EventDefinition,
   restIdentifier?: string,
-  declaredNames: Pick<ReadonlySet<string>, 'has'> = new Set(),
-  options: EventRenderingOptions = {}
+  declaredNames: Pick<ReadonlySet<string>, "has"> = new Set(),
+  options: EventRenderingOptions = {},
 ): RunesEventEmission {
   const modifiers = event.modifiers ?? [];
-  const capture = modifiers.includes('capture');
-  const once = modifiers.includes('once');
+  const capture = modifiers.includes("capture");
+  const once = modifiers.includes("once");
   const passive = attachesPassive(event, restIdentifier, declaredNames);
 
   const handler = wrappedHandler(
     event,
     handlerStatementGuards(modifiers),
-    options
+    options,
   );
 
   if (passive) {
@@ -331,16 +331,16 @@ export function runesEventAttribute(
       : `${ONCE_HELPER_NAME}(${wrappedHandler(
           event,
           handlerStatementGuards(
-            modifiers.filter((modifier) => !isKeyEventModifier(modifier))
+            modifiers.filter((modifier) => !isKeyEventModifier(modifier)),
           ),
-          options
+          options,
         )}, '${KEY_EVENT_MODIFIER_KEYS[onceKey]}')`
     : handler;
   const composed = composedAttributeValue(
     bound,
     attributeName,
     restIdentifier,
-    declaredNames
+    declaredNames,
   );
   return {
     part: `${attributeName}={${composed.value}}`,
@@ -376,8 +376,8 @@ export function runesEventAttribute(
 export function runesEventAttributes(
   events: EventDefinition[],
   restIdentifier?: string,
-  declaredNames: Pick<ReadonlySet<string>, 'has'> = new Set(),
-  options: EventRenderingOptions = {}
+  declaredNames: Pick<ReadonlySet<string>, "has"> = new Set(),
+  options: EventRenderingOptions = {},
 ): RunesEventEmission[] {
   const attributeNameOf = (event: EventDefinition): string | undefined =>
     attachesPassive(event, restIdentifier, declaredNames)
@@ -404,7 +404,7 @@ export function runesEventAttributes(
     const attributeName = attributeNameOf(event);
     if (attributeName === undefined) {
       emissions.push(
-        runesEventAttribute(event, restIdentifier, declaredNames, options)
+        runesEventAttribute(event, restIdentifier, declaredNames, options),
       );
       continue;
     }
@@ -416,7 +416,7 @@ export function runesEventAttributes(
     const group = groups.get(attributeName)!;
     if (group.length === 1) {
       emissions.push(
-        runesEventAttribute(event, restIdentifier, declaredNames, options)
+        runesEventAttribute(event, restIdentifier, declaredNames, options),
       );
       continue;
     }
@@ -432,16 +432,16 @@ export function runesEventAttributes(
     const composesMerged = composesWithSpread(
       attributeName,
       restIdentifier,
-      declaredNames
+      declaredNames,
     );
     let onceCount = 0;
     for (const member of group) {
       const modifiers = member.modifiers ?? [];
-      if (modifiers.includes('once')) {
+      if (modifiers.includes("once")) {
         const handler = wrappedHandler(
           member,
           handlerStatementGuards(modifiers),
-          options
+          options,
         );
         if (composesMerged) {
           // The key guard runs before the one-shot check, so another key
@@ -454,7 +454,7 @@ export function runesEventAttributes(
           const rest = runesEventStatements({
             ...member,
             modifiers: modifiers.filter(
-              (modifier) => !isKeyEventModifier(modifier)
+              (modifier) => !isKeyEventModifier(modifier),
             ),
           });
           bodies.push(
@@ -463,14 +463,14 @@ export function runesEventAttributes(
               `if (onceRan[${index}]) return;`,
               `onceRan[${index}] = true;`,
               ...rest,
-            ].join(' ')} })(event);`
+            ].join(" ")} })(event);`,
           );
           continue;
         }
         onceAttachments.push({
           part: attachedListener(member, handler, {
             passive: false,
-            capture: modifiers.includes('capture'),
+            capture: modifiers.includes("capture"),
             once: true,
           }),
           usesOnceHelper: false,
@@ -479,22 +479,22 @@ export function runesEventAttributes(
         });
         continue;
       }
-      const statements = runesEventStatements(member).join(' ');
+      const statements = runesEventStatements(member).join(" ");
       bodies.push(
         needsIsolation(member)
           ? `((event) => { ${statements} })(event);`
-          : statements
+          : statements,
       );
     }
     if (bodies.length > 0) {
-      const merged = `${wrapperParameter(event, options)} => { ${bodies.join(' ')} }`;
+      const merged = `${wrapperParameter(event, options)} => { ${bodies.join(" ")} }`;
       const composed = composedAttributeValue(
         onceCount === 0
           ? merged
-          : `((onceRan) => ${merged})([${Array(onceCount).fill('false').join(', ')}])`,
+          : `((onceRan) => ${merged})([${Array(onceCount).fill("false").join(", ")}])`,
         attributeName,
         restIdentifier,
-        declaredNames
+        declaredNames,
       );
       emissions.push({
         part: `${attributeName}={${composed.value}}`,
@@ -524,7 +524,7 @@ function runesEventStatements(event: EventDefinition): string[] {
  */
 function needsIsolation(event: EventDefinition): boolean {
   return (event.modifiers ?? []).some(
-    (modifier) => modifier === 'self' || isKeyEventModifier(modifier)
+    (modifier) => modifier === "self" || isKeyEventModifier(modifier),
   );
 }
 
@@ -536,19 +536,19 @@ function needsIsolation(event: EventDefinition): boolean {
 function attachedListener(
   event: EventDefinition,
   handler: string,
-  options: { passive: boolean; capture: boolean; once: boolean }
+  options: { passive: boolean; capture: boolean; once: boolean },
 ): string {
   const entries: string[] = [];
   if (options.passive) {
-    entries.push('passive: true');
+    entries.push("passive: true");
   }
   if (options.capture) {
-    entries.push('capture: true');
+    entries.push("capture: true");
   }
   if (options.once) {
-    entries.push('once: true');
+    entries.push("once: true");
   }
-  return `{@attach (listenerElement) => on(listenerElement, '${event.name}', ${handler}, { ${entries.join(', ')} })}`;
+  return `{@attach (listenerElement) => on(listenerElement, '${event.name}', ${handler}, { ${entries.join(", ")} })}`;
 }
 
 /**
@@ -569,31 +569,31 @@ function attachedListener(
 export function composeEventHandlersDeclaration(): string {
   return [
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: EventType) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined;',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: EventType) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined;",
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: any) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined;',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: any) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined;",
     `function ${COMPOSE_HELPER_NAME}<EventType>(`,
-    '  consumerHandler: ((event: EventType) => void) | undefined | null,',
-    '  templateHandler: ((event: EventType) => void) | undefined | null',
-    '): ((event: EventType) => void) | undefined {',
+    "  consumerHandler: ((event: EventType) => void) | undefined | null,",
+    "  templateHandler: ((event: EventType) => void) | undefined | null",
+    "): ((event: EventType) => void) | undefined {",
     "  if (typeof consumerHandler !== 'function') {",
-    '    return templateHandler ?? undefined;',
-    '  }',
+    "    return templateHandler ?? undefined;",
+    "  }",
     "  if (typeof templateHandler !== 'function') {",
-    '    return consumerHandler;',
-    '  }',
-    '  return (event) => {',
-    '    consumerHandler(event);',
-    '    if (!(event as { defaultPrevented?: unknown } | null)?.defaultPrevented) {',
-    '      templateHandler(event);',
-    '    }',
-    '  };',
-    '}',
-  ].join('\n');
+    "    return consumerHandler;",
+    "  }",
+    "  return (event) => {",
+    "    consumerHandler(event);",
+    "    if (!(event as { defaultPrevented?: unknown } | null)?.defaultPrevented) {",
+    "      templateHandler(event);",
+    "    }",
+    "  };",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -606,21 +606,21 @@ export function composeEventHandlersDeclaration(): string {
  */
 export function onceHelperDeclaration(): string {
   return [
-    'function once<EventType extends Event>(',
-    '  handler: ((event: EventType) => void) | undefined | null,',
-    '  key?: string',
-    '): (event: EventType) => void {',
-    '  let fired = false;',
-    '  return (event) => {',
-    '    if (key !== undefined && (event as Event & { key?: unknown }).key !== key) {',
-    '      return;',
-    '    }',
-    '    if (fired) {',
-    '      return;',
-    '    }',
-    '    fired = true;',
-    '    handler?.(event);',
-    '  };',
-    '}',
-  ].join('\n');
+    "function once<EventType extends Event>(",
+    "  handler: ((event: EventType) => void) | undefined | null,",
+    "  key?: string",
+    "): (event: EventType) => void {",
+    "  let fired = false;",
+    "  return (event) => {",
+    "    if (key !== undefined && (event as Event & { key?: unknown }).key !== key) {",
+    "      return;",
+    "    }",
+    "    if (fired) {",
+    "      return;",
+    "    }",
+    "    fired = true;",
+    "    handler?.(event);",
+    "  };",
+    "}",
+  ].join("\n");
 }

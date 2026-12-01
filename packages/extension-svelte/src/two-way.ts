@@ -1,17 +1,17 @@
 import {
   type RelayedBinding,
   type TwoWayBinding,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   echoGuardName,
   relayedReportLines,
   twoWayCurrentType,
   twoWaySeed,
   twoWaySetterLines,
-} from '@js-template-engine/core/emitter';
-import type { PropDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { PropDefinition } from "@js-template-engine/types";
 
-import { serializeJavaScriptValue } from './literals';
+import { serializeJavaScriptValue } from "./literals";
 
 /**
  * The script statements that give each two-way prop its value and setter
@@ -36,7 +36,7 @@ export function twoWayStatements(
   bindings: readonly TwoWayBinding[],
   props: Readonly<Record<string, PropDefinition>>,
   local: (name: string) => string,
-  mode: 'legacy' | 'runes'
+  mode: "legacy" | "runes",
 ): string[][] {
   return bindings.map((binding) => {
     const seed = twoWaySeed(binding, props, local, serializeJavaScriptValue);
@@ -44,7 +44,7 @@ export function twoWayStatements(
     const name = local(binding.prop);
     const value = `${name} !== undefined ? ${name} : ${seed.expression}`;
     return [
-      mode === 'runes'
+      mode === "runes"
         ? `const ${binding.current} = $derived(${value});`
         : `$: ${binding.current} = ${value};`,
       ...twoWaySetterLines({
@@ -52,7 +52,7 @@ export function twoWayStatements(
         currentType,
         // Legacy reads the value afresh: a `$:` declaration updates only
         // after the handler, so a second call would read the first's input.
-        currentRead: mode === 'runes' ? binding.current : value,
+        currentRead: mode === "runes" ? binding.current : value,
         keep: (next) => [`${name} = ${next};`],
         changeCall:
           binding.changeProp === undefined
@@ -101,7 +101,7 @@ export function relayedStatements(
   bindings: readonly RelayedBinding[],
   props: Readonly<Record<string, PropDefinition>>,
   local: (name: string) => string,
-  mode: 'legacy' | 'runes'
+  mode: "legacy" | "runes",
 ): string[][] {
   return bindings.map((binding) => {
     const name = local(binding.prop);
@@ -110,24 +110,24 @@ export function relayedStatements(
     const lastType = /\?|=>/.test(type) ? `(${type})` : type;
     const echoed = `!${echo}.controlled && (${name} === undefined || (${echo}.recorded && Object.is(${name}, ${echo}.last)))`;
     const guard =
-      mode === 'runes'
+      mode === "runes"
         ? [
             `const ${binding.given} = $derived.by(() => {`,
             `  if (${echoed}) {`,
-            '    return undefined;',
-            '  }',
+            "    return undefined;",
+            "  }",
             `  ${echo}.controlled = true;`,
             `  return ${name};`,
-            '});',
+            "});",
           ]
         : [
             `let ${binding.given}: ${lastType} | undefined;`,
             `$: if (${echoed}) {`,
             `  ${binding.given} = undefined;`,
-            '} else {',
+            "} else {",
             `  ${echo}.controlled = true;`,
             `  ${binding.given} = ${name};`,
-            '}',
+            "}",
           ];
     const changeCall =
       binding.changeProp === undefined ? undefined : local(binding.changeProp);

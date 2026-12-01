@@ -2,14 +2,14 @@ import type {
   ElementNode,
   TemplateNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { resolveComponentOverrides } from './component-overrides';
-import { scriptWords } from './local-bindings';
-import { normalizeNamedSlots } from './slots';
-import type { NormalizedComponent } from './normalize';
-import { visitNodes } from './traverse';
-import { fragmentWrapper } from './fragment-wrapper';
+import { resolveComponentOverrides } from "./component-overrides";
+import { scriptWords } from "./local-bindings";
+import { normalizeNamedSlots } from "./slots";
+import type { NormalizedComponent } from "./normalize";
+import { visitNodes } from "./traverse";
+import { fragmentWrapper } from "./fragment-wrapper";
 
 const WORD = /[A-Za-z_$][\w$]*/g;
 
@@ -23,9 +23,9 @@ function importedNames(imports: readonly string[]): Set<string> {
   const names = new Set<string>();
   for (const statement of imports) {
     const values = statement
-      .replace(/\bimport\s+type\b[^;]*?\bfrom\s*(['"`])[^'"`]*\1/g, '')
-      .replace(/(['"`])(?:\\.|(?!\1).)*\1/g, '')
-      .replace(/\btype\s+[A-Za-z_$][\w$]*/g, '');
+      .replace(/\bimport\s+type\b[^;]*?\bfrom\s*(['"`])[^'"`]*\1/g, "")
+      .replace(/(['"`])(?:\\.|(?!\1).)*\1/g, "")
+      .replace(/\btype\s+[A-Za-z_$][\w$]*/g, "");
     for (const word of values.match(WORD) ?? []) {
       names.add(word);
     }
@@ -36,15 +36,15 @@ function importedNames(imports: readonly string[]): Set<string> {
 /** The tag an element renders under in a target: its override, or its own. */
 function targetTagOf(
   node: ElementNode,
-  extensionKey: string
+  extensionKey: string,
 ): string | undefined {
   const override = node.extensions?.[extensionKey] as
     | { tag?: unknown }
     | undefined;
-  if (typeof override?.tag === 'string') {
+  if (typeof override?.tag === "string") {
     return override.tag;
   }
-  return typeof node.tag === 'string' ? node.tag : undefined;
+  return typeof node.tag === "string" ? node.tag : undefined;
 }
 
 /**
@@ -81,11 +81,11 @@ export function collectComponentReferenceWarnings(
   component: NormalizedComponent,
   extensionKey: string,
   builtInComponents: readonly string[] = [],
-  rootPath = 'children',
+  rootPath = "children",
   globalRegistration = false,
   resolveOverrides: (component: NormalizedComponent) => NormalizedComponent = (
-    base
-  ) => resolveComponentOverrides(base, extensionKey)
+    base,
+  ) => resolveComponentOverrides(base, extensionKey),
 ): Warning[] {
   const resolved = resolveOverrides(component);
   const inScope = importedNames(resolved.imports);
@@ -98,14 +98,14 @@ export function collectComponentReferenceWarnings(
   }
   const references: Array<{ name: string; path: string }> = [];
   visitNodes(resolved.children, rootPath, (node: TemplateNode, nodePath) => {
-    if (node.type === 'iteration') {
+    if (node.type === "iteration") {
       inScope.add(node.item);
       if (node.index !== undefined) {
         inScope.add(node.index);
       }
       return;
     }
-    if (node.type === 'conditional') {
+    if (node.type === "conditional") {
       for (const branch of node.conditions) {
         for (const name of Object.keys(branch.props ?? {})) {
           inScope.add(name);
@@ -115,8 +115,8 @@ export function collectComponentReferenceWarnings(
     }
     // A fragment renders a tag only where its override names a wrapper.
     const element =
-      node.type === 'fragment' ? fragmentWrapper(node, extensionKey) : node;
-    if (element?.type !== 'element') {
+      node.type === "fragment" ? fragmentWrapper(node, extensionKey) : node;
+    if (element?.type !== "element") {
       return;
     }
     for (const name of element.slotScope ?? []) {
@@ -128,7 +128,7 @@ export function collectComponentReferenceWarnings(
       }
     }
     const tag = targetTagOf(element, extensionKey);
-    const name = tag?.split('.')[0];
+    const name = tag?.split(".")[0];
     if (name !== undefined && /^[A-Z]/.test(name)) {
       references.push({ name, path: nodePath });
     }
@@ -146,8 +146,8 @@ export function collectComponentReferenceWarnings(
         `<${name}> is not in scope in the ${extensionKey} output: no import, prop or binding ` +
         `of the component names it, so the generated file will not compile` +
         (globalRegistration
-          ? ' unless the component is registered globally'
-          : '') +
+          ? " unless the component is registered globally"
+          : "") +
         `. Import it in imports, or in extensions.${extensionKey}.imports where the module ` +
         `path differs per target.`,
       nodePath: path,

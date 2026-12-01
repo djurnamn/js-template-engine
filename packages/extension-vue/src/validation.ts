@@ -2,14 +2,14 @@ import {
   camelizePropName,
   latestValueName,
   routedElementOf,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   OverrideValidationContext,
   ReservedName,
   ReservedNameContext,
   Template,
   TemplateViolation,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * The names a Vue component declares itself in its `<script setup>`,
@@ -17,21 +17,33 @@ import type {
  * event helpers, the one-shot listener record and the attributes import.
  */
 const COMPONENT_NAMES: readonly ReservedName[] = [
-  { name: 'createBem', description: "Vue's and Svelte's BEM runtime import" },
-  { name: 'definedProperties', description: "Vue's attribute helper" },
-  { name: 'routedElement', description: "Vue's routed handle" },
-  { name: 'vRoutedElement', description: "Vue's routed-handle directive" },
-  { name: 'unlessDefaultPrevented', description: "Vue's event helper" },
+  { name: "createBem", description: "Vue's and Svelte's BEM runtime import" },
+  { name: "definedProperties", description: "Vue's attribute helper" },
+  { name: "routedElement", description: "Vue's routed handle" },
+  { name: "vRoutedElement", description: "Vue's routed-handle directive" },
+  { name: "unlessDefaultPrevented", description: "Vue's event helper" },
   {
-    name: 'usedOnceListeners',
+    name: "usedOnceListeners",
     description: "Vue's one-shot listener record",
   },
   {
-    name: 'claimOnceListener',
+    name: "claimOnceListener",
     description: "Vue's one-shot listener helper",
   },
-  { name: 'useAttrs', description: "Vue's attributes import" },
-  { name: 'mergeProps', description: "Vue's attribute merge import" },
+  { name: "useAttrs", description: "Vue's attributes import" },
+  {
+    name: "mergeProps",
+    description: "Vue's attribute merge import",
+    importedFrom: "vue",
+  },
+  {
+    name: "withoutConsumerListeners",
+    description: "Vue's fallthrough attribute helper",
+  },
+  {
+    name: "consumerListeners",
+    description: "Vue's fallthrough listener helper",
+  },
 ];
 
 /**
@@ -40,35 +52,40 @@ const COMPONENT_NAMES: readonly ReservedName[] = [
  */
 const FEATURE_NAMES: readonly ReservedName[] = [
   {
-    name: 'computed',
+    name: "computed",
     description: "Vue's import for the derived values",
-    when: 'derived',
+    when: "derived",
+    importedFrom: "vue",
   },
   {
-    name: 'useId',
+    name: "useId",
     description: "the import React's and Vue's ids use",
-    when: 'ids',
+    when: "ids",
+    importedFrom: "vue",
   },
   {
-    name: 'computed',
+    name: "computed",
     description: "Vue's import for an id following a prop",
-    when: 'ids',
+    when: "ids",
+    importedFrom: "vue",
   },
   {
-    name: 'computed',
+    name: "computed",
     description: "Vue's import for the two-way props",
-    when: 'twoWay',
+    when: "twoWay",
+    importedFrom: "vue",
   },
   {
-    name: 'shallowRef',
+    name: "shallowRef",
     description: "Vue's import for the two-way props",
-    when: 'twoWay',
+    when: "twoWay",
+    importedFrom: "vue",
   },
 ];
 
 /** The component's Vue override, when it sets one. */
 function vueOverrideOf(
-  template: Template
+  template: Template,
 ): Record<string, unknown> | undefined {
   const override = Array.isArray(template)
     ? undefined
@@ -78,15 +95,16 @@ function vueOverrideOf(
 
 /** The `shallowRef` a Vue component with a routed handle imports. */
 const ROUTED_HANDLE_NAME: ReservedName = {
-  name: 'shallowRef',
+  name: "shallowRef",
   description: "Vue's import for the routed handle",
+  importedFrom: "vue",
 };
 
 /** The `emit` a Vue component with two-way props declares. */
 const EMIT_NAME: ReservedName = {
-  name: 'emit',
+  name: "emit",
   description: "Vue's emit function for the two-way props",
-  when: 'twoWay',
+  when: "twoWay",
   readable: false,
 };
 
@@ -102,21 +120,21 @@ const EMIT_NAME: ReservedName = {
  */
 export function callsDefineEmits(script: unknown): boolean {
   return (
-    typeof script === 'string' &&
+    typeof script === "string" &&
     /\bdefineEmits\s*[<(]/.test(
-      script.replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, ' ')
+      script.replace(/\/\/[^\n]*|\/\*[^]*?\*\//g, " "),
     )
   );
 }
 
 /** The scripts Vue compiles: the component `script` and `extensions.vue.script`. */
 function vueScripts(
-  template: Template
+  template: Template,
 ): Array<{ script: unknown; path: string }> {
   if (Array.isArray(template)) return [];
   return [
-    { script: template.script, path: 'script' },
-    { script: vueOverrideOf(template)?.script, path: 'extensions.vue.script' },
+    { script: template.script, path: "script" },
+    { script: vueOverrideOf(template)?.script, path: "extensions.vue.script" },
   ];
 }
 
@@ -127,7 +145,10 @@ function vueScripts(
  * two-way prop's latest-value record (`latest<Prop>`), and `modelValue` when
  * `extensions.vue.model` binds a bare `v-model`. A script calling
  * `defineEmits` of its own is reported for that instead
- * ({@link validateVueOverrides}), so `emit` is left out beside it.
+ * ({@link validateVueOverrides}), so `emit` is left out beside it. Each name
+ * the component leaves out of its `vue` import when an authored import binds
+ * it names its module (`importedFrom`); `useAttrs` is always imported, so it
+ * names none.
  *
  * @param context - The template and its two-way props.
  * @returns The reserved names.
@@ -153,18 +174,18 @@ export function vueReservedNames(context: ReservedNameContext): ReservedName[] {
     names.push({
       name: latestValueName(local),
       description: `Vue's record of the latest '${name}'`,
-      when: 'twoWay',
+      when: "twoWay",
       readable: false,
       path: `props.${name}`,
     });
   }
   const model = vueOverrideOf(context.template)?.model;
-  if (typeof model === 'string') {
+  if (typeof model === "string") {
     names.push({
-      name: 'modelValue',
+      name: "modelValue",
       description: `the prop Vue's bare v-model binds, standing in for '${model}'`,
-      when: 'twoWay',
-      path: 'extensions.vue.model',
+      when: "twoWay",
+      path: "extensions.vue.model",
     });
   }
   return names;
@@ -187,21 +208,21 @@ export function vueReservedNames(context: ReservedNameContext): ReservedName[] {
  */
 export function validateVueOverrides(
   template: Template,
-  context: OverrideValidationContext
+  context: OverrideValidationContext,
 ): TemplateViolation[] {
   const violations: TemplateViolation[] = [];
   const override = vueOverrideOf(template);
   const model = override?.model;
   if (model !== undefined) {
-    if (typeof model !== 'string') {
+    if (typeof model !== "string") {
       violations.push({
         message: `extensions.vue.model names the one two-way prop a bare v-model binds, as a string; got ${describeValue(model)}`,
-        nodePath: 'extensions.vue.model',
+        nodePath: "extensions.vue.model",
       });
     } else if (!context.twoWayProps.includes(model)) {
       violations.push({
         message: `extensions.vue.model names '${model}', which is not a prop declared with a bindable object`,
-        nodePath: 'extensions.vue.model',
+        nodePath: "extensions.vue.model",
       });
     }
   }
@@ -211,7 +232,7 @@ export function validateVueOverrides(
       if (callsDefineEmits(script)) {
         violations.push({
           message:
-            'The script calls defineEmits, but a component with two-way props generates its emits itself, and Vue takes one defineEmits; report other changes through on* function props',
+            "The script calls defineEmits, but a component with two-way props generates its emits itself, and Vue takes one defineEmits; report other changes through on* function props",
           nodePath: path,
         });
       }
@@ -228,7 +249,7 @@ export function validateVueOverrides(
 function camelizedPropClashes(template: Template): TemplateViolation[] {
   const props: Array<{ name: string; path: string }> = [];
   const rootChildren = Array.isArray(template) ? template : template.children;
-  const rootPath = Array.isArray(template) ? '' : 'children';
+  const rootPath = Array.isArray(template) ? "" : "children";
   if (!Array.isArray(template)) {
     for (const name of Object.keys(template.props ?? {})) {
       props.push({ name, path: `props.${name}` });
@@ -241,7 +262,7 @@ function camelizedPropClashes(template: Template): TemplateViolation[] {
     }
   }
   (rootChildren ?? []).forEach((node, index) => {
-    if (node?.type !== 'conditional') return;
+    if (node?.type !== "conditional") return;
     node.conditions.forEach((branch, branchIndex) => {
       for (const name of Object.keys(branch.props ?? {})) {
         props.push({
@@ -270,18 +291,18 @@ function camelizedPropClashes(template: Template): TemplateViolation[] {
 
 /** Describes a value's kind for an error message: `null`, `an array`, ... */
 function describeValue(value: unknown): string {
-  if (value === null) return 'null';
-  if (Array.isArray(value)) return 'an array';
-  if (typeof value === 'string' && value.trim() === '') {
-    return 'an empty string';
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "an array";
+  if (typeof value === "string" && value.trim() === "") {
+    return "an empty string";
   }
-  if (typeof value === 'string') return `the string '${value}'`;
-  return typeof value === 'object'
-    ? 'an object'
+  if (typeof value === "string") return `the string '${value}'`;
+  return typeof value === "object"
+    ? "an object"
     : `${typeof value} ${String(value)}`;
 }
 
 /** Whether a value is a plain record: an object, not null or an array. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

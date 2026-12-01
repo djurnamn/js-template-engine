@@ -12,13 +12,13 @@ export type {
   ClassEntry,
   ConditionalAttributes,
   ExpressionBinding,
-} from './attributes';
-export { defineTemplate } from './define-template';
+} from "./attributes";
+export { defineTemplate } from "./define-template";
 export type {
   EventDefinition,
   EventModifier,
   KeyEventModifier,
-} from './events';
+} from "./events";
 export type {
   ComponentExtensionOverride,
   ComponentExtensionOverrides,
@@ -26,8 +26,9 @@ export type {
   FragmentExtensionOverrides,
   FragmentOverride,
   OverrideStrategy,
-} from './extension-overrides';
-export type { JsonValue } from './json-value';
+  VariantExtensionOverrides,
+} from "./extension-overrides";
+export type { JsonValue } from "./json-value";
 export type {
   Extension,
   ExtensionOverrideKeys,
@@ -40,25 +41,51 @@ export type {
   ReservedNameContext,
   ScriptingOptions,
   StyleLayer,
+  StylesheetLanguageName,
   StylesheetLink,
   StylesheetPlacement,
   StylingOptions,
   TemplateViolation,
   Warning,
-} from './processing';
+} from "./processing";
 export type {
   BindableDefinition,
   CopiedBindableDefinition,
   PropDefinition,
   RelayedBindableDefinition,
-} from './props';
-export type { NestedSelectorBlock, NestedStyleObject } from './styles';
+} from "./props";
+export type { NestedSelectorBlock, NestedStyleObject } from "./styles";
+export type {
+  AtRuleClaim,
+  ClaimedStyles,
+  ClassScope,
+  ClassScopeExtension,
+  ClassScopeLink,
+  ClassScopeWarningContext,
+  SelfCompoundClassAnswer,
+  SelfCompoundClassReader,
+  NestingDialect,
+  ResolvedStyles,
+  ScopedBlock,
+  ScopedStylesheet,
+  Stylesheet,
+  StylesheetLanguageExtension,
+  StylesheetNames,
+  StylesheetRule,
+  StylesheetSourceSyntax,
+  StylesheetTools,
+  StylesheetWriter,
+  TargetStylesheetLinks,
+  TextStylesheetFormat,
+  UncertainSelector,
+} from "./stylesheets";
 export type {
   CommentNode,
   ComponentNode,
   ConditionalBranch,
   ConditionalNode,
   ConditionalStatement,
+  ConditionVariant,
   DeclaredId,
   DynamicTag,
   ElementNode,
@@ -66,11 +93,15 @@ export type {
   FragmentNode,
   IterationNode,
   NamedSlotContent,
+  NodeNaming,
   PassthroughRouting,
+  PropVariant,
   RestDefinition,
   SlotNode,
   Template,
   TypeParameter,
   TemplateNode,
   TextNode,
-} from './template-nodes';
+  Variant,
+  VariantStyling,
+} from "./template-nodes";

@@ -1,0 +1,60 @@
+{
+  "name": "@js-template-engine/extension-vanilla-extract",
+  "version": "2.4.0",
+  "description": "vanilla-extract extension for the JS Template Engine: writes a component's stylesheet as a vanilla-extract module, each class an export its React, Vue or Svelte component reads",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "clean": "rimraf dist",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
+  },
+  "dependencies": {
+    "@js-template-engine/core": "workspace:^",
+    "@js-template-engine/types": "workspace:^",
+    "csstype": "^3.2.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djurnamn/js-template-engine.git",
+    "directory": "packages/extension-vanilla-extract"
+  },
+  "keywords": [
+    "js-template-engine",
+    "vanilla-extract",
+    "css",
+    "stylesheet",
+    "extension"
+  ],
+  "author": "Björn Djurnamn <bjorn@djurnamn.co>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/djurnamn/js-template-engine/issues"
+  },
+  "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/extension-vanilla-extract",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@vanilla-extract/css": "1.21.3",
+    "@vanilla-extract/integration": "^8.0.11",
+    "happy-dom": "^20.14.5",
+    "postcss": "^8.5.15",
+    "rimraf": "^5.0.5",
+    "typescript": "^5.3.3",
+    "vitest": "^1.6.1"
+  }
+}

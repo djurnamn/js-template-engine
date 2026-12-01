@@ -1,4 +1,4 @@
-import type { NestedStyleObject } from './styles';
+import type { NestedStyleObject } from "./styles";
 
 /**
  * A dynamic attribute binding.
@@ -93,8 +93,9 @@ export interface Attributes {
  * `class` and `style` are literal-only here - the condition is their
  * dynamism; `$expression` values inside conditional attributes are a
  * validation error. A `style` renders as the stylesheet rule of the entry's
- * first class, which the condition toggles, so an entry with a `style`
- * needs a `class` beside it.
+ * first class, which the condition toggles. An entry with a `style` and no
+ * `class` sets a generated `data-jte-<component>-<n>` attribute under its
+ * condition instead, and the style is the rule of that attribute.
  *
  * @example
  * const conditional: ConditionalAttributes = {

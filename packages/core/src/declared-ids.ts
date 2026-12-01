@@ -1,4 +1,4 @@
-import type { DeclaredId as DeclaredIdDefinition } from '@js-template-engine/types';
+import type { DeclaredId as DeclaredIdDefinition } from "@js-template-engine/types";
 
 /** A per-instance id a component declares in `ids`. */
 export interface DeclaredId {
@@ -16,20 +16,20 @@ export interface DeclaredId {
  * `useId()`, Svelte runes' `$props.id()` or legacy Svelte's counter. Every
  * declared id is its prefix followed by it.
  */
-export const GENERATED_ID_NAME = 'generatedId';
+export const GENERATED_ID_NAME = "generatedId";
 
 /**
  * The module-level function legacy Svelte numbers its instances with, when
  * the component declares any `ids`: {@link nextGeneratedIdDeclaration}.
  */
-export const GENERATED_ID_NEXT_NAME = 'nextGeneratedId';
+export const GENERATED_ID_NEXT_NAME = "nextGeneratedId";
 
 /**
  * The key, read through `Symbol.for`, of the one counter on `globalThis`
  * that every legacy Svelte component declaring `ids` numbers its instances
  * from, so two components on a page never hand out the same number.
  */
-export const GENERATED_ID_COUNTER_KEY = 'js-template-engine.generatedId';
+export const GENERATED_ID_COUNTER_KEY = "js-template-engine.generatedId";
 
 /**
  * The declaration of {@link GENERATED_ID_NEXT_NAME} for a module script: a
@@ -41,11 +41,11 @@ export function nextGeneratedIdDeclaration(): string[] {
   return [
     `function ${GENERATED_ID_NEXT_NAME}(): number {`,
     `  const key = Symbol.for('${GENERATED_ID_COUNTER_KEY}');`,
-    '  const page = globalThis as unknown as Record<symbol, number | undefined>;',
-    '  const next = (page[key] ?? 0) + 1;',
-    '  page[key] = next;',
-    '  return next;',
-    '}',
+    "  const page = globalThis as unknown as Record<symbol, number | undefined>;",
+    "  const next = (page[key] ?? 0) + 1;",
+    "  page[key] = next;",
+    "  return next;",
+    "}",
   ];
 }
 
@@ -66,13 +66,13 @@ export function declaredIdsOf(component: {
   ids?: Readonly<Record<string, string | DeclaredIdDefinition>>;
 }): DeclaredId[] {
   return Object.entries(component.ids ?? {}).map(([name, definition]) =>
-    typeof definition === 'string'
+    typeof definition === "string"
       ? { name, prefix: definition }
       : {
           name,
           prefix: definition.prefix,
           ...(definition.prop !== undefined ? { prop: definition.prop } : {}),
-        }
+        },
   );
 }
 

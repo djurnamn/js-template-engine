@@ -1,10 +1,10 @@
-import type { NestedStyleObject } from '@js-template-engine/types';
+import type { NestedStyleObject } from "@js-template-engine/types";
 
 import {
   COMPOSED_BOX_SHADOW,
   FONT_VARIANT_NUMERIC,
   OUTLINE_STYLE_REFERENCE,
-} from './utilities';
+} from "./utilities";
 
 /** One custom property Tailwind v4 registers with `@property`. */
 interface RegisteredProperty {
@@ -24,7 +24,7 @@ interface RegisteredGroup {
 }
 
 const ANY = '"*"';
-const NO_SHADOW = '0 0 #0000';
+const NO_SHADOW = "0 0 #0000";
 
 /**
  * The groups in the order Tailwind v4 emits them when one rule uses
@@ -35,61 +35,61 @@ const REGISTERED_GROUPS: readonly RegisteredGroup[] = [
   {
     // The numeric variants composing `font-variant-numeric`.
     properties: [
-      '--tw-ordinal',
-      '--tw-slashed-zero',
-      '--tw-numeric-figure',
-      '--tw-numeric-spacing',
-      '--tw-numeric-fraction',
+      "--tw-ordinal",
+      "--tw-slashed-zero",
+      "--tw-numeric-figure",
+      "--tw-numeric-spacing",
+      "--tw-numeric-fraction",
     ].map((name) => ({ name, syntax: ANY })),
     usedBy: (property, value) =>
-      property === 'fontVariantNumeric' && value === FONT_VARIANT_NUMERIC,
+      property === "fontVariantNumeric" && value === FONT_VARIANT_NUMERIC,
   },
   {
     // Shadows and rings composing `box-shadow`.
     properties: [
-      { name: '--tw-shadow', syntax: ANY, initialValue: NO_SHADOW },
-      { name: '--tw-shadow-color', syntax: ANY },
+      { name: "--tw-shadow", syntax: ANY, initialValue: NO_SHADOW },
+      { name: "--tw-shadow-color", syntax: ANY },
       {
-        name: '--tw-shadow-alpha',
+        name: "--tw-shadow-alpha",
         syntax: '"<percentage>"',
-        initialValue: '100%',
+        initialValue: "100%",
       },
-      { name: '--tw-inset-shadow', syntax: ANY, initialValue: NO_SHADOW },
-      { name: '--tw-inset-shadow-color', syntax: ANY },
+      { name: "--tw-inset-shadow", syntax: ANY, initialValue: NO_SHADOW },
+      { name: "--tw-inset-shadow-color", syntax: ANY },
       {
-        name: '--tw-inset-shadow-alpha',
+        name: "--tw-inset-shadow-alpha",
         syntax: '"<percentage>"',
-        initialValue: '100%',
+        initialValue: "100%",
       },
-      { name: '--tw-ring-color', syntax: ANY },
-      { name: '--tw-ring-shadow', syntax: ANY, initialValue: NO_SHADOW },
-      { name: '--tw-inset-ring-color', syntax: ANY },
-      { name: '--tw-inset-ring-shadow', syntax: ANY, initialValue: NO_SHADOW },
-      { name: '--tw-ring-inset', syntax: ANY },
+      { name: "--tw-ring-color", syntax: ANY },
+      { name: "--tw-ring-shadow", syntax: ANY, initialValue: NO_SHADOW },
+      { name: "--tw-inset-ring-color", syntax: ANY },
+      { name: "--tw-inset-ring-shadow", syntax: ANY, initialValue: NO_SHADOW },
+      { name: "--tw-ring-inset", syntax: ANY },
       {
-        name: '--tw-ring-offset-width',
+        name: "--tw-ring-offset-width",
         syntax: '"<length>"',
-        initialValue: '0px',
+        initialValue: "0px",
       },
-      { name: '--tw-ring-offset-color', syntax: ANY, initialValue: '#fff' },
+      { name: "--tw-ring-offset-color", syntax: ANY, initialValue: "#fff" },
       {
-        name: '--tw-ring-offset-shadow',
+        name: "--tw-ring-offset-shadow",
         syntax: ANY,
         initialValue: NO_SHADOW,
       },
     ],
     usedBy: (property, value) =>
-      (property === 'boxShadow' && value === COMPOSED_BOX_SHADOW) ||
-      property === '--tw-ring-inset' ||
-      property === '--tw-shadow-color',
+      (property === "boxShadow" && value === COMPOSED_BOX_SHADOW) ||
+      property === "--tw-ring-inset" ||
+      property === "--tw-shadow-color",
   },
   {
     // An outline width reading the outline style.
     properties: [
-      { name: '--tw-outline-style', syntax: ANY, initialValue: 'solid' },
+      { name: "--tw-outline-style", syntax: ANY, initialValue: "solid" },
     ],
     usedBy: (property, value) =>
-      property === 'outlineStyle' && value === OUTLINE_STYLE_REFERENCE,
+      property === "outlineStyle" && value === OUTLINE_STYLE_REFERENCE,
   },
 ];
 
@@ -113,7 +113,7 @@ const REGISTERED_GROUPS: readonly RegisteredGroup[] = [
  * // '@property --tw-outline-style {\n  syntax: "*";\n  inherits: false;\n  initial-value: solid;\n}'
  */
 export function registeredPropertyRules(
-  styles: readonly NestedStyleObject[]
+  styles: readonly NestedStyleObject[],
 ): string | undefined {
   const groups: RegisteredGroup[] = [];
   for (const style of styles) {
@@ -128,11 +128,11 @@ export function registeredPropertyRules(
       ({ name, syntax, initialValue }) =>
         `@property ${name} {\n  syntax: ${syntax};\n  inherits: false;${
           initialValue === undefined
-            ? ''
+            ? ""
             : `\n  initial-value: ${initialValue};`
-        }\n}`
+        }\n}`,
     )
-    .join('\n\n');
+    .join("\n\n");
 }
 
 /**
@@ -143,7 +143,7 @@ export function registeredPropertyRules(
  */
 function collectGroups(
   style: NestedStyleObject,
-  groups: RegisteredGroup[]
+  groups: RegisteredGroup[],
 ): void {
   const entries = Object.entries(style);
   for (const group of REGISTERED_GROUPS) {
@@ -151,15 +151,15 @@ function collectGroups(
       !groups.includes(group) &&
       entries.some(
         ([property, value]) =>
-          typeof value === 'string' &&
-          group.usedBy(property, value.replace(/ !important$/, ''))
+          typeof value === "string" &&
+          group.usedBy(property, value.replace(/ !important$/, "")),
       )
     ) {
       groups.push(group);
     }
   }
   for (const [, value] of entries) {
-    if (typeof value === 'object' && value !== null) {
+    if (typeof value === "object" && value !== null) {
       collectGroups(value as NestedStyleObject, groups);
     }
   }

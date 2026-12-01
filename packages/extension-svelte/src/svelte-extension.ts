@@ -14,11 +14,11 @@ import {
   stylesheetFiles,
   relayedBindingsOf,
   twoWayBindingsOf,
-  type BemRuntimeBinding,
+  type ClassRuntimeBinding,
   type TargetExtension,
   type NormalizedComponent,
   type ResolvedProcessingOptions,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   dynamicElementTypeOf,
   elementTypeOf,
@@ -26,6 +26,7 @@ import {
   invokeHandlerDeclaration,
   usesInvokeHandler,
   authoredAndConsumerDeclaration,
+  consumerAndAuthoredDeclaration,
   authoredOrConsumerDeclaration,
   consumerAndSpreadDeclaration,
   consumerAttributesDeclaration,
@@ -41,8 +42,14 @@ import {
   scriptDeclarations,
   twoWayCodeProps,
   typeParameterScriptAttribute,
-  withoutRemovedBemRuntimeCalls,
-} from '@js-template-engine/core/emitter';
+  classListFunctionImports,
+  classListFunctionUseOf,
+  classRuntimeHelperOf,
+  withoutRemovedClassRuntimeCalls,
+  resolveClassScope,
+  type ClassReference,
+  type StylesheetWriter,
+} from "@js-template-engine/core/emitter";
 import type {
   ElementNode,
   OutputFile,
@@ -50,12 +57,12 @@ import type {
   PropDefinition,
   TemplateNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 import {
   composeEventHandlersDeclaration,
   onceHelperDeclaration,
-} from './events';
+} from "./events";
 import {
   DYNAMIC_ROOT_BINDING,
   renderNodes,
@@ -64,29 +71,29 @@ import {
   svelteRemovesClass,
   type SvelteContext,
   scopedNodesOf,
-} from './markup';
+} from "./markup";
 import {
   exportLetDeclarations,
   passthroughDeclarations,
   restWithoutSlotContentStatement,
-} from './props';
+} from "./props";
 import {
   collectSnippetProps,
   runesPropsDeclaration,
   runesPropsDestructure,
   type PassthroughSurfaceTypes,
   type SnippetProp,
-} from './runes-props';
-import { serializeJavaScriptValue } from './literals';
+} from "./runes-props";
+import { serializeJavaScriptValue } from "./literals";
 import {
   resolveSvelteOverrides,
   SVELTE_MODE_OVERRIDE_KEYS,
-} from './mode-overrides';
-import { svelteReservedNames } from './reserved-names';
-import { relayedStatements, twoWayStatements } from './two-way';
+} from "./mode-overrides";
+import { svelteReservedNames } from "./reserved-names";
+import { relayedStatements, twoWayStatements } from "./two-way";
 
 /** The Svelte dialects the extension can emit. */
-export const svelteModes = ['legacy', 'runes'] as const;
+export const svelteModes = ["legacy", "runes"] as const;
 
 /** One of the Svelte dialects the extension can emit. */
 export type SvelteMode = (typeof svelteModes)[number];
@@ -106,7 +113,7 @@ export interface SvelteOptions {
 
 /** The Svelte target extension. */
 export interface SvelteExtension extends TargetExtension {
-  readonly key: 'svelte';
+  readonly key: "svelte";
 }
 
 /**
@@ -132,22 +139,26 @@ export interface SvelteExtension extends TargetExtension {
  * const result = process(template, { extensions: [svelte({ mode: 'runes' })] });
  */
 export function svelte(options: SvelteOptions = {}): SvelteExtension {
-  const mode = options.mode ?? 'legacy';
+  const mode = options.mode ?? "legacy";
   return {
-    key: 'svelte',
-    kind: 'target',
+    key: "svelte",
+    kind: "target",
+    stylesheetLinks: { binding: ["separate-file"] },
+    // Svelte scopes a component's own style block, where `:global(...)`
+    // is its way out; a separate stylesheet is plain CSS.
+    scopesStylesheet: (_component, placement) => placement !== "separate-file",
     restClassAndStyle: {
-      classKey: 'class',
+      classKey: "class",
       styleString: true,
       styleDirectives: true,
     },
     compilesInDocumentStyles: true,
     overrideKeys: {
-      node: [...TARGET_NODE_OVERRIDE_KEYS, 'ignore'],
+      node: [...TARGET_NODE_OVERRIDE_KEYS, "ignore"],
       component: [...COMPONENT_OVERRIDE_KEYS, ...SVELTE_MODE_OVERRIDE_KEYS],
     },
     // Runes mode takes each instance's id from `$props.id()`, new in 5.20.
-    peerDependencies: { svelte: mode === 'runes' ? '^5.20.0' : '^5.0.0' },
+    peerDependencies: { svelte: mode === "runes" ? "^5.20.0" : "^5.0.0" },
     reservedNames: svelteReservedNames,
     overrideBlocks: SVELTE_MODE_OVERRIDE_KEYS,
     // The references check sees the mode block's imports; the warnings the
@@ -162,14 +173,16 @@ export function svelte(options: SvelteOptions = {}): SvelteExtension {
 function renderSvelteComponent(
   component: NormalizedComponent,
   options: ResolvedProcessingOptions,
-  mode: SvelteMode
+  mode: SvelteMode,
 ): ProcessResult {
   const warnings: Warning[] = [];
   // A node whose class Svelte removes renders no `bem(...)` call, and with no
   // call left the component needs no `createBem` setup.
-  const overridden = withoutRemovedBemRuntimeCalls(
+  // The runtime binding and calls are read here, through `classRuntimeOf`,
+  // and carried from here on as `classRuntime` and `classRuntimeCalls`.
+  const overridden = withoutRemovedClassRuntimeCalls(
     resolveSvelteOverrides(component, mode, warnings),
-    svelteRemovesClass
+    svelteRemovesClass,
   );
   // A two-way prop's value and setter are generated; its own default seeds
   // the component's copy, so the prop itself is declared without one.
@@ -182,33 +195,33 @@ function renderSvelteComponent(
       flattenDiscriminatedProps(
         resolved.props,
         (discriminatedSurfaceOf(resolved.children)?.branches ?? []).map(
-          (entry) => entry.branch.props ?? {}
-        )
-      )
+          (entry) => entry.branch.props ?? {},
+        ),
+      ),
     ),
-    resolved
+    resolved,
   );
   const twoWayBlocks = [
     ...twoWayStatements(
       twoWayBindingsOf(overridden.props),
       overridden.props,
       (name) => twoWayAliases.get(name) ?? name,
-      mode
+      mode,
     ),
     ...relayedStatements(
       relayedBindingsOf(overridden.props),
       overridden.props,
       (name) => twoWayAliases.get(name) ?? name,
-      mode
+      mode,
     ),
   ];
   // Each derived value follows what it reads: a `$derived` in runes mode, a
   // `$:` declaration in legacy mode, after the two-way values.
   const derivedLines = derivedValuesOf(resolved).flatMap((value) =>
-    (mode === 'runes'
+    (mode === "runes"
       ? `const ${value.name} = $derived(${value.expression.trim()});`
       : `$: ${value.name} = ${value.expression.trim()};`
-    ).split('\n')
+    ).split("\n"),
   );
   // The instance's id: `$props.id()` in runes mode, which Svelte takes once
   // per component as a declaration's whole initializer, and the next number
@@ -219,7 +232,7 @@ function renderSvelteComponent(
   const idLines =
     declaredIds.length > 0
       ? [
-          mode === 'runes'
+          mode === "runes"
             ? `const ${GENERATED_ID_NAME} = $props.id();`
             : `const ${GENERATED_ID_NAME} = ${GENERATED_ID_NEXT_NAME}();`,
           ...declaredIds.flatMap((id) => {
@@ -228,11 +241,11 @@ function renderSvelteComponent(
             }
             const expression = idExpression(
               id,
-              twoWayAliases.get(id.prop) ?? id.prop
+              twoWayAliases.get(id.prop) ?? id.prop,
             );
             // Legacy `$:` runs after the instance script's top level, so the
             // `let` sets the id the script reads there.
-            return mode === 'runes'
+            return mode === "runes"
               ? [`const ${id.name} = $derived(${expression});`]
               : [
                   `let ${id.name} = ${expression};`,
@@ -247,23 +260,26 @@ function renderSvelteComponent(
     ...(derivedLines.length > 0 ? [derivedLines] : []),
   ];
   const placement = options.styling.placement;
-  const language = options.styling.language;
-  const styleExtension = language === 'scss' ? 'scss' : 'css';
+  const writer = options.styling.writer;
 
   const plan = planTargets(
     resolved.children,
     placement,
-    'inline',
+    "inline",
     resolved.selectorClasses,
-    resolved.name
+    resolved.name,
   );
-  const css = collectCss(
-    resolved,
-    plan,
-    placement,
-    language,
-    options.styling.layer
-  );
+  const css = collectCss(resolved, plan, placement, options.styling);
+  // Which classes the component's own stylesheet defines, and so which a
+  // class scope reads from the stylesheet's import; the import is bound
+  // only when a class is read from it.
+  const classScope = resolveClassScope(resolved, plan, options.styling);
+  let usesClassScopeBinding = false;
+  const classReference: ClassReference = (className) => {
+    const expression = classScope.reference(className);
+    usesClassScopeBinding ||= expression !== undefined;
+    return expression;
+  };
   const surface = discriminatedSurfaceOf(resolved.children);
   const passthroughNode = passthroughNodeOf(resolved.children);
   const routed =
@@ -275,29 +291,29 @@ function renderSvelteComponent(
   const declaredProps = surface
     ? flattenDiscriminatedProps(
         resolved.props,
-        surface.branches.map((entry) => entry.branch.props ?? {})
+        surface.branches.map((entry) => entry.branch.props ?? {}),
       )
     : resolved.props;
   const snippetProps =
-    mode === 'runes'
+    mode === "runes"
       ? collectSnippetProps(resolved.children, declaredProps)
       : [];
 
   const context: SvelteContext = {
     plan,
     mode,
-    stylingInline: placement === 'inline',
+    stylingInline: placement === "inline",
     usesStyleSerializer: false,
     usesConsumerStyleValue: false,
     namedSlots: collectNamedSlotNames(resolved.children),
     slotsInRest:
-      mode === 'runes' ? [] : [...collectNamedSlotNames(resolved.children)],
+      mode === "runes" ? [] : [...collectNamedSlotNames(resolved.children)],
     // The slot props a projected snippet declaration would shadow read
     // through their aliased local bindings in the markup.
     slotPropAliases: new Map(
       snippetProps
         .filter((snippetProp) => snippetProp.localName !== snippetProp.propName)
-        .map((snippetProp) => [snippetProp.propName, snippetProp.localName])
+        .map((snippetProp) => [snippetProp.propName, snippetProp.localName]),
     ),
     passthroughNode,
     routedNode: routed?.node,
@@ -311,13 +327,19 @@ function renderSvelteComponent(
       ...snippetProps.map((snippetProp) => snippetProp.propName),
     ]),
     declaresRest: resolved.rest !== undefined,
-    bemRuntimeCalls: resolved.bemRuntimeCalls,
+    classReference,
+    classRuntimeCalls: resolved.classRuntimeCalls,
+    classRuntimeHelperName:
+      resolved.classRuntime === undefined
+        ? undefined
+        : classRuntimeHelperOf(resolved.classRuntime).local,
+    classListFunction: classListFunctionUseOf(resolved),
     usesOnceHelper: false,
     usesPassiveAttachment: false,
     usesComposeHelper: false,
     componentArmEvents: new Map(),
     componentValuedRootExpression: componentValuedRootExpressionOf(
-      resolved.children
+      resolved.children,
     ),
     scopedNodes: scopedNodesOf(resolved.children),
     takenNames: new Set([
@@ -328,7 +350,6 @@ function renderSvelteComponent(
     warnings,
   };
 
-  const hasPassthrough = passthroughNode !== undefined || surface !== undefined;
   const passthroughTypes = passthroughSurfaceTypesOf(
     passthroughNode,
     surface?.branches.map((entry) => entry.tag),
@@ -343,18 +364,28 @@ function renderSvelteComponent(
           name: resolved.name,
           conditional: isInsideConditional(resolved.children, routed.node),
         },
-    conditionalPassthroughOf(resolved.children) !== undefined
+    conditionalPassthroughOf(resolved.children) !== undefined,
   );
 
-  const markup = renderNodes(resolved.children, '', 0, context).join('\n');
+  const markup = renderNodes(resolved.children, "", 0, context).join("\n");
   // A generated event wrapper calls a handler it does not see through the
   // reserved helper.
   context.usesInvokeHandler = usesInvokeHandler(markup);
-  const separateFile = placement === 'separate-file' && css !== '';
+  const separateFile = placement === "separate-file" && css !== "";
   // The sibling stylesheet is emitted either way; `stylesheetLink: 'none'`
   // only drops the component's import of it.
   const importsStylesheet =
-    separateFile && options.styling.stylesheetLink === 'component';
+    separateFile && options.styling.stylesheetLink === "component";
+  // The stylesheets it links ahead of its own close the imports, under
+  // every placement, its own last.
+  const stylesheetImports = [
+    ...(options.styling.precedingStylesheets ?? []).map(
+      (specifier) => `import '${specifier}';`,
+    ),
+    ...(importsStylesheet
+      ? [classScope.importStatement(usesClassScopeBinding)]
+      : []),
+  ];
   // A declaration written among the imports - a counter, a context key, an
   // exported type - belongs to the module, run once rather than per instance,
   // so it moves to the module script, whose names the instance script and the
@@ -366,22 +397,21 @@ function renderSvelteComponent(
     imports: importStatements,
   };
   const moduleScriptBlock = buildModuleScript(
-    mode === 'legacy' && declaredIds.length > 0
+    mode === "legacy" && declaredIds.length > 0
       ? [...declarations, ...nextGeneratedIdDeclaration()]
       : declarations,
-    mode
+    mode,
   );
   const runesScript =
-    mode === 'runes'
+    mode === "runes"
       ? buildRunesScript(
           instance,
-          importsStylesheet,
-          styleExtension,
+          stylesheetImports,
           context,
           passthroughTypes,
           declaredProps,
           snippetProps,
-          stateBlocks
+          stateBlocks,
         )
       : undefined;
   const scriptBlock =
@@ -389,21 +419,20 @@ function renderSvelteComponent(
       ? runesScript.block
       : buildScript(
           instance,
-          importsStylesheet,
-          styleExtension,
+          stylesheetImports,
           context,
           passthroughTypes,
           declaredProps,
-          stateBlocks
+          stateBlocks,
         );
-  const styleBlock = buildStyleBlock(css, placement, language);
+  const styleBlock = buildStyleBlock(css, placement, writer);
 
   // Svelte detects a component's dialect per file by rune presence, so a
   // generated runes component whose script carries no rune opts in
   // explicitly - otherwise it would silently compile as a legacy component.
   const runesOptionsTag =
     runesScript !== undefined && !runesScript.declaresRune
-      ? '<svelte:options runes={true} />'
+      ? "<svelte:options runes={true} />"
       : undefined;
 
   const sections = [
@@ -414,15 +443,15 @@ function renderSvelteComponent(
     markup,
     styleBlock,
   ].filter(
-    (section): section is string => section !== undefined && section !== ''
+    (section): section is string => section !== undefined && section !== "",
   );
 
   const files: OutputFile[] = [
-    { path: `${resolved.name}.svelte`, content: `${sections.join('\n\n')}\n` },
+    { path: `${resolved.name}.svelte`, content: `${sections.join("\n\n")}\n` },
   ];
   if (separateFile) {
     files.push(...stylesheetFiles(resolved.name, css, options.styling));
-  } else if (css !== '') {
+  } else if (css !== "") {
     // The style block loads the layer order module first, so it sits
     // beside the component file.
     files.push(...layerOrderModuleFiles(css, options.styling));
@@ -439,23 +468,22 @@ function renderSvelteComponent(
  */
 function buildModuleScript(
   declarations: readonly string[],
-  mode: SvelteMode
+  mode: SvelteMode,
 ): string | undefined {
   if (declarations.length === 0) {
     return undefined;
   }
-  const attribute = mode === 'runes' ? 'module' : 'context="module"';
-  return `<script ${attribute} lang="ts">\n${declarations.join('\n')}\n</script>`;
+  const attribute = mode === "runes" ? "module" : 'context="module"';
+  return `<script ${attribute} lang="ts">\n${declarations.join("\n")}\n</script>`;
 }
 
 function buildScript(
   component: NormalizedComponent,
-  importsStylesheet: boolean,
-  styleExtension: string,
+  stylesheetImports: readonly string[],
   context: SvelteContext,
   passthroughTypes: PassthroughSurfaceTypes | undefined,
   declaredProps: Record<string, PropDefinition>,
-  twoWayBlocks: readonly string[][]
+  twoWayBlocks: readonly string[][],
 ): string | undefined {
   const sections: string[] = [];
 
@@ -463,22 +491,19 @@ function buildScript(
   if (context.usesPassiveAttachment) {
     imports.unshift(`import { on } from 'svelte/events';`);
   }
-  if (component.bemRuntime !== undefined) {
-    imports.unshift(
-      `import { createBem } from '${component.bemRuntime.importSource}';`
-    );
+  imports.unshift(...classListFunctionImports(context.classListFunction));
+  if (component.classRuntime !== undefined) {
+    imports.unshift(classRuntimeImport(component.classRuntime));
   }
-  if (importsStylesheet) {
-    imports.push(`import './${component.name}.${styleExtension}';`);
-  }
+  imports.push(...stylesheetImports);
   if (imports.length > 0) {
-    sections.push(imports.join('\n'));
+    sections.push(imports.join("\n"));
   }
 
   const props = exportLetDeclarations(
     declaredProps,
     propAliases(Object.keys(declaredProps), component),
-    propPathsOf(component)
+    propPathsOf(component),
   );
   if (props !== undefined) {
     sections.push(props);
@@ -487,7 +512,7 @@ function buildScript(
   // Each two-way prop's value and setter, ahead of everything that may read
   // them.
   for (const block of twoWayBlocks) {
-    sections.push(block.join('\n'));
+    sections.push(block.join("\n"));
   }
 
   // A component-valued dynamic root tag hoists to a reactive `RootTag` so the
@@ -495,12 +520,12 @@ function buildScript(
   // in step with the props the expression reads.
   if (context.componentValuedRootExpression !== undefined) {
     sections.push(
-      `$: ${DYNAMIC_ROOT_BINDING} = ${context.componentValuedRootExpression};`
+      `$: ${DYNAMIC_ROOT_BINDING} = ${context.componentValuedRootExpression};`,
     );
   }
 
-  if (component.bemRuntime !== undefined) {
-    sections.push(`const bem = ${bemSetupCall(component.bemRuntime)};`);
+  if (component.classRuntime !== undefined) {
+    sections.push(classRuntimeSetup(component.classRuntime));
   }
 
   if (passthroughTypes !== undefined) {
@@ -512,9 +537,9 @@ function buildScript(
   const slotsInRest = context.slotsInRest ?? [];
   const restSource =
     component.rest !== undefined && slotsInRest.length > 0
-      ? 'restProperties'
-      : '$$restProps';
-  if (context.usesRestWithoutSlots === true || restSource !== '$$restProps') {
+      ? "restProperties"
+      : "$$restProps";
+  if (context.usesRestWithoutSlots === true || restSource !== "$$restProps") {
     sections.push(restWithoutSlotContentStatement(slotsInRest));
   }
 
@@ -524,7 +549,7 @@ function buildScript(
     sections.push(`$: rest = ${restSource};`);
   }
 
-  if (component.script !== undefined && component.script.trim() !== '') {
+  if (component.script !== undefined && component.script.trim() !== "") {
     sections.push(component.script.trim());
   }
 
@@ -548,6 +573,10 @@ function buildScript(
     sections.push(authoredAndConsumerDeclaration());
   }
 
+  if (context.usesConsumerAndAuthored) {
+    sections.push(consumerAndAuthoredDeclaration());
+  }
+
   for (const [call, name] of context.consumerAndSpreadBindings ?? []) {
     sections.push(`$: ${name} = ${call};`);
   }
@@ -555,10 +584,10 @@ function buildScript(
   if (context.consumerAndSpreadBindings !== undefined) {
     sections.push(
       consumerAndSpreadDeclaration({
-        classKey: 'class',
-        style: 'text',
-        handlerPattern: '/^on/',
-      })
+        classKey: "class",
+        style: "text",
+        handlerPattern: "/^on/",
+      }),
     );
   }
 
@@ -585,7 +614,7 @@ function buildScript(
   if (sections.length === 0) {
     return undefined;
   }
-  return `<script lang="ts"${typeParameterScriptAttribute('generics', component.typeParameters)}>\n${sections.join('\n\n')}\n</script>`;
+  return `<script lang="ts"${typeParameterScriptAttribute("generics", component.typeParameters)}>\n${sections.join("\n\n")}\n</script>`;
 }
 
 /**
@@ -596,15 +625,15 @@ function buildScript(
  * `<svelte:element>` form.
  */
 function componentValuedRootExpressionOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): string | undefined {
-  const rendered = children.filter((node) => node.type !== 'comment');
+  const rendered = children.filter((node) => node.type !== "comment");
   if (rendered.length !== 1) {
     return undefined;
   }
   const root = rendered[0];
   if (
-    root.type === 'element' &&
+    root.type === "element" &&
     isDynamicTag(root.tag) &&
     root.tag.componentValued === true
   ) {
@@ -623,7 +652,7 @@ function propPathsOf(component: NormalizedComponent): Map<string, string> {
     paths.set(name, `props.${name}`);
   }
   component.children.forEach((node, index) => {
-    if (node.type !== 'conditional') {
+    if (node.type !== "conditional") {
       return;
     }
     node.conditions.forEach((branch, branchIndex) => {
@@ -631,7 +660,7 @@ function propPathsOf(component: NormalizedComponent): Map<string, string> {
         if (!paths.has(name)) {
           paths.set(
             name,
-            `children[${index}].conditions[${branchIndex}].props.${name}`
+            `children[${index}].conditions[${branchIndex}].props.${name}`,
           );
         }
       }
@@ -648,8 +677,8 @@ function propPathsOf(component: NormalizedComponent): Map<string, string> {
  */
 function omittedNamesOf(omitted: readonly string[]): string {
   const names = new Set(omitted);
-  names.add('children');
-  return [...names].map((name) => `'${name}'`).join(' | ');
+  names.add("children");
+  return [...names].map((name) => `'${name}'`).join(" | ");
 }
 
 /**
@@ -676,7 +705,7 @@ function passthroughSurfaceTypesOf(
     /** Whether the routed element renders only some of the time. */
     conditional: boolean;
   },
-  conditional = false
+  conditional = false,
 ): PassthroughSurfaceTypes | undefined {
   const omittedNames = omittedNamesOf(omitted);
   const attributesOf = (tag: string): string =>
@@ -686,8 +715,8 @@ function passthroughSurfaceTypesOf(
     const attributes = tags.map(attributesOf);
     return {
       attributes:
-        attributes.length === 1 ? attributes[0] : `(${attributes.join(' | ')})`,
-      element: [...new Set(tags.map(elementTypeOf))].join(' | '),
+        attributes.length === 1 ? attributes[0] : `(${attributes.join(" | ")})`,
+      element: [...new Set(tags.map(elementTypeOf))].join(" | "),
     };
   }
   if (passthroughNode === undefined) {
@@ -701,15 +730,15 @@ function passthroughSurfaceTypesOf(
     const surface = `keyof SvelteHTMLElements['${routed.tag}']`;
     const excluded = `${omittedNamesOf(omitted)} | 'class' | 'style'`;
     const patterns = routed.entries.map((entry) =>
-      entry === 'aria-*'
-        ? '`aria-${string}`'
-        : entry === 'on*'
-          ? '`on${string}`'
-          : `'${entry}'`
+      entry === "aria-*"
+        ? "`aria-${string}`"
+        : entry === "on*"
+          ? "`on${string}`"
+          : `'${entry}'`,
     );
     // With '*' the root keeps only what the runtime leaves it: its data-*
     // attributes, beside the class, style and element `Props` declares.
-    const rootAttributes = routed.entries.includes('*')
+    const rootAttributes = routed.entries.includes("*")
       ? `Pick<SvelteHTMLElements['${tag}'], \`data-\${string}\`>`
       : `Omit<SvelteHTMLElements['${tag}'], ${omittedNamesOf(omitted)} | ${keys}>`;
     return {
@@ -717,11 +746,11 @@ function passthroughSurfaceTypesOf(
       // A routed handle binds the routed element instead of the root, which
       // Svelte sets to `null` when the element unmounts.
       element: routed.handlesRef
-        ? `${elementTypeOf(routed.tag)}${routed.conditional ? ' | null' : ''}`
+        ? `${elementTypeOf(routed.tag)}${routed.conditional ? " | null" : ""}`
         : elementTypeOf(tag),
-      declaration: routed.entries.includes('*')
+      declaration: routed.entries.includes("*")
         ? `type ${keys} = Exclude<${surface}, ${excluded} | \`data-\${string}\`>;`
-        : `type ${keys} = Exclude<Extract<${surface}, ${patterns.join(' | ')}>, ${excluded}>;`,
+        : `type ${keys} = Exclude<Extract<${surface}, ${patterns.join(" | ")}>, ${excluded}>;`,
     };
   }
   const element = isDynamicTag(passthroughNode.tag)
@@ -755,22 +784,20 @@ interface RunesScript {
  */
 function buildRunesScript(
   component: NormalizedComponent,
-  importsStylesheet: boolean,
-  styleExtension: string,
+  stylesheetImports: readonly string[],
   context: SvelteContext,
   passthroughSurface: PassthroughSurfaceTypes | undefined,
   declaredProps: Record<string, PropDefinition>,
   snippetProps: SnippetProp[],
-  twoWayBlocks: readonly string[][]
+  twoWayBlocks: readonly string[][],
 ): RunesScript {
   const sections: string[] = [];
 
   const imports: string[] = [];
-  if (component.bemRuntime !== undefined) {
-    imports.push(
-      `import { createBem } from '${component.bemRuntime.importSource}';`
-    );
+  if (component.classRuntime !== undefined) {
+    imports.push(classRuntimeImport(component.classRuntime));
   }
+  imports.push(...classListFunctionImports(context.classListFunction));
   if (context.usesPassiveAttachment) {
     imports.push(`import { on } from 'svelte/events';`);
   }
@@ -782,11 +809,9 @@ function buildRunesScript(
     imports.push(`import type { SvelteHTMLElements } from 'svelte/elements';`);
   }
   imports.push(...component.imports);
-  if (importsStylesheet) {
-    imports.push(`import './${component.name}.${styleExtension}';`);
-  }
+  imports.push(...stylesheetImports);
   if (imports.length > 0) {
-    sections.push(imports.join('\n'));
+    sections.push(imports.join("\n"));
   }
 
   // A `rest` declaration types its leftover attributes as the tag's, minus
@@ -803,7 +828,7 @@ function buildRunesScript(
     declaredProps,
     snippetProps,
     passthroughSurface,
-    restAttributes
+    restAttributes,
   );
   if (declaration !== undefined) {
     sections.push(declaration);
@@ -813,7 +838,7 @@ function buildRunesScript(
     snippetProps,
     passthroughSurface !== undefined,
     restTag !== undefined,
-    propAliases(Object.keys(declaredProps), component)
+    propAliases(Object.keys(declaredProps), component),
   );
   if (destructure !== undefined) {
     sections.push(destructure);
@@ -822,7 +847,7 @@ function buildRunesScript(
   // Each two-way prop's value and setter, ahead of everything that may read
   // them.
   for (const block of twoWayBlocks) {
-    sections.push(block.join('\n'));
+    sections.push(block.join("\n"));
   }
 
   // A component-valued dynamic root tag hoists to a `$derived` `RootTag` so the
@@ -830,15 +855,15 @@ function buildRunesScript(
   // props the expression reads.
   if (context.componentValuedRootExpression !== undefined) {
     sections.push(
-      `const ${DYNAMIC_ROOT_BINDING} = $derived(${context.componentValuedRootExpression});`
+      `const ${DYNAMIC_ROOT_BINDING} = $derived(${context.componentValuedRootExpression});`,
     );
   }
 
-  if (component.bemRuntime !== undefined) {
-    sections.push(`const bem = ${bemSetupCall(component.bemRuntime)};`);
+  if (component.classRuntime !== undefined) {
+    sections.push(classRuntimeSetup(component.classRuntime));
   }
 
-  if (component.script !== undefined && component.script.trim() !== '') {
+  if (component.script !== undefined && component.script.trim() !== "") {
     sections.push(component.script.trim());
   }
 
@@ -854,6 +879,10 @@ function buildRunesScript(
     sections.push(authoredAndConsumerDeclaration());
   }
 
+  if (context.usesConsumerAndAuthored) {
+    sections.push(consumerAndAuthoredDeclaration());
+  }
+
   for (const [call, name] of context.consumerAndSpreadBindings ?? []) {
     sections.push(`const ${name} = $derived(${call});`);
   }
@@ -861,10 +890,10 @@ function buildRunesScript(
   if (context.consumerAndSpreadBindings !== undefined) {
     sections.push(
       consumerAndSpreadDeclaration({
-        classKey: 'class',
-        style: 'text',
-        handlerPattern: '/^on/',
-      })
+        classKey: "class",
+        style: "text",
+        handlerPattern: "/^on/",
+      }),
     );
   }
 
@@ -892,32 +921,46 @@ function buildRunesScript(
     block:
       sections.length === 0
         ? undefined
-        : `<script lang="ts"${typeParameterScriptAttribute('generics', component.typeParameters)}>\n${sections.join('\n\n')}\n</script>`,
+        : `<script lang="ts"${typeParameterScriptAttribute("generics", component.typeParameters)}>\n${sections.join("\n\n")}\n</script>`,
     declaresRune: destructure !== undefined,
   };
 }
 
 /**
- * The runtime helper setup expression for a component, e.g.
- * `createBem('Badge')` or `createBem('Badge', { elementSeparator: '-' })`.
+ * The runtime helper import for a component, e.g.
+ * `import { createBem } from 'use-bem';`.
  */
-function bemSetupCall(binding: BemRuntimeBinding): string {
-  return `createBem('${binding.block}'${bemConfigurationArgument(binding)})`;
+function classRuntimeImport(binding: ClassRuntimeBinding): string {
+  const helper = classRuntimeHelperOf(binding);
+  return `import { ${helper.factory} } from '${binding.importSource}';`;
+}
+
+/**
+ * The runtime helper setup statement for a component, e.g.
+ * `const bem = createBem('Badge');` or
+ * `const bem = createBem('Badge', { elementSeparator: '-' });`.
+ */
+function classRuntimeSetup(binding: ClassRuntimeBinding): string {
+  const helper = classRuntimeHelperOf(binding);
+  const configuration = classRuntimeConfigurationArgument(binding);
+  return `const ${helper.local} = ${helper.factory}('${binding.block}'${configuration});`;
 }
 
 /**
  * The trailing configuration argument for a runtime helper call, present only when a
  * separator differs from the helper's defaults (`__` / `--`).
  */
-function bemConfigurationArgument(binding: BemRuntimeBinding): string {
+function classRuntimeConfigurationArgument(
+  binding: ClassRuntimeBinding,
+): string {
   const entries: string[] = [];
-  if (binding.elementSeparator !== '__') {
+  if (binding.elementSeparator !== "__") {
     entries.push(`elementSeparator: '${binding.elementSeparator}'`);
   }
-  if (binding.modifierSeparator !== '--') {
+  if (binding.modifierSeparator !== "--") {
     entries.push(`modifierSeparator: '${binding.modifierSeparator}'`);
   }
-  return entries.length > 0 ? `, { ${entries.join(', ')} }` : '';
+  return entries.length > 0 ? `, { ${entries.join(", ")} }` : "";
 }
 
 /**
@@ -942,38 +985,38 @@ function bemConfigurationArgument(binding: BemRuntimeBinding): string {
 function styleSerializerDeclaration(): string {
   return [
     `function ${STYLE_SERIALIZER_NAME}(`,
-    '  styleObject:',
-    '    | Record<string, string | number | null | undefined>',
-    '    | string',
-    '    | null',
-    '    | undefined',
-    '    | Array<Record<string, string | number | null | undefined> | string | null | undefined>',
-    '): string {',
-    '  if (Array.isArray(styleObject)) {',
-    '    return styleObject',
+    "  styleObject:",
+    "    | Record<string, string | number | null | undefined>",
+    "    | string",
+    "    | null",
+    "    | undefined",
+    "    | Array<Record<string, string | number | null | undefined> | string | null | undefined>",
+    "): string {",
+    "  if (Array.isArray(styleObject)) {",
+    "    return styleObject",
     `      .map((entry) => ${STYLE_SERIALIZER_NAME}(entry))`,
     "      .filter((declarations) => declarations !== '')",
     "      .join('; ');",
-    '  }',
-    '  if (styleObject == null) {',
+    "  }",
+    "  if (styleObject == null) {",
     "    return '';",
-    '  }',
+    "  }",
     "  if (typeof styleObject === 'string') {",
     "    return styleObject.trim().replace(/;$/, '');",
-    '  }',
-    '  return Object.entries(styleObject)',
-    '    .filter(([, value]) => value != null)',
-    '    .map(([property, value]) => {',
-    '      // A custom property name is case-sensitive: a capital in `--kit--Name--size`',
-    '      // is part of the name, not a word boundary, so only a camelCase property converts.',
+    "  }",
+    "  return Object.entries(styleObject)",
+    "    .filter(([, value]) => value != null)",
+    "    .map(([property, value]) => {",
+    "      // A custom property name is case-sensitive: a capital in `--kit--Name--size`",
+    "      // is part of the name, not a word boundary, so only a camelCase property converts.",
     "      const cssProperty = property.startsWith('--')",
-    '        ? property',
-    '        : property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);',
-    '      return `${cssProperty}: ${value}`;',
-    '    })',
+    "        ? property",
+    "        : property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);",
+    "      return `${cssProperty}: ${value}`;",
+    "    })",
     "    .join('; ');",
-    '}',
-  ].join('\n');
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -989,64 +1032,64 @@ function styleSerializerDeclaration(): string {
 function consumerStyleValueDeclaration(): string {
   return [
     `function ${CONSUMER_STYLE_VALUE_NAME}(`,
-    '  style: string | Record<string, string | number | null | undefined> | null | undefined,',
-    '  property: string',
-    '): string | undefined {',
-    '  if (style == null) {',
-    '    return undefined;',
-    '  }',
-    '  const declarations: Array<[string, string | number | null | undefined]> = [];',
+    "  style: string | Record<string, string | number | null | undefined> | null | undefined,",
+    "  property: string",
+    "): string | undefined {",
+    "  if (style == null) {",
+    "    return undefined;",
+    "  }",
+    "  const declarations: Array<[string, string | number | null | undefined]> = [];",
     "  if (typeof style === 'string') {",
-    '    // Split at each `;` outside a quoted string and outside parentheses, so a',
+    "    // Split at each `;` outside a quoted string and outside parentheses, so a",
     '    // `url("data:...;utf8,...")` or a quoted `"a;b"` stays whole.',
-    '    const pieces: string[] = [];',
+    "    const pieces: string[] = [];",
     "    let quote = '';",
-    '    let depth = 0;',
-    '    let start = 0;',
-    '    for (let i = 0; i < style.length; i++) {',
-    '      const character = style[i];',
-    '      if (quote) {',
+    "    let depth = 0;",
+    "    let start = 0;",
+    "    for (let i = 0; i < style.length; i++) {",
+    "      const character = style[i];",
+    "      if (quote) {",
     "        if (character === '\\\\') {",
-    '          i++;',
-    '        } else if (character === quote) {',
+    "          i++;",
+    "        } else if (character === quote) {",
     "          quote = '';",
-    '        }',
-    '      } else if (character === \'"\' || character === "\'") {',
-    '        quote = character;',
+    "        }",
+    "      } else if (character === '\"' || character === \"'\") {",
+    "        quote = character;",
     "      } else if (character === '(') {",
-    '        depth++;',
+    "        depth++;",
     "      } else if (character === ')') {",
-    '        depth = Math.max(0, depth - 1);',
+    "        depth = Math.max(0, depth - 1);",
     "      } else if (character === ';' && depth === 0) {",
-    '        pieces.push(style.slice(start, i));',
-    '        start = i + 1;',
-    '      }',
-    '    }',
-    '    pieces.push(style.slice(start));',
-    '    for (const piece of pieces) {',
+    "        pieces.push(style.slice(start, i));",
+    "        start = i + 1;",
+    "      }",
+    "    }",
+    "    pieces.push(style.slice(start));",
+    "    for (const piece of pieces) {",
     "      const colon = piece.indexOf(':');",
-    '      if (colon !== -1) {',
-    '        declarations.push([piece.slice(0, colon).trim(), piece.slice(colon + 1).trim()]);',
-    '      }',
-    '    }',
-    '  } else {',
-    '    for (const [name, value] of Object.entries(style)) {',
-    '      declarations.push([',
+    "      if (colon !== -1) {",
+    "        declarations.push([piece.slice(0, colon).trim(), piece.slice(colon + 1).trim()]);",
+    "      }",
+    "    }",
+    "  } else {",
+    "    for (const [name, value] of Object.entries(style)) {",
+    "      declarations.push([",
     "        name.startsWith('--') ? name : name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`),",
-    '        value,',
-    '      ]);',
-    '    }',
-    '  }',
-    '  let found: string | undefined;',
-    '  for (const [name, value] of declarations) {',
+    "        value,",
+    "      ]);",
+    "    }",
+    "  }",
+    "  let found: string | undefined;",
+    "  for (const [name, value] of declarations) {",
     "    const matches = property.startsWith('--') ? name === property : name.toLowerCase() === property;",
     "    if (matches && value != null && value !== '') {",
     "      found = String(value).replace(/\\s*!important$/i, '');",
-    '    }',
-    '  }',
-    '  return found;',
-    '}',
-  ].join('\n');
+    "    }",
+    "  }",
+    "  return found;",
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -1060,12 +1103,15 @@ function consumerStyleValueDeclaration(): string {
 function buildStyleBlock(
   css: string,
   placement: string,
-  language: 'css' | 'scss'
+  writer: StylesheetWriter,
 ): string | undefined {
-  if (css === '' || placement === 'separate-file') {
+  if (css === "" || placement === "separate-file") {
     return undefined;
   }
-  const langAttribute = language === 'scss' ? ' lang="scss"' : '';
+  const langAttribute =
+    writer.styleBlockLanguage === undefined
+      ? ""
+      : ` lang="${writer.styleBlockLanguage}"`;
   return `<style${langAttribute}>\n${css}\n</style>`;
 }
 
@@ -1081,16 +1127,16 @@ function buildStyleBlock(
  * @returns The comment, or `undefined` without a description
  */
 function componentDocumentation(
-  description: string | undefined
+  description: string | undefined,
 ): string | undefined {
   const trimmed = description?.trim();
-  if (trimmed === undefined || trimmed === '') {
+  if (trimmed === undefined || trimmed === "") {
     return undefined;
   }
   const text = trimmed
-    .replace(/-->/g, '--&gt;')
-    .replace(/\*\//g, '*\\/')
-    .split('\n')
+    .replace(/-->/g, "--&gt;")
+    .replace(/\*\//g, "*\\/")
+    .split("\n")
     .map((line) => line.trimEnd());
-  return ['<!--', '@component', ...text, '-->'].join('\n');
+  return ["<!--", "@component", ...text, "-->"].join("\n");
 }

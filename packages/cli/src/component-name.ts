@@ -1,4 +1,4 @@
-import { basename, extname } from 'node:path';
+import { basename, extname } from "node:path";
 
 /**
  * Derives a component name from a template file path.
@@ -20,9 +20,9 @@ export function componentNameFromFilePath(filePath: string): string {
     .split(/[^a-zA-Z0-9]+/)
     .filter((segment) => segment.length > 0)
     .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join('');
-  if (name === '') {
-    return 'Component';
+    .join("");
+  if (name === "") {
+    return "Component";
   }
   return /^[0-9]/.test(name) ? `_${name}` : name;
 }

@@ -9,22 +9,22 @@ import type {
   TemplateNode,
   TextNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { isBooleanAttribute, isPropertyOnlyName } from '../boolean-attributes';
-import { quoteClassAttributeValue } from '../class-list';
-import { isDynamicTag, staticTagOf } from '../dynamic-tag';
+import { isBooleanAttribute, isPropertyOnlyName } from "../boolean-attributes";
+import { quoteClassAttributeValue } from "../class-list";
+import { isDynamicTag, staticTagOf } from "../dynamic-tag";
 import {
   isExpressionBinding,
   nodeSpreads,
   wholeStyleExpression,
-} from '../expression-binding';
+} from "../expression-binding";
 import {
   flattenTemplateLiterals,
   readExpressionIdentifiers,
   tokenizeExpression,
-} from '../expression-scope';
-import { classExpressions, normalizeClassList } from '../normalize';
+} from "../expression-scope";
+import { classExpressions, normalizeClassList } from "../normalize";
 import {
   isPassthroughRouting,
   isRoutedAttribute,
@@ -34,15 +34,15 @@ import {
   routedAttributesDescription,
   routingRootDescription,
   type RoutedElement,
-} from '../passthrough-routing';
-import { escapeAttributeValue, escapeText } from './escape';
-import { printNodes, type OutputNode } from './serialize';
-import { toKebabCaseProperty } from './styles';
+} from "../passthrough-routing";
+import { escapeAttributeValue, escapeText } from "./escape";
+import { printNodes, type OutputNode } from "./serialize";
+import { toKebabCaseProperty } from "./styles";
 import {
   GENERATED_NODE_ATTRIBUTE,
   hasNestedSelectors,
   type TargetPlan,
-} from './targeting';
+} from "./targeting";
 
 /** Everything the markup renderer needs besides the nodes themselves. */
 export interface MarkupContext {
@@ -90,7 +90,7 @@ export interface MarkupContext {
  */
 export function placeholderOf(
   expression: string,
-  ids: ReadonlyMap<string, string> | undefined
+  ids: ReadonlyMap<string, string> | undefined,
 ): string {
   const trimmed = expression.trim();
   const placeholder = `{{ ${trimmed} }}`;
@@ -111,9 +111,9 @@ export function placeholderOf(
     const names = [...free];
     const value: unknown = new Function(
       ...names,
-      `"use strict";\nreturn (${trimmed}\n);`
+      `"use strict";\nreturn (${trimmed}\n);`,
     )(...names.map((name) => ids.get(name)));
-    return typeof value === 'string' || typeof value === 'number'
+    return typeof value === "string" || typeof value === "number"
       ? String(value)
       : placeholder;
   } catch {
@@ -136,57 +136,57 @@ export function placeholderOf(
  */
 export function renderMarkup(
   nodes: TemplateNode[],
-  context: MarkupContext
+  context: MarkupContext,
 ): string {
   return printNodes(renderNodes(nodes, context));
 }
 
 function renderNodes(
   nodes: TemplateNode[],
-  context: MarkupContext
+  context: MarkupContext,
 ): OutputNode[] {
   return nodes.flatMap((node) => renderNode(node, context));
 }
 
 function comment(text: string): OutputNode {
-  return { kind: 'comment', text };
+  return { kind: "comment", text };
 }
 
 function renderNode(node: TemplateNode, context: MarkupContext): OutputNode[] {
   switch (node.type) {
-    case 'element':
+    case "element":
       return renderElement(node, context);
-    case 'text':
-      return [{ kind: 'text', text: textContent(node, context) }];
-    case 'comment':
+    case "text":
+      return [{ kind: "text", text: textContent(node, context) }];
+    case "comment":
       return [comment(node.content)];
-    case 'fragment':
+    case "fragment":
       return renderNodes(node.children, context);
-    case 'slot':
+    case "slot":
       return renderSlot(node, context);
-    case 'conditional': {
+    case "conditional": {
       const output: OutputNode[] = [];
       for (const branch of node.conditions) {
-        if (branch.statement === 'if') {
+        if (branch.statement === "if") {
           output.push(comment(`if: ${branch.condition}`));
-        } else if (branch.statement === 'else-if') {
+        } else if (branch.statement === "else-if") {
           output.push(comment(`else if: ${branch.condition}`));
         } else {
-          output.push(comment('else'));
+          output.push(comment("else"));
         }
         output.push(...renderNodes(branch.children, context));
       }
-      output.push(comment('/if'));
+      output.push(comment("/if"));
       return output;
     }
-    case 'iteration': {
+    case "iteration": {
       const variables =
         node.index === undefined ? node.item : `${node.item}, ${node.index}`;
-      const key = node.key === undefined ? '' : ` (key: ${node.key})`;
+      const key = node.key === undefined ? "" : ` (key: ${node.key})`;
       return [
         comment(`for: ${variables} in ${node.items}${key}`),
         ...renderNodes(node.children, context),
-        comment('/for'),
+        comment("/for"),
       ];
     }
     default:
@@ -207,24 +207,24 @@ function renderSlot(node: SlotNode, context: MarkupContext): OutputNode[] {
   return [
     opening,
     ...renderNodes(node.fallback ?? [], context),
-    comment('/slot'),
+    comment("/slot"),
   ];
 }
 
 /** `slot`, `slot: name`, and the exposed values: `slot (exposes api = api)`. */
 export function slotLabel(node: SlotNode): string {
-  const name = node.name === undefined ? '' : `: ${node.name}`;
+  const name = node.name === undefined ? "" : `: ${node.name}`;
   const exposes =
     node.exposes === undefined
-      ? ''
+      ? ""
       : ` (exposes ${Object.entries(node.exposes)
           .map(([binding, value]) => `${binding} = ${exposedValue(value)}`)
-          .join(', ')})`;
+          .join(", ")})`;
   return `slot${name}${exposes}`;
 }
 
 function exposedValue(value: ExposedBinding): string {
-  return typeof value === 'string' ? value : value.value;
+  return typeof value === "string" ? value : value.value;
 }
 
 /**
@@ -243,14 +243,14 @@ export function isComponentReference(node: ElementNode): boolean {
 function elementAnnotations(
   node: ElementNode,
   context: MarkupContext,
-  defaultHints: readonly string[] = []
+  defaultHints: readonly string[] = [],
 ): OutputNode[] {
   const output: OutputNode[] = [];
   if (isDynamicTag(node.tag)) {
     output.push(
       comment(
-        `tag: ${node.tag.$expression.trim()} (default: ${node.tag.default})`
-      )
+        `tag: ${node.tag.$expression.trim()} (default: ${node.tag.default})`,
+      ),
     );
   }
   if (node.passthrough === true) {
@@ -261,7 +261,8 @@ function elementAnnotations(
       (name) =>
         isTokenListAttribute(name) &&
         !(context.declaredNames?.has(name) ?? false) &&
-        (routedEntries === undefined || !isRoutedAttribute(routedEntries, name))
+        (routedEntries === undefined ||
+          !isRoutedAttribute(routedEntries, name)),
     );
     output.push(
       comment(
@@ -269,8 +270,13 @@ function elementAnnotations(
           context.routed === undefined
             ? PASSTHROUGH_COMMENT
             : `passthrough: ${routingRootDescription(context.routed)}`
-        }${joinedDescription(joined)}`
-      )
+        }${joinedDescription(joined)}${markerDescription(
+          node,
+          context,
+          routedEntries === undefined ||
+            !isRoutedAttribute(routedEntries, GENERATED_NODE_ATTRIBUTE),
+        )}`,
+      ),
     );
   } else if (isPassthroughRouting(node.passthrough)) {
     const entries = node.passthrough.attributes;
@@ -279,12 +285,16 @@ function elementAnnotations(
     const joined = authoredNames(node).filter(
       (name) =>
         mergesTokenList(entries, name) &&
-        !(context.declaredNames?.has(name) ?? false)
+        !(context.declaredNames?.has(name) ?? false),
     );
     output.push(
       comment(
-        `passthrough: ${routedAttributesDescription(entries)} apply here${joinedDescription(joined)}`
-      )
+        `passthrough: ${routedAttributesDescription(entries)} apply here${joinedDescription(joined)}${markerDescription(
+          node,
+          context,
+          isRoutedAttribute(entries, GENERATED_NODE_ATTRIBUTE),
+        )}`,
+      ),
     );
   }
   for (const spread of nodeSpreads(node.attributes)) {
@@ -295,14 +305,14 @@ function elementAnnotations(
     const booleans = boundBooleans(
       reflectedAttributes(node, entry.attributes),
       staticTagOf(node.tag),
-      condition
+      condition,
     );
     const attributes = attributeParts(
       booleans.attributes,
       true,
-      context.ids
-    ).join(' ');
-    if (attributes !== '' || booleans.hints.length === 0) {
+      context.ids,
+    ).join(" ");
+    if (attributes !== "" || booleans.hints.length === 0) {
       output.push(comment(`if ${condition}: ${attributes}`));
     }
     output.push(...booleans.hints.map(comment));
@@ -324,11 +334,11 @@ function authoredNames(node: ElementNode): string[] {
       [
         ...Object.entries(node.attributes ?? {}),
         ...(node.conditionalAttributes ?? []).flatMap((entry) =>
-          Object.entries(entry.attributes)
+          Object.entries(entry.attributes),
         ),
       ]
         .filter(([, value]) => value !== undefined)
-        .map(([name]) => name)
+        .map(([name]) => name),
     ),
   ];
 }
@@ -336,8 +346,23 @@ function authoredNames(node: ElementNode): string[] {
 /** The passthrough comment's note on the id lists an element joins. */
 function joinedDescription(joined: readonly string[]): string {
   return joined.length === 0
-    ? ''
+    ? ""
     : `, the consumer's ${joinList(joined)} added after the element's own`;
+}
+
+/**
+ * The passthrough comment's note on a surface's own `data-jte-node` marker,
+ * when the consumer's marker of that name lands on the element: the two
+ * join, the consumer's first.
+ */
+function markerDescription(
+  node: ElementNode,
+  context: MarkupContext,
+  inShare: boolean,
+): string {
+  return context.plan.get(node)?.generatedNodeValue !== undefined && inShare
+    ? `, the consumer's ${GENERATED_NODE_ATTRIBUTE} added before the element's own`
+    : "";
 }
 
 const PASSTHROUGH_COMMENT =
@@ -346,8 +371,8 @@ const PASSTHROUGH_COMMENT =
 function eventAnnotation(event: EventDefinition): string {
   const modifiers =
     (event.modifiers?.length ?? 0) > 0
-      ? ` (${(event.modifiers ?? []).join(', ')})`
-      : '';
+      ? ` (${(event.modifiers ?? []).join(", ")})`
+      : "";
   return `on ${event.name}${modifiers}: ${event.handler.trim()}`;
 }
 
@@ -359,14 +384,14 @@ function eventAnnotation(event: EventDefinition): string {
  */
 function renderComponentReference(
   node: ElementNode,
-  context: MarkupContext
+  context: MarkupContext,
 ): OutputNode[] {
   const tag = staticTagOf(node.tag);
   const props = attributeParts(node.attributes ?? {}, true, context.ids);
   const scope =
     node.slotScope === undefined
-      ? ''
-      : ` (scope: ${node.slotScope.join(', ')})`;
+      ? ""
+      : ` (scope: ${node.slotScope.join(", ")})`;
   const content = renderNodes(node.children ?? [], context);
   for (const [name, projected] of Object.entries(node.slots ?? {})) {
     const nodes = Array.isArray(projected) ? projected : projected.content;
@@ -374,20 +399,20 @@ function renderComponentReference(
       ? undefined
       : projected.slotScope;
     const named =
-      slotScope === undefined ? '' : ` (scope: ${slotScope.join(', ')})`;
+      slotScope === undefined ? "" : ` (scope: ${slotScope.join(", ")})`;
     content.push({
-      kind: 'block',
+      kind: "block",
       open: `slot: ${name}${named}`,
-      close: '/slot',
+      close: "/slot",
       children: renderNodes(nodes, context),
     });
   }
   return [
     ...elementAnnotations(node, context),
     {
-      kind: 'block',
-      open: `component: ${[tag, ...props].join(' ')}${scope}`,
-      close: content.length === 0 ? undefined : '/component',
+      kind: "block",
+      open: `component: ${[tag, ...props].join(" ")}${scope}`,
+      close: content.length === 0 ? undefined : "/component",
       children: content,
     },
   ];
@@ -398,12 +423,12 @@ function textContent(node: TextNode, context: MarkupContext): string {
     return escapeText(node.content);
   }
   const text = placeholderOf(String(node.expression), context.ids);
-  return text.startsWith('{{ ') ? text : escapeText(text);
+  return text.startsWith("{{ ") ? text : escapeText(text);
 }
 
 function renderElement(
   node: ElementNode,
-  context: MarkupContext
+  context: MarkupContext,
 ): OutputNode[] {
   if (isComponentReference(node)) {
     return renderComponentReference(node, context);
@@ -422,7 +447,7 @@ function renderElement(
       ...booleans.hints,
     ]),
     {
-      kind: 'element',
+      kind: "element",
       tag: staticTagOf(node.tag),
       attributes: renderAttributes(node, booleans.attributes, context),
       children,
@@ -455,19 +480,19 @@ function renderElement(
 function boundBooleans(
   attributes: Attributes,
   tag: string,
-  condition?: string
+  condition?: string,
 ): { attributes: Attributes; hints: string[] } {
   const remaining: Attributes = {};
   const hints: string[] = [];
   for (const [name, value] of Object.entries(attributes)) {
-    if (name !== '$spread' && isPropertyOnlyName(name, tag)) {
+    if (name !== "$spread" && isPropertyOnlyName(name, tag)) {
       if (value !== undefined && value !== null && value !== false) {
         hints.push(`property ${name}: ${propertyValue(value, condition)}`);
       }
       continue;
     }
     if (
-      name === '$spread' ||
+      name === "$spread" ||
       !isBooleanAttribute(name, tag) ||
       !isExpressionBinding(value)
     ) {
@@ -478,7 +503,7 @@ function boundBooleans(
     hints.push(
       condition === undefined
         ? `if ${expression}: ${name}`
-        : `if ${conjunctionOperand(condition)} && ${conjunctionOperand(expression)}: ${name}`
+        : `if ${conjunctionOperand(condition)} && ${conjunctionOperand(expression)}: ${name}`,
     );
   }
   return { attributes: remaining, hints };
@@ -529,15 +554,15 @@ interface FormDefaults {
  * `defaultChecked`, its `checked` attribute is the default.
  */
 const REFLECTED_ATTRIBUTES: Record<string, Record<string, string>> = {
-  input: { defaultChecked: 'checked', defaultValue: 'value' },
-  option: { defaultSelected: 'selected' },
-  select: { defaultValue: 'value' },
-  textarea: { defaultValue: 'value' },
+  input: { defaultChecked: "checked", defaultValue: "value" },
+  option: { defaultSelected: "selected" },
+  select: { defaultValue: "value" },
+  textarea: { defaultValue: "value" },
 };
 
 /** The literal tag of an HTML element, or undefined for any other tag. */
 function intrinsicTag(node: ElementNode): string | undefined {
-  return typeof node.tag === 'string' && /^[a-z]/.test(node.tag)
+  return typeof node.tag === "string" && /^[a-z]/.test(node.tag)
     ? node.tag
     : undefined;
 }
@@ -545,9 +570,9 @@ function intrinsicTag(node: ElementNode): string | undefined {
 /** Attributes with each default-value property named as its attribute. */
 function reflectedAttributes(
   node: ElementNode,
-  attributes: Attributes
+  attributes: Attributes,
 ): Attributes {
-  const reflected = REFLECTED_ATTRIBUTES[intrinsicTag(node) ?? ''];
+  const reflected = REFLECTED_ATTRIBUTES[intrinsicTag(node) ?? ""];
   if (reflected === undefined) {
     return attributes;
   }
@@ -555,7 +580,7 @@ function reflectedAttributes(
     Object.entries(attributes).map(([name, value]) => [
       reflected[name] ?? name,
       value,
-    ])
+    ]),
   ) as Attributes;
 }
 
@@ -576,26 +601,26 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
   const tag = intrinsicTag(node);
   const authored = node.attributes ?? {};
   const childContext =
-    tag === 'select' ? { ...context, selectDefault: undefined } : context;
+    tag === "select" ? { ...context, selectDefault: undefined } : context;
   const result: FormDefaults = {
     attributes: authored,
     hints: [],
     childContext,
   };
-  if (tag === 'select' || tag === 'textarea') {
+  if (tag === "select" || tag === "textarea") {
     const value = controlValue(
       authored.value as AttributeValue | undefined,
-      authored.defaultValue as AttributeValue | undefined
+      authored.defaultValue as AttributeValue | undefined,
     );
     if (value === undefined) {
       return result;
     }
     result.attributes = Object.fromEntries(
       Object.entries(authored).filter(
-        ([name]) => name !== 'value' && name !== 'defaultValue'
-      )
+        ([name]) => name !== "value" && name !== "defaultValue",
+      ),
     ) as Attributes;
-    if (tag === 'select') {
+    if (tag === "select") {
       const multiple = authored.multiple as AttributeValue | undefined;
       result.childContext = {
         ...context,
@@ -604,7 +629,7 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
       };
     } else {
       result.text = {
-        kind: 'text',
+        kind: "text",
         text: isExpressionBinding(value)
           ? `{{ ${value.$expression.trim()} }}`
           : escapeText(String(value)),
@@ -612,7 +637,7 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
     }
     return result;
   }
-  if (tag !== 'input' && tag !== 'option') {
+  if (tag !== "input" && tag !== "option") {
     return result;
   }
   const attributes: Attributes = {};
@@ -624,9 +649,9 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
         ([property, attribute]) =>
           isBooleanAttribute(attribute, tag) &&
           isExpressionBinding(authored[property]) &&
-          isExpressionBinding(authored[attribute])
+          isExpressionBinding(authored[attribute]),
       )
-      .map(([, attribute]) => attribute)
+      .map(([, attribute]) => attribute),
   );
   for (const [name, value] of Object.entries(authored)) {
     const reflected = REFLECTED_ATTRIBUTES[tag][name];
@@ -639,24 +664,24 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
         value as AttributeValue,
         authored,
         attributes,
-        result
+        result,
       );
-    } else if (name === 'defaultValue' && tag === 'input') {
+    } else if (name === "defaultValue" && tag === "input") {
       attributes.value = controlValue(
         authored.value as AttributeValue | undefined,
-        value as AttributeValue
+        value as AttributeValue,
       );
-    } else if (!(name === 'value' && 'value' in attributes)) {
+    } else if (!(name === "value" && "value" in attributes)) {
       attributes[name] = value;
     }
   }
-  if (tag === 'option' && context.selectDefault !== undefined) {
+  if (tag === "option" && context.selectDefault !== undefined) {
     selectedOption(
       node,
       attributes,
       context.selectDefault,
       context.selectMultiple === true,
-      result
+      result,
     );
   }
   result.attributes = attributes;
@@ -669,7 +694,7 @@ function formDefaults(node: ElementNode, context: MarkupContext): FormDefaults {
  */
 function controlValue(
   value: AttributeValue | undefined,
-  defaultValue: AttributeValue | undefined
+  defaultValue: AttributeValue | undefined,
 ): AttributeValue | undefined {
   if (value === undefined || defaultValue === undefined) {
     return value ?? defaultValue;
@@ -692,12 +717,12 @@ function booleanDefault(
   value: AttributeValue,
   authored: Attributes,
   attributes: Attributes,
-  result: FormDefaults
+  result: FormDefaults,
 ): void {
   const controlled = authored[attribute];
   if (isExpressionBinding(value) && isExpressionBinding(controlled)) {
     result.hints.push(
-      `if ${expressionOf(controlled)} ?? ${expressionOf(value)}: ${attribute}`
+      `if ${expressionOf(controlled)} ?? ${expressionOf(value)}: ${attribute}`,
     );
   } else if (isExpressionBinding(value)) {
     result.hints.push(`if ${value.$expression.trim()}: ${attribute}`);
@@ -716,7 +741,7 @@ function selectedOption(
   attributes: Attributes,
   selectDefault: AttributeValue,
   multiple: boolean,
-  result: FormDefaults
+  result: FormDefaults,
 ): void {
   if (attributes.selected !== undefined) {
     return;
@@ -737,7 +762,7 @@ function selectedOption(
   result.hints.push(
     multiple
       ? `if [${expressionOf(selectDefault)}].flat().includes(${expressionOf(optionValue)}): selected`
-      : `if ${expressionOf(optionValue)} === ${expressionOf(selectDefault)}: selected`
+      : `if ${expressionOf(optionValue)} === ${expressionOf(selectDefault)}: selected`,
   );
 }
 
@@ -748,7 +773,7 @@ function optionValueOf(node: ElementNode): AttributeValue | undefined {
     return value;
   }
   const children = node.children ?? [];
-  if (children.length === 1 && children[0].type === 'text') {
+  if (children.length === 1 && children[0].type === "text") {
     const text = children[0];
     return text.content !== undefined
       ? text.content.trim()
@@ -756,12 +781,12 @@ function optionValueOf(node: ElementNode): AttributeValue | undefined {
   }
   if (
     children.every(
-      (child) => child.type === 'text' && child.content !== undefined
+      (child) => child.type === "text" && child.content !== undefined,
     )
   ) {
     return children
       .map((child) => (child as TextNode).content)
-      .join('')
+      .join("")
       .trim();
   }
   return undefined;
@@ -778,8 +803,8 @@ function expressionOf(value: AttributeValue): string {
       ? expression
       : `(${expression})`;
   }
-  if (typeof value === 'string') {
-    return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  if (typeof value === "string") {
+    return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
   }
   return String(value);
 }
@@ -787,7 +812,7 @@ function expressionOf(value: AttributeValue): string {
 function renderAttributes(
   node: ElementNode,
   attributes: Attributes,
-  context: MarkupContext
+  context: MarkupContext,
 ): string[] {
   const parts = attributeParts(attributes, context.stylingInline, context.ids);
   const target = context.plan.get(node);
@@ -806,34 +831,34 @@ function renderAttributes(
 function attributeParts(
   attributes: Attributes,
   stylingInline: boolean,
-  ids?: ReadonlyMap<string, string>
+  ids?: ReadonlyMap<string, string>,
 ): string[] {
   const parts: string[] = [];
   for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || name === '$spread') {
+    if (value === undefined || name === "$spread") {
       continue;
     }
-    if (name === 'class') {
-      const classValue = value as Attributes['class'];
+    if (name === "class") {
+      const classValue = value as Attributes["class"];
       const tokens = [
         ...normalizeClassList(classValue),
         ...classExpressions(classValue).map((expression) =>
-          placeholderOf(expression, ids)
+          placeholderOf(expression, ids),
         ),
       ];
       if (tokens.length > 0) {
-        parts.push(`class=${quoteClassAttributeValue(tokens.join(' '))}`);
+        parts.push(`class=${quoteClassAttributeValue(tokens.join(" "))}`);
       }
-    } else if (name === 'style') {
+    } else if (name === "style") {
       const style = value as NestedStyleObject;
       const preview = styleAttributePreview(style, stylingInline);
-      if (preview !== '') {
+      if (preview !== "") {
         parts.push(`style="${escapeAttributeValue(preview)}"`);
       }
     } else if (isExpressionBinding(value)) {
       const placeholder = placeholderOf(value.$expression, ids);
       parts.push(`${name}="${escapeAttributeValue(placeholder)}"`);
-    } else if (typeof value === 'boolean') {
+    } else if (typeof value === "boolean") {
       if (value) {
         parts.push(name);
       }
@@ -854,7 +879,7 @@ function attributeParts(
  */
 function styleAttributePreview(
   style: NestedStyleObject,
-  stylingInline: boolean
+  stylingInline: boolean,
 ): string {
   const includeStatic = stylingInline && !hasNestedSelectors(style);
   const declarations: string[] = [];
@@ -865,19 +890,19 @@ function styleAttributePreview(
     declarations.push(`{{ ${wholeExpression.trim()} }}`);
   }
   for (const [key, value] of Object.entries(style)) {
-    if (key === '$expression') {
+    if (key === "$expression") {
       continue;
     }
     if (isExpressionBinding(value)) {
       declarations.push(
-        `${toKebabCaseProperty(key)}: {{ ${value.$expression.trim()} }}`
+        `${toKebabCaseProperty(key)}: {{ ${value.$expression.trim()} }}`,
       );
     } else if (
       includeStatic &&
-      (typeof value === 'string' || typeof value === 'number')
+      (typeof value === "string" || typeof value === "number")
     ) {
       declarations.push(`${toKebabCaseProperty(key)}: ${value}`);
     }
   }
-  return declarations.join('; ');
+  return declarations.join("; ");
 }

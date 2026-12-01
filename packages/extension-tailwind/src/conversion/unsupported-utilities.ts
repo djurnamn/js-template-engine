@@ -30,9 +30,9 @@ interface RootValues {
   negativeIntegerOnly?: boolean;
 }
 
-const SPACING_LIKE_MARGIN: RootValues = { like: 'ml', negative: true };
-const SPACING_LIKE_PADDING: RootValues = { like: 'pl' };
-const INSET_LIKE_LEFT: RootValues = { like: 'left', negative: true };
+const SPACING_LIKE_MARGIN: RootValues = { like: "ml", negative: true };
+const SPACING_LIKE_PADDING: RootValues = { like: "pl" };
+const INSET_LIKE_LEFT: RootValues = { like: "left", negative: true };
 
 /**
  * The functional utility roots Tailwind v4 defines that the converter does
@@ -43,10 +43,10 @@ const INSET_LIKE_LEFT: RootValues = { like: 'left', negative: true };
  */
 const UNSUPPORTED_UTILITY_ROOTS: Record<string, RootValues> = {
   // Layout and logical-property spacing and sizing
-  'inset-s': INSET_LIKE_LEFT,
-  'inset-e': INSET_LIKE_LEFT,
-  'inset-bs': INSET_LIKE_LEFT,
-  'inset-be': INSET_LIKE_LEFT,
+  "inset-s": INSET_LIKE_LEFT,
+  "inset-e": INSET_LIKE_LEFT,
+  "inset-bs": INSET_LIKE_LEFT,
+  "inset-be": INSET_LIKE_LEFT,
   start: INSET_LIKE_LEFT,
   end: INSET_LIKE_LEFT,
   ms: SPACING_LIKE_MARGIN,
@@ -57,120 +57,120 @@ const UNSUPPORTED_UTILITY_ROOTS: Record<string, RootValues> = {
   pe: SPACING_LIKE_PADDING,
   pbs: SPACING_LIKE_PADDING,
   pbe: SPACING_LIKE_PADDING,
-  inline: { like: 'w' },
-  block: { like: 'h' },
-  'min-inline': { like: 'min-w' },
-  'max-inline': { like: 'max-w' },
-  'min-block': { like: 'min-h' },
-  'max-block': { like: 'max-h' },
-  'scroll-ms': { like: 'scroll-ml', negative: true },
-  'scroll-me': { like: 'scroll-ml', negative: true },
-  'scroll-mbs': { like: 'scroll-ml', negative: true },
-  'scroll-mbe': { like: 'scroll-ml', negative: true },
-  'scroll-ps': { like: 'scroll-pl' },
-  'scroll-pe': { like: 'scroll-pl' },
-  'scroll-pbs': { like: 'scroll-pl' },
-  'scroll-pbe': { like: 'scroll-pl' },
+  inline: { like: "w" },
+  block: { like: "h" },
+  "min-inline": { like: "min-w" },
+  "max-inline": { like: "max-w" },
+  "min-block": { like: "min-h" },
+  "max-block": { like: "max-h" },
+  "scroll-ms": { like: "scroll-ml", negative: true },
+  "scroll-me": { like: "scroll-ml", negative: true },
+  "scroll-mbs": { like: "scroll-ml", negative: true },
+  "scroll-mbe": { like: "scroll-ml", negative: true },
+  "scroll-ps": { like: "scroll-pl" },
+  "scroll-pe": { like: "scroll-pl" },
+  "scroll-pbs": { like: "scroll-pl" },
+  "scroll-pbe": { like: "scroll-pl" },
   // Flexbox and grid
   col: {
-    keywords: ['auto'],
+    keywords: ["auto"],
     integer: true,
     arbitrary: true,
     negative: true,
     negativeIntegerOnly: true,
   },
   row: {
-    keywords: ['auto'],
+    keywords: ["auto"],
     integer: true,
     arbitrary: true,
     negative: true,
     negativeIntegerOnly: true,
   },
-  'auto-cols': {
-    keywords: ['auto', 'min', 'max', 'fr'],
+  "auto-cols": {
+    keywords: ["auto", "min", "max", "fr"],
     integer: true,
     arbitrary: true,
   },
-  'auto-rows': {
-    keywords: ['auto', 'min', 'max', 'fr'],
+  "auto-rows": {
+    keywords: ["auto", "min", "max", "fr"],
     integer: true,
     arbitrary: true,
   },
-  'flex-grow': { like: 'grow' },
-  'flex-shrink': { like: 'shrink' },
+  "flex-grow": { like: "grow" },
+  "flex-shrink": { like: "shrink" },
   // Borders
-  'border-s': { like: 'border-l' },
-  'border-e': { like: 'border-l' },
-  'border-bs': { like: 'border-l' },
-  'border-be': { like: 'border-l' },
-  'rounded-s': { like: 'rounded-l' },
-  'rounded-e': { like: 'rounded-l' },
-  'rounded-ss': { like: 'rounded-tl' },
-  'rounded-se': { like: 'rounded-tl' },
-  'rounded-ee': { like: 'rounded-tl' },
-  'rounded-es': { like: 'rounded-tl' },
+  "border-s": { like: "border-l" },
+  "border-e": { like: "border-l" },
+  "border-bs": { like: "border-l" },
+  "border-be": { like: "border-l" },
+  "rounded-s": { like: "rounded-l" },
+  "rounded-e": { like: "rounded-l" },
+  "rounded-ss": { like: "rounded-tl" },
+  "rounded-se": { like: "rounded-tl" },
+  "rounded-ee": { like: "rounded-tl" },
+  "rounded-es": { like: "rounded-tl" },
   // Backgrounds and effects
-  'bg-size': { arbitrary: true },
-  'bg-position': { arbitrary: true },
-  'text-shadow': {
-    keywords: ['2xs', 'xs', 'sm', 'md', 'lg', 'none', 'initial'],
+  "bg-size": { arbitrary: true },
+  "bg-position": { arbitrary: true },
+  "text-shadow": {
+    keywords: ["2xs", "xs", "sm", "md", "lg", "none", "initial"],
     keywordModifier: true,
     color: true,
     arbitrary: true,
   },
   // Typography
-  indent: { like: 'ml', negative: true, except: ['auto'] },
+  indent: { like: "ml", negative: true, except: ["auto"] },
   tab: { integer: true, arbitrary: true },
-  'font-features': { arbitrary: true },
-  'font-stretch': {
+  "font-features": { arbitrary: true },
+  "font-stretch": {
     keywords: [
-      'ultra-condensed',
-      'extra-condensed',
-      'condensed',
-      'semi-condensed',
-      'normal',
-      'semi-expanded',
-      'expanded',
-      'extra-expanded',
-      'ultra-expanded',
+      "ultra-condensed",
+      "extra-condensed",
+      "condensed",
+      "semi-condensed",
+      "normal",
+      "semi-expanded",
+      "expanded",
+      "extra-expanded",
+      "ultra-expanded",
     ],
     percentage: true,
     arbitrary: true,
   },
-  'list-image': { keywords: ['none'], arbitrary: true },
+  "list-image": { keywords: ["none"], arbitrary: true },
   placeholder: { color: true },
   // Interactivity, transforms and performance
   origin: {
     keywords: [
-      'center',
-      'top',
-      'top-right',
-      'right',
-      'bottom-right',
-      'bottom',
-      'bottom-left',
-      'left',
-      'top-left',
+      "center",
+      "top",
+      "top-right",
+      "right",
+      "bottom-right",
+      "bottom",
+      "bottom-left",
+      "left",
+      "top-left",
     ],
     arbitrary: true,
   },
   zoom: { integer: true, arbitrary: true },
-  'scrollbar-thumb': { color: true },
-  'scrollbar-track': { color: true },
-  'will-change': {
-    keywords: ['auto', 'scroll', 'contents', 'transform'],
+  "scrollbar-thumb": { color: true },
+  "scrollbar-track": { color: true },
+  "will-change": {
+    keywords: ["auto", "scroll", "contents", "transform"],
     arbitrary: true,
   },
   contain: {
     keywords: [
-      'none',
-      'content',
-      'strict',
-      'size',
-      'inline-size',
-      'layout',
-      'style',
-      'paint',
+      "none",
+      "content",
+      "strict",
+      "size",
+      "inline-size",
+      "layout",
+      "style",
+      "paint",
     ],
     arbitrary: true,
   },
@@ -195,7 +195,7 @@ function takesValue(
   values: RootValues,
   rest: string,
   negative: boolean,
-  resolves: (body: string, negative: boolean) => boolean
+  resolves: (body: string, negative: boolean) => boolean,
 ): boolean {
   const value = rest.slice(1);
   if (values.like !== undefined) {
@@ -204,7 +204,7 @@ function takesValue(
       resolves(`${values.like}${rest}`, negative)
     );
   }
-  if (!rest.startsWith('-')) {
+  if (!rest.startsWith("-")) {
     return false;
   }
   if (negative && values.negativeIntegerOnly === true) {
@@ -213,7 +213,7 @@ function takesValue(
   if (values.color === true && resolves(`caret${rest}`, false)) {
     return true;
   }
-  const slash = value.lastIndexOf('/');
+  const slash = value.lastIndexOf("/");
   const [name, modifier] =
     slash === -1 || ARBITRARY_VALUE.test(value)
       ? [value, undefined]
@@ -223,8 +223,8 @@ function takesValue(
       values.keywordModifier === true &&
       /^\d+$/.test(modifier) &&
       (values.keywords ?? []).includes(name) &&
-      name !== 'none' &&
-      name !== 'initial'
+      name !== "none" &&
+      name !== "initial"
     );
   }
   return (
@@ -241,219 +241,219 @@ function takesValue(
  * (`container`).
  */
 const UNSUPPORTED_STATIC_FAMILIES: Record<string, readonly string[]> = {
-  container: [''],
-  float: ['start', 'end', 'right', 'left', 'none'],
-  clear: ['start', 'end', 'right', 'left', 'both', 'none'],
+  container: [""],
+  float: ["start", "end", "right", "left", "none"],
+  clear: ["start", "end", "right", "left", "both", "none"],
   table: [
-    'caption',
-    'cell',
-    'column',
-    'column-group',
-    'footer-group',
-    'header-group',
-    'row-group',
-    'row',
-    'auto',
-    'fixed',
+    "caption",
+    "cell",
+    "column",
+    "column-group",
+    "footer-group",
+    "header-group",
+    "row-group",
+    "row",
+    "auto",
+    "fixed",
   ],
-  list: ['item', 'inside', 'outside'],
-  caption: ['top', 'bottom'],
-  border: ['collapse', 'separate'],
-  'box-decoration': ['slice', 'clone'],
-  decoration: ['slice', 'clone'],
-  backface: ['visible', 'hidden'],
-  scheme: ['normal', 'dark', 'light', 'light-dark', 'only-dark', 'only-light'],
-  'grid-flow': ['row', 'col', 'dense', 'row-dense', 'col-dense'],
-  'break-before': [
-    'auto',
-    'avoid',
-    'all',
-    'avoid-page',
-    'page',
-    'left',
-    'right',
-    'column',
+  list: ["item", "inside", "outside"],
+  caption: ["top", "bottom"],
+  border: ["collapse", "separate"],
+  "box-decoration": ["slice", "clone"],
+  decoration: ["slice", "clone"],
+  backface: ["visible", "hidden"],
+  scheme: ["normal", "dark", "light", "light-dark", "only-dark", "only-light"],
+  "grid-flow": ["row", "col", "dense", "row-dense", "col-dense"],
+  "break-before": [
+    "auto",
+    "avoid",
+    "all",
+    "avoid-page",
+    "page",
+    "left",
+    "right",
+    "column",
   ],
-  'break-inside': ['auto', 'avoid', 'avoid-page', 'avoid-column'],
-  'break-after': [
-    'auto',
-    'avoid',
-    'all',
-    'avoid-page',
-    'page',
-    'left',
-    'right',
-    'column',
+  "break-inside": ["auto", "avoid", "avoid-page", "avoid-column"],
+  "break-after": [
+    "auto",
+    "avoid",
+    "all",
+    "avoid-page",
+    "page",
+    "left",
+    "right",
+    "column",
   ],
-  content: ['none', 'baseline', 'center-safe', 'end-safe'],
-  items: ['center-safe', 'end-safe', 'baseline-last'],
-  justify: ['center-safe', 'end-safe', 'baseline'],
-  'justify-items': ['normal', 'center-safe', 'end-safe'],
-  self: ['center-safe', 'end-safe', 'baseline-last'],
-  'justify-self': ['center-safe', 'end-safe'],
-  overflow: ['ellipsis'],
-  hyphens: ['none', 'manual', 'auto'],
-  wrap: ['anywhere', 'break-word', 'normal'],
+  content: ["none", "baseline", "center-safe", "end-safe"],
+  items: ["center-safe", "end-safe", "baseline-last"],
+  justify: ["center-safe", "end-safe", "baseline"],
+  "justify-items": ["normal", "center-safe", "end-safe"],
+  self: ["center-safe", "end-safe", "baseline-last"],
+  "justify-self": ["center-safe", "end-safe"],
+  overflow: ["ellipsis"],
+  hyphens: ["none", "manual", "auto"],
+  wrap: ["anywhere", "break-word", "normal"],
   bg: [
-    'top-left',
-    'top-right',
-    'bottom-left',
-    'bottom-right',
-    'left-top',
-    'right-top',
-    'left-bottom',
-    'right-bottom',
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+    "left-top",
+    "right-top",
+    "left-bottom",
+    "right-bottom",
   ],
-  'bg-clip': ['text', 'border', 'padding', 'content'],
-  'bg-origin': ['border', 'padding', 'content'],
-  'bg-blend': [
-    'normal',
-    'multiply',
-    'screen',
-    'overlay',
-    'darken',
-    'lighten',
-    'color-dodge',
-    'color-burn',
-    'hard-light',
-    'soft-light',
-    'difference',
-    'exclusion',
-    'hue',
-    'saturation',
-    'color',
-    'luminosity',
+  "bg-clip": ["text", "border", "padding", "content"],
+  "bg-origin": ["border", "padding", "content"],
+  "bg-blend": [
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "color-dodge",
+    "color-burn",
+    "hard-light",
+    "soft-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
   ],
-  'mix-blend': [
-    'normal',
-    'multiply',
-    'screen',
-    'overlay',
-    'darken',
-    'lighten',
-    'color-dodge',
-    'color-burn',
-    'hard-light',
-    'soft-light',
-    'difference',
-    'exclusion',
-    'hue',
-    'saturation',
-    'color',
-    'luminosity',
-    'plus-darker',
-    'plus-lighter',
+  "mix-blend": [
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "color-dodge",
+    "color-burn",
+    "hard-light",
+    "soft-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+    "plus-darker",
+    "plus-lighter",
   ],
   object: [
-    'top-left',
-    'top-right',
-    'bottom-left',
-    'bottom-right',
-    'left-top',
-    'right-top',
-    'left-bottom',
-    'right-bottom',
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+    "left-top",
+    "right-top",
+    "left-bottom",
+    "right-bottom",
   ],
   cursor: [
-    'n-resize',
-    'e-resize',
-    's-resize',
-    'w-resize',
-    'ne-resize',
-    'nw-resize',
-    'se-resize',
-    'sw-resize',
-    'ew-resize',
-    'ns-resize',
-    'nesw-resize',
-    'nwse-resize',
+    "n-resize",
+    "e-resize",
+    "s-resize",
+    "w-resize",
+    "ne-resize",
+    "nw-resize",
+    "se-resize",
+    "sw-resize",
+    "ew-resize",
+    "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
   ],
   touch: [
-    'auto',
-    'none',
-    'manipulation',
-    'pan-x',
-    'pan-left',
-    'pan-right',
-    'pan-y',
-    'pan-up',
-    'pan-down',
-    'pinch-zoom',
+    "auto",
+    "none",
+    "manipulation",
+    "pan-x",
+    "pan-left",
+    "pan-right",
+    "pan-y",
+    "pan-up",
+    "pan-down",
+    "pinch-zoom",
   ],
-  scroll: ['auto', 'smooth'],
-  scrollbar: ['auto', 'thin', 'none'],
-  'scrollbar-gutter': ['auto', 'stable', 'both'],
-  overscroll: ['auto', 'contain', 'none'],
-  'overscroll-x': ['auto', 'contain', 'none'],
-  'overscroll-y': ['auto', 'contain', 'none'],
-  'forced-color-adjust': ['none', 'auto'],
+  scroll: ["auto", "smooth"],
+  scrollbar: ["auto", "thin", "none"],
+  "scrollbar-gutter": ["auto", "stable", "both"],
+  overscroll: ["auto", "contain", "none"],
+  "overscroll-x": ["auto", "contain", "none"],
+  "overscroll-y": ["auto", "contain", "none"],
+  "forced-color-adjust": ["none", "auto"],
   mask: [
-    'none',
-    'add',
-    'subtract',
-    'intersect',
-    'exclude',
-    'alpha',
-    'luminance',
-    'match',
-    'type-alpha',
-    'type-luminance',
-    'auto',
-    'cover',
-    'contain',
-    'top',
-    'top-left',
-    'top-right',
-    'bottom',
-    'bottom-left',
-    'bottom-right',
-    'left',
-    'right',
-    'center',
-    'repeat',
-    'no-repeat',
-    'repeat-x',
-    'repeat-y',
-    'repeat-round',
-    'repeat-space',
-    'clip-border',
-    'clip-padding',
-    'clip-content',
-    'clip-fill',
-    'clip-stroke',
-    'clip-view',
-    'no-clip',
-    'origin-border',
-    'origin-padding',
-    'origin-content',
-    'origin-fill',
-    'origin-stroke',
-    'origin-view',
-    'circle',
-    'ellipse',
-    'radial-closest-side',
-    'radial-farthest-side',
-    'radial-closest-corner',
-    'radial-farthest-corner',
-    'radial-at-top',
-    'radial-at-top-left',
-    'radial-at-top-right',
-    'radial-at-bottom',
-    'radial-at-bottom-left',
-    'radial-at-bottom-right',
-    'radial-at-left',
-    'radial-at-right',
-    'radial-at-center',
+    "none",
+    "add",
+    "subtract",
+    "intersect",
+    "exclude",
+    "alpha",
+    "luminance",
+    "match",
+    "type-alpha",
+    "type-luminance",
+    "auto",
+    "cover",
+    "contain",
+    "top",
+    "top-left",
+    "top-right",
+    "bottom",
+    "bottom-left",
+    "bottom-right",
+    "left",
+    "right",
+    "center",
+    "repeat",
+    "no-repeat",
+    "repeat-x",
+    "repeat-y",
+    "repeat-round",
+    "repeat-space",
+    "clip-border",
+    "clip-padding",
+    "clip-content",
+    "clip-fill",
+    "clip-stroke",
+    "clip-view",
+    "no-clip",
+    "origin-border",
+    "origin-padding",
+    "origin-content",
+    "origin-fill",
+    "origin-stroke",
+    "origin-view",
+    "circle",
+    "ellipse",
+    "radial-closest-side",
+    "radial-farthest-side",
+    "radial-closest-corner",
+    "radial-farthest-corner",
+    "radial-at-top",
+    "radial-at-top-left",
+    "radial-at-top-right",
+    "radial-at-bottom",
+    "radial-at-bottom-left",
+    "radial-at-bottom-right",
+    "radial-at-left",
+    "radial-at-right",
+    "radial-at-center",
   ],
-  duration: ['initial'],
-  ease: ['initial'],
-  shadow: ['initial'],
+  duration: ["initial"],
+  ease: ["initial"],
+  shadow: ["initial"],
 };
 
 const UNSUPPORTED_STATIC_UTILITIES: ReadonlySet<string> = new Set(
   Object.entries(UNSUPPORTED_STATIC_FAMILIES).flatMap(([root, values]) =>
-    values.map((value) => (value === '' ? root : `${root}-${value}`))
-  )
+    values.map((value) => (value === "" ? root : `${root}-${value}`)),
+  ),
 );
 
 /**
@@ -482,13 +482,13 @@ export function unsupportedUtilityName(
   converter: {
     isShadowed: (root: string) => boolean;
     resolves: (body: string, negative: boolean) => boolean;
-  }
+  },
 ): string | undefined {
   if (!negative && UNSUPPORTED_STATIC_UTILITIES.has(body)) {
     return body;
   }
   if (!negative && CONTAINER_UTILITY.test(body)) {
-    return '@container';
+    return "@container";
   }
   return Object.entries(UNSUPPORTED_UTILITY_ROOTS)
     .filter(
@@ -500,9 +500,171 @@ export function unsupportedUtilityName(
           values,
           body.slice(root.length),
           negative,
-          converter.resolves
-        )
+          converter.resolves,
+        ),
     )
     .map(([root]) => root)
     .sort((first, second) => second.length - first.length)[0];
+}
+
+/**
+ * A property each static family outside the conversion subset sets, by the
+ * family's root, as far as telling which converted declarations it could
+ * meet needs.
+ */
+const STATIC_FAMILY_PROPERTIES: Record<string, readonly string[]> = {
+  container: ["width", "max-width"],
+  float: ["float"],
+  clear: ["clear"],
+  table: ["display", "table-layout"],
+  list: ["display", "list-style-position"],
+  caption: ["caption-side"],
+  border: ["border-collapse"],
+  "box-decoration": ["box-decoration-break"],
+  decoration: ["box-decoration-break"],
+  backface: ["backface-visibility"],
+  scheme: ["color-scheme"],
+  "grid-flow": ["grid-auto-flow"],
+  "break-before": ["break-before"],
+  "break-inside": ["break-inside"],
+  "break-after": ["break-after"],
+  content: ["align-content"],
+  items: ["align-items"],
+  justify: ["justify-content"],
+  "justify-items": ["justify-items"],
+  self: ["align-self"],
+  "justify-self": ["justify-self"],
+  overflow: ["text-overflow"],
+  hyphens: ["hyphens"],
+  wrap: ["overflow-wrap"],
+  bg: ["background"],
+  "bg-clip": ["background-clip"],
+  "bg-origin": ["background-origin"],
+  "bg-blend": ["background-blend-mode"],
+  "mix-blend": ["mix-blend-mode"],
+  object: ["object-fit", "object-position"],
+  cursor: ["cursor"],
+  touch: ["touch-action"],
+  scroll: ["scroll-behavior"],
+  scrollbar: ["scrollbar-width"],
+  "scrollbar-gutter": ["scrollbar-gutter"],
+  overscroll: ["overscroll-behavior"],
+  "overscroll-x": ["overscroll-behavior"],
+  "overscroll-y": ["overscroll-behavior"],
+  "forced-color-adjust": ["forced-color-adjust"],
+  mask: ["mask"],
+  duration: ["transition-duration"],
+  ease: ["transition-timing-function"],
+  shadow: ["box-shadow"],
+};
+
+/**
+ * A property each functional root outside the conversion subset sets, as
+ * far as telling which converted declarations it could meet needs. A root
+ * that styles another element (`placeholder`) sets none on its own.
+ */
+const ROOT_PROPERTIES: Record<string, readonly string[]> = {
+  "inset-s": ["inset-inline"],
+  "inset-e": ["inset-inline"],
+  "inset-bs": ["inset-block"],
+  "inset-be": ["inset-block"],
+  start: ["inset-inline"],
+  end: ["inset-inline"],
+  ms: ["margin-inline"],
+  me: ["margin-inline"],
+  mbs: ["margin-block"],
+  mbe: ["margin-block"],
+  ps: ["padding-inline"],
+  pe: ["padding-inline"],
+  pbs: ["padding-block"],
+  pbe: ["padding-block"],
+  inline: ["inline-size"],
+  block: ["block-size"],
+  "min-inline": ["min-inline-size"],
+  "max-inline": ["max-inline-size"],
+  "min-block": ["min-block-size"],
+  "max-block": ["max-block-size"],
+  "scroll-ms": ["scroll-margin-inline"],
+  "scroll-me": ["scroll-margin-inline"],
+  "scroll-mbs": ["scroll-margin-block"],
+  "scroll-mbe": ["scroll-margin-block"],
+  "scroll-ps": ["scroll-padding-inline"],
+  "scroll-pe": ["scroll-padding-inline"],
+  "scroll-pbs": ["scroll-padding-block"],
+  "scroll-pbe": ["scroll-padding-block"],
+  col: ["grid-column"],
+  row: ["grid-row"],
+  "auto-cols": ["grid-auto-columns"],
+  "auto-rows": ["grid-auto-rows"],
+  "flex-grow": ["flex-grow"],
+  "flex-shrink": ["flex-shrink"],
+  "border-s": ["border-inline"],
+  "border-e": ["border-inline"],
+  "border-bs": ["border-block"],
+  "border-be": ["border-block"],
+  "rounded-s": ["border-radius"],
+  "rounded-e": ["border-radius"],
+  "rounded-ss": ["border-radius"],
+  "rounded-se": ["border-radius"],
+  "rounded-ee": ["border-radius"],
+  "rounded-es": ["border-radius"],
+  "bg-size": ["background-size"],
+  "bg-position": ["background-position"],
+  "text-shadow": ["text-shadow"],
+  indent: ["text-indent"],
+  tab: ["tab-size"],
+  "font-features": ["font-feature-settings"],
+  "font-stretch": ["font-stretch"],
+  "list-image": ["list-style-image"],
+  placeholder: [],
+  origin: ["transform-origin"],
+  zoom: ["zoom"],
+  "scrollbar-thumb": ["scrollbar-color"],
+  "scrollbar-track": ["scrollbar-color"],
+  "will-change": ["will-change"],
+  contain: ["contain"],
+};
+
+/** The roots {@link plausibleProperties} names properties for. */
+export const UNSUPPORTED_ROOTS_WITH_PROPERTIES = {
+  roots: Object.keys(UNSUPPORTED_UTILITY_ROOTS),
+  staticFamilies: Object.keys(UNSUPPORTED_STATIC_FAMILIES),
+  rootProperties: Object.keys(ROOT_PROPERTIES),
+  staticFamilyProperties: Object.keys(STATIC_FAMILY_PROPERTIES),
+};
+
+/**
+ * The properties a Tailwind v4 utility outside the conversion subset
+ * plausibly sets on its element, read from its name: a static utility
+ * (`float-left`), `@container`, or a functional root followed by a value
+ * (`ms-2`). The value is not read, so the answer is the root's, and it is
+ * meant for a comparison by property family.
+ *
+ * @param body - The utility body, without variants and `!`.
+ * @returns The properties, none for a root that styles another element, or
+ *   `undefined` for a name that is no such utility.
+ * @example
+ * plausibleProperties('ms-2'); // ['margin-inline']
+ * plausibleProperties('float-left'); // ['float']
+ * plausibleProperties('app-shell'); // undefined
+ */
+export function plausibleProperties(
+  body: string,
+): readonly string[] | undefined {
+  const name = body.replace(/^-/, "");
+  if (UNSUPPORTED_STATIC_UTILITIES.has(name)) {
+    const family = Object.keys(STATIC_FAMILY_PROPERTIES)
+      .filter((root) => name === root || name.startsWith(`${root}-`))
+      .sort((first, second) => second.length - first.length)[0];
+    return family === undefined ? undefined : STATIC_FAMILY_PROPERTIES[family];
+  }
+  if (CONTAINER_UTILITY.test(name)) {
+    return ["container"];
+  }
+  const root = Object.keys(ROOT_PROPERTIES)
+    .filter(
+      (candidate) => name === candidate || name.startsWith(`${candidate}-`),
+    )
+    .sort((first, second) => second.length - first.length)[0];
+  return root === undefined ? undefined : ROOT_PROPERTIES[root];
 }

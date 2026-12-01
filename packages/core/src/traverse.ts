@@ -1,6 +1,6 @@
-import type { ElementNode, TemplateNode } from '@js-template-engine/types';
+import type { ElementNode, TemplateNode } from "@js-template-engine/types";
 
-import { normalizeNamedSlots } from './slots';
+import { normalizeNamedSlots } from "./slots";
 
 /**
  * Visits every element node in document order, descending into element
@@ -9,11 +9,11 @@ import { normalizeNamedSlots } from './slots';
  */
 export function visitElements(
   nodes: TemplateNode[],
-  visitor: (element: ElementNode) => void
+  visitor: (element: ElementNode) => void,
 ): void {
   for (const node of nodes) {
     switch (node.type) {
-      case 'element':
+      case "element":
         visitor(node);
         if (node.children) {
           visitElements(node.children, visitor);
@@ -22,20 +22,20 @@ export function visitElements(
           visitElements(named.content, visitor);
         }
         break;
-      case 'fragment':
+      case "fragment":
         visitElements(node.children, visitor);
         break;
-      case 'slot':
+      case "slot":
         if (node.fallback) {
           visitElements(node.fallback, visitor);
         }
         break;
-      case 'conditional':
+      case "conditional":
         for (const branch of node.conditions) {
           visitElements(branch.children, visitor);
         }
         break;
-      case 'iteration':
+      case "iteration":
         visitElements(node.children, visitor);
         break;
       default:
@@ -60,13 +60,13 @@ export function visitElements(
 export function visitNodes(
   nodes: readonly TemplateNode[],
   path: string,
-  visitor: (node: TemplateNode, path: string) => void
+  visitor: (node: TemplateNode, path: string) => void,
 ): void {
   nodes.forEach((node, index) => {
     const nodePath = `${path}[${index}]`;
     visitor(node, nodePath);
     switch (node.type) {
-      case 'element':
+      case "element":
         if (node.children) {
           visitNodes(node.children, `${nodePath}.children`, visitor);
         }
@@ -74,21 +74,21 @@ export function visitNodes(
           visitNodes(named.content, `${nodePath}.slots.${named.name}`, visitor);
         }
         break;
-      case 'fragment':
-      case 'iteration':
+      case "fragment":
+      case "iteration":
         visitNodes(node.children, `${nodePath}.children`, visitor);
         break;
-      case 'slot':
+      case "slot":
         if (node.fallback) {
           visitNodes(node.fallback, `${nodePath}.fallback`, visitor);
         }
         break;
-      case 'conditional':
+      case "conditional":
         node.conditions.forEach((branch, branchIndex) => {
           visitNodes(
             branch.children,
             `${nodePath}.conditions[${branchIndex}].children`,
-            visitor
+            visitor,
           );
         });
         break;

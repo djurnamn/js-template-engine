@@ -10,5 +10,5 @@ export {
   type SvelteExtension,
   type SvelteMode,
   type SvelteOptions,
-} from './svelte-extension';
-export type { SvelteComponentOverride, SvelteNodeOverrides } from './overrides';
+} from "./svelte-extension";
+export type { SvelteComponentOverride, SvelteNodeOverrides } from "./overrides";

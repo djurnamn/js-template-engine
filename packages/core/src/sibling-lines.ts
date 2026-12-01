@@ -22,7 +22,7 @@ export interface SiblingLines {
  *   previous node's closing `>` or `/>` instead, and where that node ends in
  *   no tag (a comment, a block) the two join on one line.
  */
-export type LineBreakPlacement = 'between-tags' | 'inside-tags';
+export type LineBreakPlacement = "between-tags" | "inside-tags";
 
 /**
  * How an element's children are laid out: where a line break may fall
@@ -35,7 +35,7 @@ export interface SiblingLayout {
 
 /** The layout of nodes outside any element: whitespace between them renders. */
 export const DOCUMENT_SIBLING_LAYOUT: SiblingLayout = {
-  placement: 'inside-tags',
+  placement: "inside-tags",
   insideSvg: false,
 };
 
@@ -44,14 +44,14 @@ export const DOCUMENT_SIBLING_LAYOUT: SiblingLayout = {
  * whitespace between them, so it never renders there.
  */
 const WHITESPACE_IGNORING_TAGS = new Set([
-  'colgroup',
-  'datalist',
-  'select',
-  'table',
-  'tbody',
-  'tfoot',
-  'thead',
-  'tr',
+  "colgroup",
+  "datalist",
+  "select",
+  "table",
+  "tbody",
+  "tfoot",
+  "thead",
+  "tr",
 ]);
 
 /**
@@ -69,16 +69,16 @@ const WHITESPACE_IGNORING_TAGS = new Set([
  */
 export function childSiblingLayout(
   tag: string | undefined,
-  parent: SiblingLayout
+  parent: SiblingLayout,
 ): SiblingLayout {
   const insideSvg =
-    tag === 'svg' ||
-    (parent.insideSvg && tag !== 'text' && tag !== 'foreignObject');
+    tag === "svg" ||
+    (parent.insideSvg && tag !== "text" && tag !== "foreignObject");
   return {
     placement:
       insideSvg || (tag !== undefined && WHITESPACE_IGNORING_TAGS.has(tag))
-        ? 'between-tags'
-        : 'inside-tags',
+        ? "between-tags"
+        : "inside-tags",
     insideSvg,
   };
 }
@@ -90,7 +90,7 @@ export function childSiblingLayout(
 export function tagLines(lines: string[]): SiblingLines {
   return {
     lines,
-    indentation: /^\s*/.exec(lines[0] ?? '')![0],
+    indentation: /^\s*/.exec(lines[0] ?? "")![0],
     leadingText: false,
     trailingText: false,
   };
@@ -126,10 +126,10 @@ export function textLines(indentation: string, text: string): SiblingLines {
  */
 export function joinSiblingLines(
   parts: SiblingLines[],
-  placement: LineBreakPlacement
+  placement: LineBreakPlacement,
 ): SiblingLines {
   const lines: string[] = [];
-  let indentation = '';
+  let indentation = "";
   let leadingText = false;
   let trailingText = false;
   for (const part of parts) {
@@ -149,14 +149,14 @@ export function joinSiblingLines(
     const tagEnd = trailingText ? undefined : closingTagEnd(previous);
     if (trailingText || part.leadingText) {
       lines.push(`${previous}${content}`, ...rest);
-    } else if (placement === 'between-tags') {
+    } else if (placement === "between-tags") {
       lines.push(previous, first, ...rest);
     } else if (tagEnd === undefined) {
       lines.push(`${previous}${content}`, ...rest);
     } else {
       const kept = previous.slice(0, -tagEnd.length).trimEnd();
       // A closing `>` alone on its line moves whole, leaving no line behind.
-      if (kept.trim() !== '') {
+      if (kept.trim() !== "") {
         lines.push(kept);
       }
       lines.push(`${part.indentation}${tagEnd}${content}`, ...rest);
@@ -171,11 +171,11 @@ export function joinSiblingLines(
  * in front of; none for a line ending in a comment, a block or text.
  */
 function closingTagEnd(line: string): string | undefined {
-  if (line.endsWith('-->')) {
+  if (line.endsWith("-->")) {
     return undefined;
   }
-  if (line.endsWith('/>')) {
-    return '/>';
+  if (line.endsWith("/>")) {
+    return "/>";
   }
-  return line.endsWith('>') ? '>' : undefined;
+  return line.endsWith(">") ? ">" : undefined;
 }

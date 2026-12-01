@@ -101,6 +101,13 @@
             "type": "string"
           },
           "description": "The components that make up this one as a compound, by name: the parts a consumer places inside it (`DialogTrigger`, `DialogContent`) or the modules it composes from (a hand-written driver). Rendering ignores the list; tooling reads it, so a kit's consumer command can place a part beside its compound and copy the compound whole. Each name is another component of the kit, and a part belongs to one compound."
+        },
+        "stylesheetDependencies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The components, by name, whose stylesheets this component's classes come from: a compound's part that carries its root's classes and has no rules of its own, say. Rendering ignores the list; a kit build links each named component's stylesheet ahead of this component's own. Each name is another component of the kit."
         }
       },
       "required": [
@@ -354,6 +361,25 @@
           "$ref": "#/definitions/ExtensionOverrides",
           "description": "Per-extension overrides."
         },
+        "naming": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NodeNaming"
+            },
+            {
+              "type": "boolean",
+              "const": false
+            }
+          ],
+          "description": "The node's semantic name, in parts. A naming extension, such as BEM, writes it as classes. `false` leaves an element with no element above it unnamed where it would be named as the component."
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Variant"
+          },
+          "description": "Condition-gated styling, stated once for every styling: each variant turns on a modifier or state, literal classes and a style under a condition or per value of a prop."
+        },
         "slotScope": {
           "type": "array",
           "items": {
@@ -543,7 +569,7 @@
           }
         ]
       },
-      "description": "A nested style object.\n\nAccepts plain CSS properties (camelCase or kebab-case), pseudo-selectors (`':hover'`), media queries (`'@media (max-width: 768px)'`), and parent-modifier selectors (`'.button--large &'`) as keys. Nested selectors always require a stylesheet and therefore force a class-based selector for the node.\n\nTop-level plain properties - CSS custom properties included - may carry `$expression` values; these render through the target's dynamic style mechanism and never enter generated CSS. To make the entire style dynamic, give the object a top-level `$expression` key (a string expression evaluating to a plain object of property→value pairs). It may\n**coexist** with static properties, `$include`/`@include`, nested selectors, and per-property `$expression` values on the same node: static and nested keys route to the stylesheet (or inline, under the `inline` placement) as usual, while the whole-object expression renders through the dynamic mechanism. Where both reach the same inline mechanism, the merge order is whole-object first (the base layer), then authored static / per-property values, then any passthrough consumer `style` (later wins).\n\nAn `@include ...` at-rule key carries a Sass mixin include - the inverse of `$expression`: compile-time source (not runtime), legal in any block including nested selector blocks. Its value encodes whether a content block is passed:\n\n- `'@include name': true` (or `{}`) → `@include name;` (no content)\n- `'@include name': { ... }` → `@include name { ... }` (the object is the   content block)\n\nIncludes are emitted in authored order, interleaved with sibling declarations, so an include followed by an overriding declaration cascades as written. Under `styling.language: 'scss'` they pass through for the consumer's own sass build; under `'css'` (or the `inline` placement) the engine resolves them against `styling.loadPaths`."
+      "description": "A nested style object.\n\nAccepts plain CSS properties (camelCase or kebab-case), pseudo-selectors (`':hover'`), media queries (`'@media (max-width: 768px)'`), and parent-modifier selectors (`'.button--large &'`) as keys. Nested selectors always require a stylesheet and therefore force a class-based selector for the node.\n\nTop-level plain properties - CSS custom properties included - may carry `$expression` values; these render through the target's dynamic style mechanism and never enter generated CSS. To make the entire style dynamic, give the object a top-level `$expression` key (a string expression evaluating to a plain object of property→value pairs). It may\n**coexist** with static properties, `$include`/`@include`, nested selectors, and per-property `$expression` values on the same node: static and nested keys route to the stylesheet (or inline, under the `inline` placement) as usual, while the whole-object expression renders through the dynamic mechanism. Where both reach the same inline mechanism, the merge order is whole-object first (the base layer), then authored static / per-property values, then any passthrough consumer `style` (later wins).\n\nAn `@include ...` at-rule key, which the Sass extension claims, carries a Sass mixin include - the inverse of `$expression`: compile-time source (not runtime), legal in any block including nested selector blocks. Its value encodes whether a content block is passed:\n\n- `'@include name': true` (or `{}`) → `@include name;` (no content)\n- `'@include name': { ... }` → `@include name { ... }` (the object is the   content block)\n\nIncludes are emitted in authored order, interleaved with sibling declarations, so an include followed by an overriding declaration cascades as written. Under the `scss` language they pass through for the consumer's own sass build; under any other language (or the `inline` placement) they are resolved to CSS against the Sass load paths.\n\nAny other at-rule key is carried as it is. One whose value is `true` is a statement at-rule: every stylesheet language writes it as the key followed by `;` among the block's declarations, where it stands (`'@apply px-4 py-2': true` is `@apply px-4 py-2;`). A statement has no form in a `style` attribute, so it binds its node to a stylesheet under every placement. An extension that claims an at-rule's name says what a key under it means."
     },
     "NestedSelectorBlock": {
       "type": "object",
@@ -592,7 +618,7 @@
           }
         ]
       },
-      "description": "A nested selector block inside a style object: the value of a pseudo-selector, at-rule, or parent-modifier key.\n\nNesting composes recursively - at-rules, pseudo-selectors, and parent-modifier selectors may contain one another, with at-rules wrapping outermost in the emitted CSS. Selector blocks always emit to a stylesheet, so their values are static only: `$expression` bindings are invalid inside them (stylesheets cannot hold runtime values).\n\nAn `@include ...` at-rule key carries a Sass mixin include - compile-time source. Its value encodes whether a content block is passed: `true` (or an empty object) emits a no-content `@include name;` statement, while a non-empty object emits `@include name { ... }` with that object as the content block. Like a selector block, it is valid inside nested blocks."
+      "description": "A nested selector block inside a style object: the value of a pseudo-selector, at-rule, or parent-modifier key.\n\nNesting composes recursively - at-rules, pseudo-selectors, and parent-modifier selectors may contain one another, with at-rules wrapping outermost in the emitted CSS. Selector blocks always emit to a stylesheet, so their values are static only: `$expression` bindings are invalid inside them (stylesheets cannot hold runtime values).\n\nAn at-rule key is carried whatever its name: a block when its value is an object, and a statement when its value is `true`, written as the key followed by `;` among the block's declarations, where it stands (`'@apply px-4': true` is `@apply px-4;`). An extension can claim an at-rule's name and give its keys a meaning of their own.\n\nAn `@include ...` at-rule key, which the Sass extension claims, carries a Sass mixin include - compile-time source. Its value encodes whether a content block is passed: `true` (or an empty object) emits a no-content `@include name;` statement, while a non-empty object emits `@include name { ... }` with that object as the content block. Like a selector block, it is valid inside nested blocks."
     },
     "AttributeValue": {
       "anyOf": [
@@ -628,7 +654,7 @@
         "attributes"
       ],
       "additionalProperties": false,
-      "description": "Condition-gated attributes.\n\nRenders as a generated class expression in React, `:class` object syntax in Vue, and `class:` directives in Svelte; the html target writes each as a `<!-- if condition: class=\"...\" -->` comment before the element and still generates CSS for the referenced classes.\n\n`class` and `style` are literal-only here - the condition is their dynamism; `$expression` values inside conditional attributes are a validation error. A `style` renders as the stylesheet rule of the entry's first class, which the condition toggles, so an entry with a `style` needs a `class` beside it."
+      "description": "Condition-gated attributes.\n\nRenders as a generated class expression in React, `:class` object syntax in Vue, and `class:` directives in Svelte; the html target writes each as a `<!-- if condition: class=\"...\" -->` comment before the element and still generates CSS for the referenced classes.\n\n`class` and `style` are literal-only here - the condition is their dynamism; `$expression` values inside conditional attributes are a validation error. A `style` renders as the stylesheet rule of the entry's first class, which the condition toggles. An entry with a `style` and no `class` sets a generated `data-jte-<component>-<n>` attribute under its condition instead, and the style is the rule of that attribute."
     },
     "EventDefinition": {
       "type": "object",
@@ -707,7 +733,159 @@
     "ExtensionOverrides": {
       "type": "object",
       "additionalProperties": {},
-      "description": "Per-extension node overrides.\n\nAny node may carry overrides under `extensions.<key>`, where `key` is the extension's declared name (`'react'`, `'vue'`, `'bem'`, `'tailwind'`, ...). The override shape is defined by each extension and typed via module augmentation of this interface, so `defineTemplate` autocompletes installed extensions' options.\n\nResolution priority: extension-specific override → generic concept → nothing. Overrides for extensions not present in `ProcessingOptions.extensions` are inert, not errors."
+      "description": "Per-extension node overrides.\n\nAny node may carry overrides under `extensions.<key>`, where `key` is the extension's declared name (`'react'`, `'vue'`, `'bem'`, `'tailwind'`, ...). The override shape is defined by each extension and typed via module augmentation of this interface, so `defineTemplate` autocompletes installed extensions' options.\n\nResolution priority: extension-specific override → generic concept → nothing. Overrides for extensions not present in `ProcessingOptions.extensions` are inert, not errors. One block is read without its extension: a naming convention's, by another naming convention that is given its key map as a source, which reads the names written there as the node's name."
+    },
+    "NodeNaming": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string",
+          "description": "The component this node and its descendants belong to, in place of the template's declared name."
+        },
+        "part": {
+          "type": "string",
+          "description": "The part of the component this node is. Absent: the component itself."
+        },
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Modifiers the node always carries."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "States the node always carries."
+        }
+      },
+      "additionalProperties": false,
+      "description": "An element's semantic name, in parts: the component it belongs to, the part of that component it is, and the modifiers and states it always carries. The parts say what the node is; a naming convention decides how they are written as classes, so one template renders under any convention.\n\nThe component is the template's declared name unless a node sets `component`, which then holds for that node and its descendants, through fragments, conditionals, iterations and slot fallbacks. A node without `part` is the component itself. In a component where some element has a `naming` object, an element with no element above it is named as the component without a `naming` of its own, unless it refers to another component."
+    },
+    "Variant": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ConditionVariant"
+        },
+        {
+          "$ref": "#/definitions/PropVariant"
+        }
+      ],
+      "description": "Condition-gated styling of an element, stated once for every styling: a  {@link  ConditionVariant }  or a  {@link  PropVariant } ."
+    },
+    "ConditionVariant": {
+      "type": "object",
+      "properties": {
+        "modifier": {
+          "type": "string",
+          "description": "The modifier of the node the arm turns on, written by each naming convention in its own casing."
+        },
+        "state": {
+          "type": "string",
+          "description": "The state the arm turns on, written by each naming convention in its own way. An arm takes a modifier or a state, not both."
+        },
+        "class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Literal classes, rendered in every build."
+        },
+        "style": {
+          "$ref": "#/definitions/NestedSelectorBlock",
+          "description": "Literal style, the rule of the arm's class: its first literal class, else its modifier class. A state written as a class of its own has the compound of the node's selector and that class as its rule, with the specificity of one class. An arm with no class in a build sets a generated `data-jte-<component>-<n>` attribute under its condition, and the style is the rule of that attribute. No `$expression` values - the condition is the dynamism."
+        },
+        "extensions": {
+          "$ref": "#/definitions/VariantExtensionOverrides",
+          "description": "Blocks for the styling extensions that read one from an arm, keyed by extension name. A naming convention reads the arm's `modifier` or `state` in its own spelling from its block."
+        },
+        "condition": {
+          "type": "string",
+          "description": "A JavaScript expression, as in `conditionalAttributes`."
+        },
+        "otherwise": {
+          "$ref": "#/definitions/VariantStyling",
+          "description": "What applies while the condition does not hold."
+        }
+      },
+      "required": [
+        "condition"
+      ],
+      "additionalProperties": false,
+      "description": "A variant on one condition: its own keys apply while the condition holds, and `otherwise` while it does not."
+    },
+    "VariantExtensionOverrides": {
+      "type": "object",
+      "additionalProperties": {},
+      "description": "Per styling extension contributions of one variant arm, carried under the arm's `extensions.<key>`, where `key` is a styling extension's declared name. The shape is defined by each styling extension that reads one from an arm and typed via module augmentation of this interface, as  {@link  ExtensionOverrides }  is. A block of an extension outside the build is inert, unless it is a naming convention's whose key map another naming convention is given as a source; a block of an extension in the build that reads nothing from an arm, or a key it does not read, is a validation error."
+    },
+    "VariantStyling": {
+      "type": "object",
+      "properties": {
+        "modifier": {
+          "type": "string",
+          "description": "The modifier of the node the arm turns on, written by each naming convention in its own casing."
+        },
+        "state": {
+          "type": "string",
+          "description": "The state the arm turns on, written by each naming convention in its own way. An arm takes a modifier or a state, not both."
+        },
+        "class": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Literal classes, rendered in every build."
+        },
+        "style": {
+          "$ref": "#/definitions/NestedSelectorBlock",
+          "description": "Literal style, the rule of the arm's class: its first literal class, else its modifier class. A state written as a class of its own has the compound of the node's selector and that class as its rule, with the specificity of one class. An arm with no class in a build sets a generated `data-jte-<component>-<n>` attribute under its condition, and the style is the rule of that attribute. No `$expression` values - the condition is the dynamism."
+        },
+        "extensions": {
+          "$ref": "#/definitions/VariantExtensionOverrides",
+          "description": "Blocks for the styling extensions that read one from an arm, keyed by extension name. A naming convention reads the arm's `modifier` or `state` in its own spelling from its block."
+        }
+      },
+      "additionalProperties": false,
+      "description": "What one arm of a variant applies while its condition holds. Every key is optional, and each build renders the keys it has a use for: a naming extension writes the `modifier` or `state` as a class, a literal `class` renders in every build, and the `style` becomes the stylesheet rule of the arm's class. An arm that ends with no class and no rule renders nothing."
+    },
+    "PropVariant": {
+      "type": "object",
+      "properties": {
+        "prop": {
+          "type": "string",
+          "description": "The prop or derived value the arms compare, an identifier."
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/VariantStyling"
+          },
+          "description": "The arms, keyed by the value the prop is compared with."
+        }
+      },
+      "required": [
+        "prop",
+        "values"
+      ],
+      "additionalProperties": false,
+      "description": "A variant on one prop: one arm per value, each applying while the prop equals that value - compared as a string, or as a number for a prop typed `number` or as number literals. A boolean prop takes a  {@link  ConditionVariant }  instead. An arm's `modifier` defaults to its value key, unless the arm sets a `state`."
     },
     "NamedSlotContent": {
       "anyOf": [

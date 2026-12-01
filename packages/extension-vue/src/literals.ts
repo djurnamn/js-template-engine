@@ -1,15 +1,15 @@
 import {
   isIdentifier,
   tokenizeExpression,
-} from '@js-template-engine/core/emitter';
-import type { JsonValue } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { JsonValue } from "@js-template-engine/types";
 
 /** Serializes text as a single-quoted JavaScript string literal. */
 export function quoteSingle(text: string): string {
   const escaped = text
-    .replace(/\\/g, '\\\\')
+    .replace(/\\/g, "\\\\")
     .replace(/'/g, "\\'")
-    .replace(/\n/g, '\\n');
+    .replace(/\n/g, "\\n");
   return `'${escaped}'`;
 }
 
@@ -18,26 +18,26 @@ export function quoteSingle(text: string): string {
  * single-quoted string literals. Used for the prop defaults Vue destructures from `defineProps`.
  */
 export function serializeJavaScriptValue(value: JsonValue): string {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return quoteSingle(value);
   }
   if (
     value === null ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
+    typeof value === "number" ||
+    typeof value === "boolean"
   ) {
     return String(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map(serializeJavaScriptValue).join(', ')}]`;
+    return `[${value.map(serializeJavaScriptValue).join(", ")}]`;
   }
   const entries = Object.entries(value)
     .filter((entry): entry is [string, JsonValue] => entry[1] !== undefined)
     .map(
       ([key, entryValue]) =>
-        `${objectKey(key)}: ${serializeJavaScriptValue(entryValue)}`
+        `${objectKey(key)}: ${serializeJavaScriptValue(entryValue)}`,
     );
-  return entries.length === 0 ? '{}' : `{ ${entries.join(', ')} }`;
+  return entries.length === 0 ? "{}" : `{ ${entries.join(", ")} }`;
 }
 
 /** A property name as code: bare when it is an identifier, quoted otherwise
@@ -53,15 +53,15 @@ export function objectKey(key: string): string {
  */
 export function escapeText(text: string): string {
   return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\{/g, '&#123;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\{/g, "&#123;");
 }
 
 /** Escapes a static value for a double-quoted attribute (`alt="..."`). */
 export function escapeAttributeValue(text: string): string {
-  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
 /**
@@ -111,7 +111,7 @@ export function recordingExpressions<Result>(render: () => Result): {
  */
 export function withTemplateLocals<Result>(
   names: ReadonlyArray<string | undefined>,
-  render: () => Result
+  render: () => Result,
 ): Result {
   const enclosing = templateLocals;
   templateLocals = new Set([
@@ -161,17 +161,17 @@ export function interpolation(expression: string): string {
 
 /** The expression with no `}}` left in it (see {@link interpolation}). */
 function withoutAdjacentClosingBraces(expression: string): string {
-  if (!expression.includes('}}')) {
+  if (!expression.includes("}}")) {
     return expression;
   }
-  let output = '';
+  let output = "";
   for (const token of tokenizeExpression(expression)) {
-    if (token.kind === 'string') {
-      output += token.text.startsWith('`')
+    if (token.kind === "string") {
+      output += token.text.startsWith("`")
         ? templateWithoutAdjacentClosingBraces(token.text)
-        : token.text.replace(/\}(?=\})/g, '\\x7d');
-    } else if (token.text === '}' && output.endsWith('}')) {
-      output += ' }';
+        : token.text.replace(/\}(?=\})/g, "\\x7d");
+    } else if (token.text === "}" && output.endsWith("}")) {
+      output += " }";
     } else {
       output += token.text;
     }
@@ -185,33 +185,33 @@ function withoutAdjacentClosingBraces(expression: string): string {
  * or an object inside one, follows another with a space between them.
  */
 function templateWithoutAdjacentClosingBraces(literal: string): string {
-  let output = '';
-  const endsWithBrace = (): boolean => output.endsWith('}');
+  let output = "";
+  const endsWithBrace = (): boolean => output.endsWith("}");
   let depth = 0;
   let index = 0;
   while (index < literal.length) {
     const character = literal[index];
     if (depth === 0) {
-      if (character === '\\') {
+      if (character === "\\") {
         output += literal.slice(index, index + 2);
         index += 2;
         continue;
       }
-      if (character === '$' && literal[index + 1] === '{') {
-        output += '${';
+      if (character === "$" && literal[index + 1] === "{") {
+        output += "${";
         depth = 1;
         index += 2;
         continue;
       }
-      output += character === '}' && endsWithBrace() ? '\\x7d' : character;
+      output += character === "}" && endsWithBrace() ? "\\x7d" : character;
       index += 1;
       continue;
     }
-    if (character === '{') {
+    if (character === "{") {
       depth += 1;
-    } else if (character === '}') {
+    } else if (character === "}") {
       depth -= 1;
-      output += endsWithBrace() ? ' }' : '}';
+      output += endsWithBrace() ? " }" : "}";
       index += 1;
       continue;
     }
@@ -249,7 +249,7 @@ export function directiveValue(expression: string): string {
     return `'${trimmed}'`;
   }
   const rewritten = withoutDoubleQuotes(trimmed);
-  return `"${rewritten ?? trimmed.replace(/"/g, '&quot;')}"`;
+  return `"${rewritten ?? trimmed.replace(/"/g, "&quot;")}"`;
 }
 
 /**
@@ -260,7 +260,7 @@ export function directiveValue(expression: string): string {
  * a comment or a division, which it does not tell apart) or a tagged template.
  */
 function withoutDoubleQuotes(expression: string): string | undefined {
-  let output = '';
+  let output = "";
   // A template literal's text, or code with its open-brace count, which
   // tells a `}` closing a `${` from one closing an object.
   const stack: Array<{ template: true } | { template: false; braces: number }> =
@@ -270,33 +270,33 @@ function withoutDoubleQuotes(expression: string): string | undefined {
     const top = stack[stack.length - 1];
     const character = expression[i];
     if (top.template) {
-      if (character === '\\') {
+      if (character === "\\") {
         output += escapeSequence(expression[i + 1]);
         i += 2;
-      } else if (character === '`') {
+      } else if (character === "`") {
         output += character;
         stack.pop();
         i += 1;
-      } else if (character === '$' && expression[i + 1] === '{') {
-        output += '${';
+      } else if (character === "$" && expression[i + 1] === "{") {
+        output += "${";
         stack.push({ template: false, braces: 0 });
         i += 2;
       } else {
-        output += character === '"' ? '\\x22' : character;
+        output += character === '"' ? "\\x22" : character;
         i += 1;
       }
       continue;
     }
     if (character === '"' || character === "'") {
-      let content = '';
+      let content = "";
       let end = i + 1;
       while (end < expression.length && expression[end] !== character) {
-        if (expression[end] === '\\') {
+        if (expression[end] === "\\") {
           content += escapeSequence(expression[end + 1]);
           end += 2;
         } else {
           const inner = expression[end];
-          content += inner === '"' ? '\\x22' : inner === "'" ? "\\'" : inner;
+          content += inner === '"' ? "\\x22" : inner === "'" ? "\\'" : inner;
           end += 1;
         }
       }
@@ -310,17 +310,17 @@ function withoutDoubleQuotes(expression: string): string | undefined {
     // A `/` may open a regular expression, whose quotes are not strings, and
     // a tagged template reads its raw text, which `\x22` would change: both
     // are left to the entity.
-    if (character === '/') {
+    if (character === "/") {
       return undefined;
     }
-    if (character === '`') {
+    if (character === "`") {
       if (/[\w$)\]]$/.test(output.trimEnd())) {
         return undefined;
       }
       stack.push({ template: true });
-    } else if (character === '{') {
+    } else if (character === "{") {
       top.braces += 1;
-    } else if (character === '}') {
+    } else if (character === "}") {
       if (top.braces === 0 && stack.length > 1) {
         stack.pop();
       } else {
@@ -335,5 +335,5 @@ function withoutDoubleQuotes(expression: string): string | undefined {
 
 /** An escape sequence written again without a `"`: `\"` becomes `\x22`. */
 function escapeSequence(character: string | undefined): string {
-  return character === '"' ? '\\x22' : `\\${character ?? ''}`;
+  return character === '"' ? "\\x22" : `\\${character ?? ""}`;
 }

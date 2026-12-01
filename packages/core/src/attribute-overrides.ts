@@ -1,4 +1,4 @@
-import type { AttributeOverrides, Attributes } from '@js-template-engine/types';
+import type { AttributeOverrides, Attributes } from "@js-template-engine/types";
 
 /**
  * The attributes an element renders in a scripted target: its own, with the
@@ -19,7 +19,7 @@ import type { AttributeOverrides, Attributes } from '@js-template-engine/types';
  */
 export function mergeAttributeOverride(
   own: Attributes | undefined,
-  override: AttributeOverrides | undefined
+  override: AttributeOverrides | undefined,
 ): Attributes {
   const merged: Record<string, unknown> = { ...own, ...override };
   for (const [name, value] of Object.entries(merged)) {

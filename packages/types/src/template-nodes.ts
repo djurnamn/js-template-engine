@@ -1,11 +1,13 @@
-import type { Attributes, ConditionalAttributes } from './attributes';
-import type { EventDefinition } from './events';
+import type { Attributes, ConditionalAttributes } from "./attributes";
+import type { EventDefinition } from "./events";
 import type {
   ComponentExtensionOverrides,
   ExtensionOverrides,
   FragmentExtensionOverrides,
-} from './extension-overrides';
-import type { PropDefinition } from './props';
+  VariantExtensionOverrides,
+} from "./extension-overrides";
+import type { PropDefinition } from "./props";
+import type { NestedSelectorBlock } from "./styles";
 
 /**
  * An HTML element.
@@ -44,8 +46,142 @@ export interface DynamicTag {
   componentValued?: boolean;
 }
 
+/**
+ * An element's semantic name, in parts: the component it belongs to, the
+ * part of that component it is, and the modifiers and states it always
+ * carries. The parts say what the node is; a naming convention decides how
+ * they are written as classes, so one template renders under any convention.
+ *
+ * The component is the template's declared name unless a node sets
+ * `component`, which then holds for that node and its descendants, through
+ * fragments, conditionals, iterations and slot fallbacks. A node without
+ * `part` is the component itself. In a component where some element has a
+ * `naming` object, an element with no element above it is named as the
+ * component without a `naming` of its own, unless it refers to another
+ * component.
+ *
+ * @example
+ * const node: ElementNode = {
+ *   type: 'element',
+ *   tag: 'span',
+ *   naming: { part: 'iconLabel', modifiers: ['large'] },
+ * };
+ * // in a component named Button, the BEM extension contributes
+ * // 'button__icon-label button__icon-label--large' and the SUIT extension
+ * // 'Button-iconLabel Button-iconLabel--large'
+ */
+export interface NodeNaming {
+  /**
+   * The component this node and its descendants belong to, in place of the
+   * template's declared name.
+   */
+  component?: string;
+  /** The part of the component this node is. Absent: the component itself. */
+  part?: string;
+  /** Modifiers the node always carries. */
+  modifiers?: string[];
+  /** States the node always carries. */
+  states?: string[];
+}
+
+/**
+ * What one arm of a variant applies while its condition holds. Every key is
+ * optional, and each build renders the keys it has a use for: a naming
+ * extension writes the `modifier` or `state` as a class, a literal `class`
+ * renders in every build, and the `style` becomes the stylesheet rule of the
+ * arm's class. An arm that ends with no class and no rule renders nothing.
+ *
+ * @example
+ * const arm: VariantStyling = {
+ *   modifier: 'large',
+ *   style: { paddingInline: '1.5rem', fontSize: '1.125rem' },
+ * };
+ * // under the BEM extension on the root of a component named Button: the
+ * // class 'button--large' while the condition holds, and the rule
+ * // .button--large { padding-inline: 1.5rem; font-size: 1.125rem; }
+ */
+export interface VariantStyling {
+  /**
+   * The modifier of the node the arm turns on, written by each naming
+   * convention in its own casing.
+   */
+  modifier?: string;
+  /**
+   * The state the arm turns on, written by each naming convention in its
+   * own way. An arm takes a modifier or a state, not both.
+   */
+  state?: string;
+  /** Literal classes, rendered in every build. */
+  class?: string | string[];
+  /**
+   * Literal style, the rule of the arm's class: its first literal class,
+   * else its modifier class. A state written as a class of its own has the
+   * compound of the node's selector and that class as its rule, with the
+   * specificity of one class. An arm with no class in a build sets a
+   * generated `data-jte-<component>-<n>` attribute under its condition, and
+   * the style is the rule of that attribute. No `$expression` values - the
+   * condition is the dynamism.
+   */
+  style?: NestedSelectorBlock;
+  /**
+   * Blocks for the styling extensions that read one from an arm, keyed by
+   * extension name. A naming convention reads the arm's `modifier` or
+   * `state` in its own spelling from its block.
+   */
+  extensions?: VariantExtensionOverrides;
+}
+
+/**
+ * A variant on one condition: its own keys apply while the condition holds,
+ * and `otherwise` while it does not.
+ *
+ * @example
+ * const variant: ConditionVariant = {
+ *   condition: 'interactive',
+ *   modifier: 'interactive',
+ *   style: { cursor: 'pointer' },
+ *   otherwise: { style: { cursor: 'default' } },
+ * };
+ */
+export interface ConditionVariant extends VariantStyling {
+  /** A JavaScript expression, as in `conditionalAttributes`. */
+  condition: string;
+  /** What applies while the condition does not hold. */
+  otherwise?: VariantStyling;
+}
+
+/**
+ * A variant on one prop: one arm per value, each applying while the prop
+ * equals that value - compared as a string, or as a number for a prop typed
+ * `number` or as number literals. A boolean prop takes a
+ * {@link ConditionVariant} instead. An arm's `modifier` defaults to its value
+ * key, unless the arm sets a `state`.
+ *
+ * @example
+ * const variant: PropVariant = {
+ *   prop: 'size',
+ *   values: {
+ *     small: { style: { fontSize: '0.875rem' } },
+ *     large: { style: { fontSize: '1.125rem' } },
+ *   },
+ * };
+ * // the arms hold under size === 'small' and size === 'large'
+ */
+export interface PropVariant {
+  /** The prop or derived value the arms compare, an identifier. */
+  prop: string;
+  /** The arms, keyed by the value the prop is compared with. */
+  values: Record<string, VariantStyling>;
+}
+
+/**
+ * Condition-gated styling of an element, stated once for every styling: a
+ * {@link ConditionVariant} or a {@link PropVariant}.
+ */
+export type Variant = ConditionVariant | PropVariant;
+
 export interface ElementNode {
-  type: 'element';
+  type: "element";
   /**
    * The tag name: `'div'`, `'button'`, `'svg'`, ... A `DynamicTag` resolves
    * the tag from a runtime expression instead.
@@ -60,6 +196,18 @@ export interface ElementNode {
   children?: TemplateNode[];
   /** Per-extension overrides. */
   extensions?: ExtensionOverrides;
+  /**
+   * The node's semantic name, in parts. A naming extension, such as BEM,
+   * writes it as classes. `false` leaves an element with no element above
+   * it unnamed where it would be named as the component.
+   */
+  naming?: NodeNaming | false;
+  /**
+   * Condition-gated styling, stated once for every styling: each variant
+   * turns on a modifier or state, literal classes and a style under a
+   * condition or per value of a prop.
+   */
+  variants?: Variant[];
   /**
    * Names the runtime values a composed component exposes through its default
    * scoped slot, bringing them into scope of this node's projected
@@ -150,7 +298,7 @@ export interface PassthroughRouting {
    * Svelte `bind:element` reach the `<input>` a form library registers and
    * `focus()` moves to. Not allowed on an element inside an iteration.
    */
-  handle?: 'root' | 'routed';
+  handle?: "root" | "routed";
 }
 
 /**
@@ -161,7 +309,7 @@ export interface PassthroughRouting {
  * and mixed static/dynamic text is expressed as sibling text nodes.
  */
 export interface TextNode {
-  type: 'text';
+  type: "text";
   /** Static text. */
   content?: string;
   /** Dynamic text, e.g. `'user.name'` - a JavaScript expression. */
@@ -173,7 +321,7 @@ export interface TextNode {
  * semantics.
  */
 export interface CommentNode {
-  type: 'comment';
+  type: "comment";
   content: string;
 }
 
@@ -195,7 +343,7 @@ export interface CommentNode {
  * };
  */
 export interface FragmentNode {
-  type: 'fragment';
+  type: "fragment";
   children: TemplateNode[];
   /** The wrapper each scripted target renders around the children, if any. */
   extensions?: FragmentExtensionOverrides;
@@ -245,7 +393,7 @@ export type NamedSlotContent =
  * {@link ElementNode.slotScope}.
  */
 export interface SlotNode {
-  type: 'slot';
+  type: "slot";
   /**
    * The slot name; omitted = default slot. A slot named `'default'` is a
    * validation error - the default slot is the one without a name.
@@ -275,7 +423,7 @@ export interface SlotNode {
 }
 
 /** A branch statement in a conditional. */
-export type ConditionalStatement = 'if' | 'else-if' | 'else';
+export type ConditionalStatement = "if" | "else-if" | "else";
 
 /**
  * One branch of a conditional.
@@ -310,7 +458,7 @@ export interface ConditionalBranch {
  * `else-if`, optional trailing `else`.
  */
 export interface ConditionalNode {
-  type: 'conditional';
+  type: "conditional";
   conditions: ConditionalBranch[];
 }
 
@@ -322,7 +470,7 @@ export interface ConditionalNode {
  * naming the item, index and key.
  */
 export interface IterationNode {
-  type: 'iteration';
+  type: "iteration";
   /** An expression evaluating to an iterable: `'users'`. */
   items: string;
   /** The loop variable name: `'user'`. */
@@ -422,7 +570,7 @@ export interface DeclaredId {
 }
 
 export interface ComponentNode {
-  type: 'component';
+  type: "component";
   /** The component name: `'Button'` → `Button.tsx` / `Button.vue` / ... */
   name: string;
   /**
@@ -520,6 +668,24 @@ export interface ComponentNode {
    * ```
    */
   parts?: string[];
+  /**
+   * The components, by name, whose stylesheets this component's classes
+   * come from: a compound's part that carries its root's classes and has no
+   * rules of its own, say. Rendering ignores the list; a kit build links
+   * each named component's stylesheet ahead of this component's own. Each
+   * name is another component of the kit.
+   *
+   * @example
+   * ```ts
+   * defineTemplate({
+   *   type: 'component',
+   *   name: 'TableCell',
+   *   stylesheetDependencies: ['Table'],
+   *   children: [ ... ],
+   * });
+   * ```
+   */
+  stylesheetDependencies?: string[];
 }
 
 /**

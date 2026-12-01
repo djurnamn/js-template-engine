@@ -1,8 +1,8 @@
-import { validateTemplate } from '@js-template-engine/core';
+import { validateTemplate } from "@js-template-engine/core";
 
-import { everyTargetExtension } from '../extensions';
-import { errorLines, formatError, sourceLabel } from '../reporting';
-import { loadTemplate, resolveTemplateSources } from '../template-sources';
+import { everyTargetExtension } from "../extensions";
+import { errorLines, formatError, sourceLabel } from "../reporting";
+import { loadTemplate, resolveTemplateSources } from "../template-sources";
 
 /**
  * Validates one template file, or every template in a directory.

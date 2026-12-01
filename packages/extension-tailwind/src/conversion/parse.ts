@@ -5,7 +5,7 @@
  * `/` freely.
  */
 
-import { addWhitespaceAroundMathOperators } from './data-types';
+import { addWhitespaceAroundMathOperators } from "./data-types";
 
 /** A candidate split into its variant prefixes and the utility part. */
 export interface SplitCandidate {
@@ -15,10 +15,10 @@ export interface SplitCandidate {
 
 /** Splits `md:hover:bg-blue-700` into variants and the utility part. */
 export function splitCandidate(candidate: string): SplitCandidate {
-  const segments = splitOutsideBrackets(candidate, ':');
+  const segments = splitOutsideBrackets(candidate, ":");
   return {
     variants: segments.slice(0, -1),
-    base: segments[segments.length - 1] ?? '',
+    base: segments[segments.length - 1] ?? "",
   };
 }
 
@@ -30,13 +30,13 @@ export interface SplitModifier {
 
 /** Splits `bg-blue-600/75` into the utility body and its modifier. */
 export function splitModifier(text: string): SplitModifier {
-  const segments = splitOutsideBrackets(text, '/');
+  const segments = splitOutsideBrackets(text, "/");
   if (segments.length === 1) {
     return { body: text };
   }
   const rawModifier = segments[segments.length - 1];
-  const body = segments.slice(0, -1).join('/');
-  if (rawModifier.startsWith('[') && rawModifier.endsWith(']')) {
+  const body = segments.slice(0, -1).join("/");
+  if (rawModifier.startsWith("[") && rawModifier.endsWith("]")) {
     return {
       body,
       modifier: { value: rawModifier.slice(1, -1), arbitrary: true },
@@ -53,23 +53,23 @@ export function splitModifier(text: string): SplitModifier {
  * around their operators (`calc(100%-2rem)` → `calc(100% - 2rem)`).
  */
 export function decodeArbitraryValue(raw: string): string {
-  let decoded = '';
+  let decoded = "";
   let index = 0;
   while (index < raw.length) {
     const segment = keptSegment(raw, index);
     if (segment !== undefined) {
       const text = raw.slice(index, segment.end);
       // A `url()` stays verbatim; a `var()` name only unescapes `\_`.
-      decoded += segment.kind === 'url' ? text : text.replace(/\\_/g, '_');
+      decoded += segment.kind === "url" ? text : text.replace(/\\_/g, "_");
       index = segment.end;
       continue;
     }
-    if (raw.startsWith('\\_', index)) {
-      decoded += '_';
+    if (raw.startsWith("\\_", index)) {
+      decoded += "_";
       index += 2;
       continue;
     }
-    decoded += raw[index] === '_' ? ' ' : raw[index];
+    decoded += raw[index] === "_" ? " " : raw[index];
     index += 1;
   }
   return addWhitespaceAroundMathOperators(decoded);
@@ -78,7 +78,7 @@ export function decodeArbitraryValue(raw: string): string {
 /** A stretch of an arbitrary value whose underscores are not spaces. */
 export interface KeptSegment {
   /** `url` for a whole `url()`, `variable` for `var(--` and its name. */
-  kind: 'url' | 'variable';
+  kind: "url" | "variable";
   /** The index just past the segment. */
   end: number;
 }
@@ -90,28 +90,28 @@ export interface KeptSegment {
  */
 export function keptSegment(
   text: string,
-  index: number
+  index: number,
 ): KeptSegment | undefined {
   if (index > 0 && /[a-zA-Z0-9-]/.test(text[index - 1])) {
     return undefined;
   }
-  if (text.startsWith('url(', index)) {
+  if (text.startsWith("url(", index)) {
     let depth = 0;
     for (let position = index + 3; position < text.length; position += 1) {
-      if (text[position] === '(') {
+      if (text[position] === "(") {
         depth += 1;
-      } else if (text[position] === ')') {
+      } else if (text[position] === ")") {
         depth -= 1;
         if (depth === 0) {
-          return { kind: 'url', end: position + 1 };
+          return { kind: "url", end: position + 1 };
         }
       }
     }
-    return { kind: 'url', end: text.length };
+    return { kind: "url", end: text.length };
   }
   const variable = /^var\(--[^,)]*/.exec(text.slice(index));
   if (variable !== null) {
-    return { kind: 'variable', end: index + variable[0].length };
+    return { kind: "variable", end: index + variable[0].length };
   }
   return undefined;
 }
@@ -138,16 +138,16 @@ export function splitTypeHint(raw: string): TypeHintedValue {
 function splitOutsideBrackets(text: string, separator: string): string[] {
   const segments: string[] = [];
   let depth = 0;
-  let current = '';
+  let current = "";
   for (const character of text) {
-    if (character === '[' || character === '(') {
+    if (character === "[" || character === "(") {
       depth += 1;
-    } else if (character === ']' || character === ')') {
+    } else if (character === "]" || character === ")") {
       depth -= 1;
     }
     if (character === separator && depth === 0) {
       segments.push(current);
-      current = '';
+      current = "";
     } else {
       current += character;
     }

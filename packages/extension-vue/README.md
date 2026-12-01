@@ -304,10 +304,78 @@ required prop is declared optional in Vue, since a consumer binding
 Styles with nested selectors (pseudo-classes, media queries) always require
 a stylesheet and stay in the `<style>` block under the `inline` placement.
 
-The `scss` stylesheet language (`styling.language`) emits nested SCSS. The
-SFC `<style>` block is tagged `<style lang="scss">` (composing with
-`scoped`) under any placement, and `separate-file` writes `<Name>.scss` - the
-SFC compiler resolves both.
+The `scss` and `less` stylesheet languages (the `sass()` and `less()`
+extensions) emit nested SCSS and Less. The SFC `<style>` block is tagged `<style lang="scss">` or
+`<style lang="less">` (composing with `scoped`) under any placement, and
+`separate-file` writes `<Name>.scss` or `<Name>.less` - the SFC compiler
+resolves both, with `sass` or `less` installed. `styling.nesting: 'native'` writes the `css` language as native CSS nesting
+(`&:hover`, nested `@media`), still plain CSS, under every placement.
+
+### CSS Modules
+
+The CSS Modules extension (`cssModules()`) makes the SFC's style block a style module
+and reads each class the stylesheet defines from `$style` in the template,
+in bracket form: `<style module>` under `in-file` (`<style lang="scss"
+module>` under `scss`), and
+`<style module src="./Button.module.css"></style>` beside a
+`<Name>.module.css` under `separate-file`. A class the stylesheet does not
+define stays a plain string: a utility, a class with no rule, the value of
+a class expression and the consumer's `class`, which Vue merges as before.
+A node with a class read from the module binds its classes through the
+`:class` array, the static ones in authored order and a conditional one as
+an entry guarded by its condition:
+`:class="[$style['button'], 'p-4', large ? $style['button--large'] : '', { 'u-ring': selected }, tone]"`.
+A lookup is never an object's computed key, so the template type-checks
+under `noUncheckedIndexedAccess` and `noPropertyAccessFromIndexSignature`.
+A node with no such class keeps its static `class` attribute.
+
+The SFC compiler resolves the module and types `$style`. The `inline`
+placement, `stylesheetLink: 'none'` and the BEM extension's `runtime` mode
+are each a processing error beside it, and so is a `script` declaration or
+an import named `$style` or `styles`. `extensions.vue.scoped` does not
+combine with a style module, which already makes the block's classes
+local: it is ignored with a warning.
+
+What the engine cannot read ahead of your Sass build stays a plain string,
+so a lookup never reads a name the stylesheet does not export: under `scss`
+that is a class whose selector holds interpolation (`.tone--#{$name}`) or
+lies in a `@mixin`, a control rule or an include's content block, and the
+build warns when a node carries a class such a selector could define. A
+class expression's value is plain text too: give a class the stylesheet
+styles a conditional class (`conditionalAttributes`) rather than an
+expression such as `open ? 'card--open' : ''`, or keep it a global name
+with `:global(.card--open)` in the style key; the build warns about a
+string literal in a class expression that names a scoped class.
+
+A bundler renames a module's ids, `@keyframes` and animation names with its
+classes, each within its own stylesheet. Keep the `@keyframes` an element
+animates with in the component's `style`, and write a class another
+component or the page sets as `:global(.theme-dark) &`; the build warns
+about a class no node of the component carries, an id in a selector and an
+animation with no keyframes in the stylesheet.
+
+### vanilla-extract
+
+The `vanillaExtract()` extension from
+`@js-template-engine/extension-vanilla-extract`, passed beside `vue()`,
+writes the stylesheet as a
+[vanilla-extract](https://vanilla-extract.style) module, `<Name>.css.ts`,
+with an exported `style()` for each class the stylesheet defines. The
+component has no `<style>` block: its `<script setup>` imports the module's
+exports as a namespace, `import * as styles from './Button.css';`, and the
+template reads each class from it in the `:class` array,
+`:class="[styles.button, 'p-4', large ? styles.buttonLarge : '', tone]"`. A
+class the stylesheet does not define stays a plain string.
+
+Your bundler needs vanilla-extract's Vite plugin, which resolves
+`./Button.css` to `Button.css.ts`, and `@vanilla-extract/css` installed. The
+module is typed, so `vue-tsc` reports a class the template reads and the
+stylesheet does not export. It needs the `separate-file`
+placement and the default stylesheet link; `in-file`, `inline`,
+`stylesheetLink: 'none'`, the CSS Modules extension,
+`styling.nesting: 'native'` and the BEM extension's `runtime` mode are each
+a processing error beside it, and so is a prop, a `script` declaration or
+an import named `styles`.
 
 ### Scoped styles
 
@@ -338,7 +406,8 @@ handler or is `change` standing in for `input` (in every target, though
 outside React `change` fires on commit, not per keystroke), and an empty list drops them all without a warning. A `class` key is one key: it replaces the
 node's whole class list in Vue, the classes a styling extension such as
 BEM or Tailwind gives the node included, so an override that adds a class
-repeats the ones it keeps. Override attributes render verbatim, which
+repeats the ones it keeps, and the build warns, naming them, about
+styling extension classes it leaves out. Override attributes render verbatim, which
 is how framework-specific directives without a generic concept - such as
 `v-model` - are authored:
 

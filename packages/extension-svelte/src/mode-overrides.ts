@@ -1,27 +1,27 @@
 import {
   resolveComponentOverrides,
   type NormalizedComponent,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   applyComponentOverride,
   COMPONENT_OVERRIDE_KEYS,
   validateComponentOverride,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   ComponentExtensionOverride,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import type { SvelteComponentOverride } from './overrides';
-import type { SvelteMode } from './svelte-extension';
+import type { SvelteComponentOverride } from "./overrides";
+import type { SvelteMode } from "./svelte-extension";
 
 /**
  * The keys of the Svelte component override holding a per-mode override
  * block, one per Svelte mode.
  */
 export const SVELTE_MODE_OVERRIDE_KEYS: readonly SvelteMode[] = Object.freeze([
-  'legacy',
-  'runes',
+  "legacy",
+  "runes",
 ]);
 
 /**
@@ -43,9 +43,9 @@ export const SVELTE_MODE_OVERRIDE_KEYS: readonly SvelteMode[] = Object.freeze([
 export function resolveSvelteOverrides(
   component: NormalizedComponent,
   mode: SvelteMode,
-  warnings: Warning[]
+  warnings: Warning[],
 ): NormalizedComponent {
-  const resolved = resolveComponentOverrides(component, 'svelte');
+  const resolved = resolveComponentOverrides(component, "svelte");
   const override = component.extensions.svelte;
   if (!isRecord(override)) {
     return resolved;
@@ -58,12 +58,12 @@ export function resolveSvelteOverrides(
     const path = `extensions.svelte.${key}`;
     validateComponentOverride(block, path);
     for (const unread of Object.keys(block as object).filter(
-      (blockKey) => !COMPONENT_OVERRIDE_KEYS.includes(blockKey)
+      (blockKey) => !COMPONENT_OVERRIDE_KEYS.includes(blockKey),
     )) {
       warnings.push({
         message:
           `The svelte ${key} override has no '${unread}' key, so it has no effect; ` +
-          `a mode block reads ${COMPONENT_OVERRIDE_KEYS.join(', ')}`,
+          `a mode block reads ${COMPONENT_OVERRIDE_KEYS.join(", ")}`,
         nodePath: `${path}.${unread}`,
       });
     }
@@ -72,11 +72,11 @@ export function resolveSvelteOverrides(
     resolved,
     (override as SvelteComponentOverride)[mode] as
       | ComponentExtensionOverride
-      | undefined
+      | undefined,
   );
 }
 
 /** Whether a value is a plain record: an object, not null or an array. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

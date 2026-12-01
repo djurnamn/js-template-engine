@@ -79,7 +79,93 @@ properties, nested selectors, and per-property expressions on one node). A
 `style` object may also carry Sass `@include`s, written as at-rule keys
 (`'@include name': true` for a no-content include, an object for one that
 takes a body) - emitted verbatim under SCSS output and resolved to plain CSS
-otherwise.
+under CSS and Less output.
+
+An element may carry its semantic name under `naming`, in parts: the
+`component` it belongs to, the `part` of that component it is, and the
+`modifiers` and `states` it always carries, as
+`naming: { part: 'title', modifiers: ['large'] }`. The parts say what the
+node is, and a naming extension writes them as classes in its own
+convention and casing, so one template renders under any of them: in a
+component named `Card`, `@js-template-engine/extension-bem` gives
+`card__title card__title--large` and `@js-template-engine/extension-suit`
+`Card-title Card-title--large`. The component is the template's declared
+name unless a node sets `component`, which then holds for the node and its
+descendants. In a component where some element has a `naming` object, an
+element with no element above it is named as the component without a
+`naming` of its own, unless it refers to another component, and
+`naming: false` leaves such an element unnamed. A convention's own block
+under `extensions` (`extensions.bem`, `extensions.suit`) spells a name in
+that convention's words: its own convention writes it exactly as given,
+and another convention reads it as the node's name where it is given that
+convention's key map as a source. Without that, a block of an extension
+outside the build is inert, as every such block is.
+
+An element states its condition-gated styling under `variants`, once for
+every styling. A variant holds on a `condition`, with an optional
+`otherwise` for when it does not, or on a `prop`, with one arm per value in
+`values`. Each arm names what it turns on - a `modifier` or a `state` of the
+node, literal `class` names, a literal `style`:
+
+<!-- example: types-variants -->
+```ts
+import { defineTemplate } from '@js-template-engine/types';
+
+export default defineTemplate({
+  type: 'component',
+  name: 'Button',
+  props: {
+    size: { type: "'small' | 'large'", default: 'small' },
+    disabled: { type: 'boolean', default: false },
+  },
+  children: [
+    {
+      type: 'element',
+      tag: 'button',
+      naming: {},
+      variants: [
+        {
+          prop: 'size',
+          values: {
+            small: { style: { fontSize: '0.875rem' } },
+            large: { style: { fontSize: '1.125rem' } },
+          },
+        },
+        {
+          condition: 'disabled',
+          state: 'disabled',
+          style: { opacity: 0.5 },
+        },
+      ],
+      children: [{ type: 'slot' }],
+    },
+  ],
+});
+```
+
+A prop variant's arm holds while the prop equals its key
+(`size === 'large'`, or `level === 2` for a prop typed as numbers) and its
+`modifier` defaults to that key; a boolean prop is written as a condition
+variant. Built with a
+naming extension such as `@js-template-engine/extension-bem`, the `large` arm
+renders the class `button--large` while it holds, with its style as the rule
+`.button--large`, and the state arm renders `button--disabled` with the rule
+`.button--disabled`; a convention that writes a state as a class of its own,
+`is-disabled`, gives it the rule `:where(.Button).is-disabled`, which weighs
+one class too. An arm's `style` is the rule of its first literal
+class, else of its modifier class; an `otherwise` arm without a class of its
+own styles the node while the other arm's class is absent. An arm without
+a `style` that gets no class in a build renders nothing there. An arm with a
+`style` and no class in a build, such as the arms above built without a
+naming extension, sets a generated attribute of its own while its condition
+holds, `data-jte-button-0="Button"`, and its style is the rule of
+`[data-jte-button-0="Button"]`. A `conditionalAttributes` entry with a
+`style` and no `class` does the same. The attribute only links the element
+to its rule; it is not a hook to style from outside. `class` and `style` in
+an arm take no `$expression`:
+the condition is their dynamism. An arm's `extensions` holds blocks for
+styling extensions that read one from an arm; a block of an extension in
+the build that reads none is an error.
 
 ## Documenting and typing a component
 
@@ -132,7 +218,7 @@ root and parts of a compound sharing a context.
 | Field | On | Effect |
 |---|---|---|
 | `imports` | component, or its `extensions.react`, `.vue` or `.svelte` block | Lines emitted verbatim at module scope: import statements, and declarations every instance shares, such as a context, a counter or an exported type. On an element the key is a validation error. |
-| `rest` | component | `{ tag }` gathers the attributes a consumer passes that are not declared props into one value named `rest`, typed as `tag`'s attributes, for `$spread: { $expression: 'rest' }` to place on any node. For a component whose real element is not its root node, where `passthrough` can't reach. `class` and `style` arrive unmerged, so a node spreading `rest` with a class or inline style of its own replaces the consumer's in React and Svelte, and the build warns, about the class and the style together, unless the node's override for that target reads the consumer's (`rest.className` in React, `rest.class` in Svelte, `rest.style`; in React a spread such as `{ gap, ...rest.style }` reads it too). A static style the stylesheet carries replaces nothing, and in Svelte neither does an expression-valued property, a `style:` directive that keeps the spread's style attribute. Where the consumer's style is kept, it wins over the node's expression-valued properties: React writes it after them, and a Svelte directive takes the consumer's value for its property. In Svelte `rest.style` is the consumer's style string, so a spread or passing it to `Object.assign` breaks it into characters, and the build warns about one: a style override's `$expression` takes it alone or last in an array, `[{ gap }, rest.style]`, the node's own declarations first and the consumer's winning. Vue merges them, the node's own class first and the consumer's style winning. An event the node handles runs its own handler and then the consumer's. Not combined with `passthrough`. |
+| `rest` | component | `{ tag }` gathers the attributes a consumer passes that are not declared props into one value named `rest`, typed as `tag`'s attributes, for `$spread: { $expression: 'rest' }` to place on any node. For a component whose real element is not its root node, where `passthrough` can't reach. `class` and `style` arrive unmerged, so a node spreading `rest` with a class or inline style of its own replaces the consumer's in React and Svelte, and the build warns, about the class and the style together, unless the node's override for that target reads the consumer's (`rest.className` in React, `rest.class` in Svelte, `rest.style`; in React a spread such as `{ gap, ...rest.style }` reads it too), or, for the class, an expression entry of the node's own `class` does (`class: ['menu', { $expression: 'consumerClass(rest)' }]`), which also keeps the classes styling extensions give the node where a class override replaces them. A static style the stylesheet carries replaces nothing, and in Svelte neither does an expression-valued property, a `style:` directive that keeps the spread's style attribute. Where the consumer's style is kept, it wins over the node's expression-valued properties: React writes it after them, and a Svelte directive takes the consumer's value for its property. In Svelte `rest.style` is the consumer's style string, so a spread or passing it to `Object.assign` breaks it into characters, and the build warns about one: a style override's `$expression` takes it alone or last in an array, `[{ gap }, rest.style]`, the node's own declarations first and the consumer's winning. Vue merges them, the node's own class first and the consumer's style winning. An event the node handles runs its own handler and then the consumer's. Not combined with `passthrough`. |
 | `tag` | an element's `extensions.react`, `.vue` or `.svelte` block | Renders a different element or component in that target only. A capitalized name is a component reference. |
 | `tag` | a fragment's `extensions.react`, `.vue` or `.svelte` block | Renders that element or component around the fragment's children in that target only, with the block's `attributes` and `events`, for a wrapper only some targets need, such as React's context provider or Vue's `Teleport`. Every other target, the HTML output included, renders the children alone. The block takes only `tag`, `attributes` and `events`, and needs the `tag`; styling extensions give the wrapper no class, so a class goes in its `attributes`, and it takes no `style`. |
 | `attributes` | an element's `extensions.react`, `.vue` or `.svelte` block | Merges into the node's attributes per key in that target, the override winning. A key set to `null` removes the node's attribute of that name there alone. |

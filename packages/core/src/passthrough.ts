@@ -4,9 +4,9 @@ import type {
   ElementNode,
   PropDefinition,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { staticTagOf } from './dynamic-tag';
+import { staticTagOf } from "./dynamic-tag";
 
 /**
  * Prop names the passthrough surface contract reserves. A component with a
@@ -18,11 +18,11 @@ import { staticTagOf } from './dynamic-tag';
  * all of them stays coherent.
  */
 export const RESERVED_PASSTHROUGH_PROPS: readonly string[] = [
-  'class',
-  'className',
-  'style',
-  'ref',
-  'element',
+  "class",
+  "className",
+  "style",
+  "ref",
+  "element",
 ];
 
 /**
@@ -40,14 +40,14 @@ export const RESERVED_PASSTHROUGH_PROPS: readonly string[] = [
  * authoritative.
  */
 export function passthroughNodeOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): ElementNode | undefined {
-  const rendered = children.filter((node) => node.type !== 'comment');
+  const rendered = children.filter((node) => node.type !== "comment");
   if (rendered.length !== 1) {
     return undefined;
   }
   const root = rendered[0];
-  if (root.type === 'element' && root.passthrough === true) {
+  if (root.type === "element" && root.passthrough === true) {
     return root;
   }
   return conditionalPassthroughOf(children)?.element;
@@ -69,7 +69,7 @@ export interface ConditionalPassthrough {
 
 /** The nodes a list renders, leaving out comments. */
 function renderedOf(nodes: readonly TemplateNode[]): TemplateNode[] {
-  return nodes.filter((node) => node.type !== 'comment');
+  return nodes.filter((node) => node.type !== "comment");
 }
 
 /**
@@ -101,23 +101,23 @@ function renderedOf(nodes: readonly TemplateNode[]): TemplateNode[] {
  * // { conditional: { type: 'conditional', ... }, element: { tag: 'div', ... } }
  */
 export function conditionalPassthroughOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): ConditionalPassthrough | undefined {
   const rendered = renderedOf(children);
   if (rendered.length !== 1) {
     return undefined;
   }
   const root = rendered[0];
-  if (root.type !== 'conditional' || root.conditions.length > 2) {
+  if (root.type !== "conditional" || root.conditions.length > 2) {
     return undefined;
   }
   const [first, second] = root.conditions;
-  if (first === undefined || first.statement !== 'if') {
+  if (first === undefined || first.statement !== "if") {
     return undefined;
   }
   if (
     second !== undefined &&
-    (second.statement !== 'else' || renderedOf(second.children).length > 0)
+    (second.statement !== "else" || renderedOf(second.children).length > 0)
   ) {
     return undefined;
   }
@@ -126,7 +126,7 @@ export function conditionalPassthroughOf(
     return undefined;
   }
   const element = branchRendered[0];
-  if (element.type !== 'element' || element.passthrough !== true) {
+  if (element.type !== "element" || element.passthrough !== true) {
     return undefined;
   }
   return { conditional: root, element };
@@ -169,27 +169,27 @@ export interface DiscriminatedSurface {
  * the authoring error.
  */
 export function discriminatedSurfaceOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): DiscriminatedSurface | undefined {
-  const rendered = children.filter((node) => node.type !== 'comment');
+  const rendered = children.filter((node) => node.type !== "comment");
   if (rendered.length !== 1) {
     return undefined;
   }
   const root = rendered[0];
-  if (root.type !== 'conditional' || root.conditions.length < 2) {
+  if (root.type !== "conditional" || root.conditions.length < 2) {
     return undefined;
   }
 
   const branches: DiscriminatedSurfaceBranch[] = [];
   for (const branch of root.conditions) {
     const branchRendered = branch.children.filter(
-      (node) => node.type !== 'comment'
+      (node) => node.type !== "comment",
     );
     if (branchRendered.length !== 1) {
       return undefined;
     }
     const element = branchRendered[0];
-    if (element.type !== 'element' || element.passthrough !== true) {
+    if (element.type !== "element" || element.passthrough !== true) {
       return undefined;
     }
     branches.push({ branch, element, tag: staticTagOf(element.tag) });
@@ -215,7 +215,7 @@ export interface Discriminant {
   /** The prop the condition reads. */
   name: string;
   /** How the condition picks its branch. */
-  kind: 'literal' | 'presence';
+  kind: "literal" | "presence";
 }
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
@@ -234,29 +234,29 @@ export function unionMembersOf(type: string): string[] {
   const members: string[] = [];
   let depth = 0;
   let quote: string | undefined;
-  let current = '';
+  let current = "";
   for (const character of type) {
     if (quote !== undefined) {
       current += character;
       if (character === quote) quote = undefined;
       continue;
     }
-    if (character === "'" || character === '"' || character === '`') {
+    if (character === "'" || character === '"' || character === "`") {
       quote = character;
-    } else if ('([{<'.includes(character)) {
+    } else if ("([{<".includes(character)) {
       depth += 1;
-    } else if (')]}>'.includes(character) && depth > 0) {
+    } else if (")]}>".includes(character) && depth > 0) {
       depth -= 1;
-    } else if (character === '|' && depth === 0) {
+    } else if (character === "|" && depth === 0) {
       members.push(current.trim());
-      current = '';
+      current = "";
       continue;
     }
     current += character;
   }
   members.push(current.trim());
   return members
-    .filter((member) => member !== '')
+    .filter((member) => member !== "")
     .flatMap((member) => {
       const inner = parenthesisedInner(member);
       return inner === undefined ? [member] : unionMembersOf(inner);
@@ -266,7 +266,7 @@ export function unionMembersOf(type: string): string[] {
 /** The inside of a member wrapped whole in one pair of parentheses, or
  *  `undefined` when its first parenthesis closes before its end (`(a) => b`). */
 function parenthesisedInner(member: string): string | undefined {
-  if (!member.startsWith('(') || !member.endsWith(')')) return undefined;
+  if (!member.startsWith("(") || !member.endsWith(")")) return undefined;
   let depth = 0;
   let quote: string | undefined;
   for (let i = 0; i < member.length; i++) {
@@ -275,11 +275,11 @@ function parenthesisedInner(member: string): string | undefined {
       if (character === quote) quote = undefined;
       continue;
     }
-    if (character === "'" || character === '"' || character === '`') {
+    if (character === "'" || character === '"' || character === "`") {
       quote = character;
-    } else if (character === '(') {
+    } else if (character === "(") {
       depth += 1;
-    } else if (character === ')') {
+    } else if (character === ")") {
       depth -= 1;
       if (depth === 0 && i < member.length - 1) return undefined;
     }
@@ -290,7 +290,7 @@ function parenthesisedInner(member: string): string | undefined {
 /** A type member that is always truthy: `true`, a non-empty string literal,
  *  a non-zero number literal. */
 function isTruthyLiteral(member: string): boolean {
-  if (member === 'true') return true;
+  if (member === "true") return true;
   if (/^(['"])(.+)\1$/.test(member)) return true;
   if (/^`[^`$]+`$/.test(member)) return true;
   return /^-?\d+(\.\d+)?$/.test(member) && Number(member) !== 0;
@@ -336,7 +336,7 @@ export function isFalsyLiteralType(type: string): boolean {
  */
 export function hasBooleanMember(type: string): boolean {
   return unionMembersOf(type).some(
-    (member) => member === 'boolean' || member === 'true' || member === 'false'
+    (member) => member === "boolean" || member === "true" || member === "false",
   );
 }
 
@@ -359,22 +359,22 @@ export function hasBooleanMember(type: string): boolean {
  * // { name: 'href', kind: 'presence' }
  */
 export function discriminantOf(
-  branch: ConditionalBranch
+  branch: ConditionalBranch,
 ): Discriminant | undefined {
-  if (branch.statement === 'else') {
+  if (branch.statement === "else") {
     return undefined;
   }
-  const condition = (branch.condition ?? '').trim();
+  const condition = (branch.condition ?? "").trim();
   const presence = PRESENCE_CONDITION.exec(condition);
   if (presence !== null) {
-    return { name: presence[1], kind: 'presence' };
+    return { name: presence[1], kind: "presence" };
   }
   if (!IDENTIFIER.test(condition)) {
     return undefined;
   }
   const type = branch.props?.[condition]?.type;
   return type !== undefined && isTruthyLiteralType(type)
-    ? { name: condition, kind: 'literal' }
+    ? { name: condition, kind: "literal" }
     : undefined;
 }
 
@@ -399,7 +399,7 @@ export function discriminantOf(
  */
 export function flattenDiscriminatedProps(
   sharedProps: Record<string, PropDefinition>,
-  branchProps: ReadonlyArray<Record<string, PropDefinition>>
+  branchProps: ReadonlyArray<Record<string, PropDefinition>>,
 ): Record<string, PropDefinition> {
   const merged: Record<string, PropDefinition> = { ...sharedProps };
 
@@ -435,13 +435,13 @@ export function flattenDiscriminatedProps(
   const branchCount = branchProps.length;
   for (const [name, entry] of accumulated) {
     merged[name] = {
-      type: entry.types.join(' | '),
+      type: entry.types.join(" | "),
       required:
         entry.appearances === branchCount &&
         entry.requiredCount === branchCount,
       ...agreedDescription(entry.definitions),
-      ...agreed(entry.definitions, 'default'),
-      ...agreed(entry.definitions, 'documentedDefault'),
+      ...agreed(entry.definitions, "default"),
+      ...agreed(entry.definitions, "documentedDefault"),
     };
   }
   return merged;
@@ -452,13 +452,13 @@ export function flattenDiscriminatedProps(
  *  those typing it `undefined`; none when they differ. A branch leaving the
  *  description out does not object. */
 function agreedDescription(
-  definitions: PropDefinition[]
-): Partial<Pick<PropDefinition, 'description'>> {
+  definitions: PropDefinition[],
+): Partial<Pick<PropDefinition, "description">> {
   const described = definitions.filter(
-    (definition) => definition.description !== undefined
+    (definition) => definition.description !== undefined,
   );
   const valued = described.filter(
-    (definition) => definition.type.trim() !== 'undefined'
+    (definition) => definition.type.trim() !== "undefined",
   );
   const speaking = valued.length > 0 ? valued : described;
   if (speaking.length === 0) return {};
@@ -470,14 +470,14 @@ function agreedDescription(
 
 /** A field every branch's definition of a prop gives alike, as one entry to
  *  spread, or none when a branch leaves it out or they differ. */
-function agreed<Key extends 'description' | 'default' | 'documentedDefault'>(
+function agreed<Key extends "description" | "default" | "documentedDefault">(
   definitions: PropDefinition[],
-  key: Key
+  key: Key,
 ): Partial<Pick<PropDefinition, Key>> {
   const first = definitions[0][key];
   if (first === undefined) return {};
   const same = definitions.every(
-    (definition) => JSON.stringify(definition[key]) === JSON.stringify(first)
+    (definition) => JSON.stringify(definition[key]) === JSON.stringify(first),
   );
   return same ? ({ [key]: first } as Partial<Pick<PropDefinition, Key>>) : {};
 }

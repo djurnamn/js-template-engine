@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/types",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Template format for the JS Template Engine: TypeScript types and JSON Schema for data-defined component templates",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -23,7 +23,8 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.type-check.json"
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
   },
   "repository": {
     "type": "git",

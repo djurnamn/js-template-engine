@@ -1,18 +1,18 @@
-import { visitElements } from '@js-template-engine/core';
+import { visitElements } from "@js-template-engine/core";
 import {
   latestValueName,
   ownSetterName,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   ReservedName,
   ReservedNameContext,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 import {
   INDETERMINATE_REF_NAME,
   INDETERMINATE_REFS_NAME,
   setsIndeterminateThroughRef,
-} from './refs';
+} from "./refs";
 
 /**
  * The names a React component declares itself in its scope, whatever the
@@ -21,44 +21,53 @@ import {
  * passthrough surface.
  */
 const COMPONENT_NAMES: readonly ReservedName[] = [
-  { name: 'props', description: "React's component parameter" },
-  { name: 'componentStyles', description: "React's in-file stylesheet" },
-  { name: 'useBem', description: "React's BEM runtime import" },
-  { name: 'Fragment', description: "React's fragment import" },
-  { name: 'routedRest', description: "React's routed attributes" },
-  { name: 'surfaceProperties', description: "React's undeclared props" },
+  { name: "props", description: "React's component parameter" },
+  { name: "componentStyles", description: "React's in-file stylesheet" },
+  { name: "useBem", description: "React's BEM runtime import" },
+  {
+    name: "Fragment",
+    description: "React's fragment import",
+    importedFrom: "react",
+  },
+  { name: "routedRest", description: "React's routed attributes" },
+  { name: "surfaceProperties", description: "React's undeclared props" },
 ];
 
 /** The hooks a React component with declared ids imports. */
 const ID_NAMES: readonly ReservedName[] = [
   {
-    name: 'useId',
+    name: "useId",
     description: "the import React's and Vue's ids use",
-    when: 'ids',
+    when: "ids",
+    importedFrom: "react",
   },
   {
-    name: 'useState',
+    name: "useState",
     description: "React's import for two-way values",
-    when: 'ids',
+    when: "ids",
+    importedFrom: "react",
   },
   {
-    name: 'useRef',
+    name: "useRef",
     description: "React's import for two-way values",
-    when: 'ids',
+    when: "ids",
+    importedFrom: "react",
   },
 ];
 
 /** The hooks a React component with two-way props imports. */
 const TWO_WAY_NAMES: readonly ReservedName[] = [
   {
-    name: 'useState',
+    name: "useState",
     description: "React's import for the two-way props",
-    when: 'twoWay',
+    when: "twoWay",
+    importedFrom: "react",
   },
   {
-    name: 'useRef',
+    name: "useRef",
     description: "React's import for the two-way props",
-    when: 'twoWay',
+    when: "twoWay",
+    importedFrom: "react",
   },
 ];
 
@@ -82,7 +91,9 @@ const INDETERMINATE_NAMES: readonly ReservedName[] = [
  * the `indeterminate` ref helper's where an input sets one through it, those its
  * declared ids and two-way props import, and each copy-form two-way prop's
  * state setter (`setOwn<Prop>`) and latest-value ref (`latest<Prop>`); a
- * relayed prop holds no state and declares neither.
+ * relayed prop holds no state and declares neither. Each name imported from
+ * `react` names its module (`importedFrom`): the component's one `react`
+ * import leaves out what an authored `react` import binds already.
  *
  * @param context - The template and its two-way props.
  * @returns The reserved names.
@@ -91,7 +102,7 @@ const INDETERMINATE_NAMES: readonly ReservedName[] = [
  * // [..., { name: 'setOwnPressed', ... }, { name: 'latestPressed', ... }]
  */
 export function reactReservedNames(
-  context: ReservedNameContext
+  context: ReservedNameContext,
 ): ReservedName[] {
   const names: ReservedName[] = [
     ...COMPONENT_NAMES,
@@ -115,17 +126,17 @@ export function reactReservedNames(
       {
         name: ownSetterName(local),
         description: `React's setter of the own copy of '${name}'`,
-        when: 'twoWay',
+        when: "twoWay",
         readable: false,
         path: `props.${name}`,
       },
       {
         name: latestValueName(local),
         description: `React's ref holding the latest '${name}'`,
-        when: 'twoWay',
+        when: "twoWay",
         readable: false,
         path: `props.${name}`,
-      }
+      },
     );
   }
   return names;

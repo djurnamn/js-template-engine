@@ -1,4 +1,4 @@
-import type { PropDefinition } from '@js-template-engine/types';
+import type { PropDefinition } from "@js-template-engine/types";
 
 /**
  * A TSDoc comment holding a description, as a target writes it above a
@@ -18,26 +18,26 @@ import type { PropDefinition } from '@js-template-engine/types';
 export function documentationComment(
   description: string | undefined,
   indentation: string,
-  serializedDefault?: string
+  serializedDefault?: string,
 ): string[] {
   const trimmed = description?.trim();
-  if (trimmed === undefined || trimmed === '') {
+  if (trimmed === undefined || trimmed === "") {
     return [];
   }
-  const escape = (text: string): string => text.replace(/\*\//g, '*\\/');
+  const escape = (text: string): string => text.replace(/\*\//g, "*\\/");
   const text = escape(trimmed)
-    .split('\n')
+    .split("\n")
     .map((line) => line.trimEnd());
   if (serializedDefault === undefined && text.length === 1) {
     return [`${indentation}/** ${text[0]} */`];
   }
   const body = text.map((line) =>
-    line === '' ? `${indentation} *` : `${indentation} * ${line}`
+    line === "" ? `${indentation} *` : `${indentation} * ${line}`,
   );
   if (serializedDefault !== undefined) {
     body.push(
       `${indentation} *`,
-      `${indentation} * @defaultValue \`${escape(serializedDefault)}\``
+      `${indentation} * @defaultValue \`${escape(serializedDefault)}\``,
     );
   }
   return [`${indentation}/**`, ...body, `${indentation} */`];
@@ -65,11 +65,11 @@ export function documentationComment(
 export function propDocumentation(
   definition: PropDefinition,
   indentation: string,
-  serializedDefault?: string
+  serializedDefault?: string,
 ): string[] {
   return documentationComment(
     definition.description,
     indentation,
-    serializedDefault ?? definition.documentedDefault
+    serializedDefault ?? definition.documentedDefault,
   );
 }

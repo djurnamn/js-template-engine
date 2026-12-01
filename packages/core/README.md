@@ -129,6 +129,58 @@ no `kind`.
 takes the same values, adds a warning, and is removed in 3.0.0. Passing both
 with different values is an error.
 
+The stylesheet is written in CSS by default.
+`options.styling.nesting: 'native'`, an option of the built-in CSS language,
+writes it as native CSS nesting (`&:hover`, nested `@media`) instead of flat
+rules; it needs no compile step.
+
+Every other stylesheet language is an extension, passed in `extensions`
+like every other, and passing it selects its language:
+
+| Language | Extension | Package |
+|---|---|---|
+| SCSS | `sass()` | [`@js-template-engine/extension-sass`](../extension-sass) |
+| Less | `less()` | [`@js-template-engine/extension-less`](../extension-less) |
+| vanilla-extract | `vanillaExtract()` | [`@js-template-engine/extension-vanilla-extract`](../extension-vanilla-extract) |
+
+<!-- example: core-language-extension -->
+```ts
+process(template, {
+  extensions: [react(), sass({ loadPaths: ['styles'] })],
+  styling: { placement: 'separate-file' },
+});
+// files: Button.tsx, Button.scss
+```
+
+SCSS and Less are nested blocks in a `.scss` or `.less` file for your own
+build, so the react and html targets take them only under `separate-file`.
+`styling.language` names the language: `'css'`, or the language of the
+extension passed, where it can be left unset; any other value is a
+processing error, as is more than one such extension in a call.
+
+`styling.language: 'scss'` is also accepted with no extension passed, with
+`styling.loadPaths` and `styling.sassImporters`. The engine hands them to
+`@js-template-engine/extension-sass`, which this package depends on for
+that, and the output is what passing `sass({ loadPaths, importers })`
+gives.
+
+An at-rule key of a style object is carried whatever its name: a block when
+its value is an object, a statement when it is `true`. An extension can
+claim an at-rule's name. The Sass extension claims `@include`: under SCSS
+the key is written where it stands, and under every other language the
+extension resolves it to CSS before the stylesheet is written.
+
+A class scope is an extension too. `cssModules()` from
+[`@js-template-engine/extension-css-modules`](../extension-css-modules)
+writes CSS Modules with a target extension: the stylesheet is
+`<Name>.module.css` (or `.module.scss`, `.module.less`), and the component
+reads each class the stylesheet defines from it (`styles['button']` on
+react and svelte, `$style['button']` on vue), while every other class stays
+a plain string. React and Svelte take it under `separate-file`, Vue under
+`in-file` too; the html target, which has no build step to resolve a
+module, the `inline` placement and `stylesheetLink: 'none'` are processing
+errors beside it.
+
 The `scripting` option is deprecated and has no effect: no output contains a
 script for it to place. Passing it adds a warning, and it is removed in 3.0.0.
 
@@ -142,6 +194,31 @@ process(template, {
   styling: { placement: 'separate-file', stylesheetLink: 'none' },
 });
 ```
+
+`styling.precedingStylesheets` lists stylesheets the component links ahead
+of its own, in order, such as a kit's base stylesheet and the sheet of a
+component whose classes it carries. Each is linked in the form the target
+links its own stylesheet - an import on react and svelte, a `<style src>`
+block on vue, a `<link>` in the run opening the html page - with the
+component's own link last. The list applies under every placement, so an
+`in-file` component links the sheets ahead of its style block, and passing a
+non-empty list beside `stylesheetLink: 'none'` is a processing error:
+
+<!-- example: core-preceding-stylesheets -->
+```ts
+process(template, {
+  styling: {
+    placement: 'separate-file',
+    precedingStylesheets: ['../styles/base.css', './Table.css'],
+  },
+});
+```
+
+A template names the components whose stylesheets its classes come from in
+`stylesheetDependencies`, such as a table cell that carries its table's
+classes and has no rules of its own. Rendering ignores the list, and
+validation rejects an entry that is empty, the component's own name, or
+listed twice; a kit build reads it to fill `precedingStylesheets`.
 
 ## Cascade layers
 
@@ -162,7 +239,7 @@ process(template, {
 stylesheet: cascade-layer order is fixed by first declaration, and a
 per-component stylesheet may be the first thing a consumer loads. The layer
 applies under every stylesheet placement wherever rules reach a stylesheet; inline
-`style="..."` declarations carry none. Under `styling.language: 'scss'` the
+`style="..."` declarations carry none. Under the `scss` language the
 component-level preamble's `@use` and `@forward` loads stay above the layer
 block, where sass requires them, and the order is stated through a
 generated module instead of in the styles: `_layer-order.scss`, emitted
@@ -225,12 +302,99 @@ Target extensions implement the `TargetExtension` interface exported from
 this package (`kind: 'target'`) and take over rendering entirely; the core
 stays free of framework knowledge. A target extension that declares a
 stylesheet placement it cannot produce lists it in `unsupportedPlacements`.
+
+A stylesheet language extension implements `StylesheetLanguageExtension`
+(`kind: 'stylesheet-language'`), and a class scope extension
+`ClassScopeExtension` (`kind: 'class-scope'`). Their contracts are types of
+`@js-template-engine/types`:
+
+- A `StylesheetWriter` names the language and its file extension, and
+  writes a component's stylesheet from the rule list the engine holds: each
+  node's selector with its style object, the component-level style and the
+  cascade layer. `write(stylesheet, tools)` receives the engine's own
+  serializers as `tools`: one rule as flat CSS, one rule as nested blocks
+  for a dialect the writer describes, and the assembly of a stylesheet of
+  text. A writer whose language is not CSS text reads the same rules as a
+  tree with `flattenStylesheet`, exported from the emitter entry beside
+  `parseStylesheet`, `splitSelectorList`, `stylesheetClassNames`,
+  `stylesheetNames`, `unescapeCssIdentifier`, `propertiesInteract`,
+  `classesCarriedTogether`, `conditionsAreExclusive` and `readCondition`.
+- A `ClassScope` names its stylesheet file, says how a class is looked up,
+  and lists the links it can be read through: an import the script binds a
+  name to, or a style block that takes a scope attribute.
+- Any extension can claim at-rule keys of a style object with `atRules`:
+  the names it owns and a `resolve` that turns the styles holding them into
+  CSS for a writer that does not pass the names through.
+
+A target declares the links to a stylesheet it writes beside the plain one,
+and the placements it writes each under, in `stylesheetLinks`
+(`{ binding: ['separate-file'] }`, and each scoped style block by name
+with its attribute and binding). A class scope is read through the first of
+its links the target declares; a scope none of whose links it declares, and
+a placement outside the link's list, are a processing error naming the
+target.
+`@js-template-engine/core/emitter` gives a target the scope as a
+description it reads without naming a scope: `resolveClassScope` returns the
+stylesheet's file name and specifier, the kind of link, the import's form
+and binding (`importStatement` writes it), the attribute and binding of a
+scoped style block, the classes the component's own stylesheet defines, and
+a `reference` that turns a class into its lookup expression, which
+`classListExpression` and `classRuns` join with the plain classes. The
+build's resolved `options.styling` carries the `writer` and the `classScope`
+these functions take. A target whose framework scopes the stylesheet it
+writes for a component, and reads `:global(...)` in it, declares
+`scopesStylesheet(component, placement)`; everywhere else, under the global
+class scope, a `:global(...)` or `:local(...)` wrapper in a style key is
+written as its content. One
+whose in-document style blocks are compiled in the language their `lang`
+attribute names, as Vue's and Svelte's are, declares
+`compilesInDocumentStyles`, and takes a language that needs a compile step
+under every placement.
 `FrameworkExtension`, `isFrameworkExtension`, `kind: 'framework'` and
 `unsupportedStrategies.styling` are deprecated aliases, accepted until 3.0.0. Beside the keys it reads (`overrideKeys`), an extension
 may declare the names its output generates (`reservedNames`), the override
 blocks of the shared shape it nests inside its component override
 (`overrideBlocks`), and a check of its own (`validateOverrides`) whose
 violations validation reports with its own.
+
+### Naming conventions
+
+A node's `naming` says what it is: its `component`, its `part`, and the
+`modifiers` and `states` it carries. A naming extension writes that as
+classes, and `createNamingExtension` builds one from a convention: a key
+map (`NamingKeys`) saying which key the convention's own block sits under
+in `extensions` and which key of that block spells which part, and four
+functions, one per part.
+
+```text
+createNamingExtension(
+  { key: 'dashed', component: 'name', part: 'piece', modifiers: 'modifiers' },
+  {
+    component: (name) => name.toLowerCase(),
+    part: (componentClass, part) => `${componentClass}-${part}`,
+    modifier: (baseClass, modifier) => `${baseClass}-${modifier}`,
+    state: (baseClass, state) => `${baseClass}-${state}`,
+    stateIncludesBase: true,
+  },
+  { root: 'named-components', sources: [] }
+)
+```
+
+The engine resolves which component a node belongs to (the template's name,
+or the nearest `naming.component` above it), names a component's root
+element, and takes each part from the convention's own key, then `naming`,
+then another convention's key, telling the convention which as each
+function's last argument (`'own-key'`, `'naming'`, `'other-key'`). The
+engine itself knows no convention. Another convention's block is read
+where that convention's extension is in the same build, or where its key
+map is given in `sources`; otherwise it is inert, as any block of an
+extension outside the build is. In a component with no `naming` object, a
+node written in the convention's own keys reads exactly as those keys say:
+no root is named for it, and the template's name is no default. `splitWords`, `resolveCasing`, `resolveCasings`
+and `applyCasing` split a name into words and write it in kebab, snake,
+camel or pascal case, as the first-party conventions do.
+[`@js-template-engine/extension-suit`](../extension-suit#writing-a-convention-of-your-own)
+walks through a convention of your own.
 
 ### The emitter toolkit
 

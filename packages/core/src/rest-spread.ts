@@ -3,18 +3,18 @@ import type {
   ElementNode,
   NestedStyleObject,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { mergeAttributeOverride } from './attribute-overrides';
-import { nodeSpreads, wholeStyleExpression } from './expression-binding';
-import type { TargetExtension } from './extension';
+import { mergeAttributeOverride } from "./attribute-overrides";
+import { nodeSpreads, wholeStyleExpression } from "./expression-binding";
+import type { TargetExtension } from "./extension";
 import {
   hasExpressionProperties,
   hasNestedSelectors,
   hasPlainProperties,
-} from './html/targeting';
-import type { NormalizedComponent } from './normalize';
-import { visitElements } from './traverse';
+} from "./html/targeting";
+import { classExpressions, type NormalizedComponent } from "./normalize";
+import { visitElements } from "./traverse";
 
 /** Whether an attribute value is present: not absent, empty or `[]`. */
 function hasValue(value: unknown): boolean {
@@ -22,7 +22,7 @@ function hasValue(value: unknown): boolean {
     value !== undefined &&
     value !== null &&
     !(Array.isArray(value) && value.length === 0) &&
-    value !== ''
+    value !== ""
   );
 }
 
@@ -32,7 +32,7 @@ function hasOwnClass(element: ElementNode): boolean {
   return (
     hasValue(element.attributes?.class) ||
     (element.conditionalAttributes ?? []).some((entry) =>
-      hasValue(entry.attributes.class)
+      hasValue(entry.attributes.class),
     )
   );
 }
@@ -48,9 +48,9 @@ function hasOwnClass(element: ElementNode): boolean {
 function replacesConsumerStyle(
   style: unknown,
   placement: string,
-  styleDirectives: boolean
+  styleDirectives: boolean,
 ): boolean {
-  if (typeof style !== 'object' || style === null || Array.isArray(style)) {
+  if (typeof style !== "object" || style === null || Array.isArray(style)) {
     return hasValue(style);
   }
   const object = style as NestedStyleObject;
@@ -58,7 +58,7 @@ function replacesConsumerStyle(
     return true;
   }
   if (
-    placement === 'inline' &&
+    placement === "inline" &&
     !hasNestedSelectors(object) &&
     hasPlainProperties(object)
   ) {
@@ -85,16 +85,16 @@ function replacesConsumerStyle(
  */
 export function readsRest(value: unknown, key: string): boolean {
   const reference = new RegExp(
-    `(?:(?<![\\w$.])|(?<=\\.\\.\\.\\s*))rest\\s*(?:\\??\\.\\s*${key}\\b|(?:\\?\\.)?\\[\\s*['"]${key}['"]\\s*\\])`
+    `(?:(?<![\\w$.])|(?<=\\.\\.\\.\\s*))rest\\s*(?:\\??\\.\\s*${key}\\b|(?:\\?\\.)?\\[\\s*['"]${key}['"]\\s*\\])`,
   );
   const visit = (entry: unknown): boolean => {
     if (Array.isArray(entry)) {
       return entry.some(visit);
     }
-    if (typeof entry === 'object' && entry !== null) {
+    if (typeof entry === "object" && entry !== null) {
       return Object.values(entry).some(visit);
     }
-    return typeof entry === 'string' && reference.test(entry);
+    return typeof entry === "string" && reference.test(entry);
   };
   return visit(value);
 }
@@ -110,12 +110,46 @@ function mergesRestClass(value: unknown): boolean {
     if (Array.isArray(entry)) {
       return entry.some(visit);
     }
-    if (typeof entry === 'object' && entry !== null) {
+    if (typeof entry === "object" && entry !== null) {
       return Object.values(entry).some(visit);
     }
-    return typeof entry === 'string' && call.test(entry);
+    return typeof entry === "string" && call.test(entry);
   };
   return visit(value);
+}
+
+/**
+ * Whether a node spreads the consumer's attributes without their class,
+ * `withoutClass(rest)`, beside an expression entry of its class reading that
+ * class, `consumerClass(rest)`. The node takes the consumer's class into its
+ * own class list, and the consumer's style, which the spread still carries,
+ * merges after the node's own style, so the consumer's wins and the template
+ * needs no style of its own reading `rest.style`. A target merges it as it
+ * merges a style reading `rest.style` on a node spreading exactly `rest`.
+ *
+ * @param attributes - The node's attributes as the target renders them, its
+ *   override merged.
+ * @returns `true` when one of the node's spreads is exactly
+ *   `withoutClass(rest)` and one of its class's expression entries is
+ *   exactly `consumerClass(rest)`.
+ *
+ * @example
+ * mergesConsumerStyle({
+ *   $spread: { $expression: 'withoutClass(rest)' },
+ *   class: ['menu', { $expression: 'consumerClass(rest)' }],
+ * }); // true
+ */
+export function mergesConsumerStyle(
+  attributes: ElementNode["attributes"],
+): boolean {
+  return (
+    nodeSpreads(attributes).some((spread) =>
+      /^withoutClass\s*\(\s*rest\s*\)$/.test(spread),
+    ) &&
+    classExpressions(attributes?.class).some((entry) =>
+      /^consumerClass\s*\(\s*rest\s*\)$/.test(entry),
+    )
+  );
 }
 
 /**
@@ -135,15 +169,15 @@ function mergesRestClass(value: unknown): boolean {
  */
 export function literalMembersWithoutRest(
   expression: string,
-  key: string
+  key: string,
 ): string[] | undefined {
   const text = expression.trim();
-  if (!text.startsWith('{') || !text.endsWith('}')) {
+  if (!text.startsWith("{") || !text.endsWith("}")) {
     return undefined;
   }
   const depths = bracketDepths(text);
   const closing = depths.findIndex(
-    (depth, index) => index > 0 && depth === 0 && text[index] === '}'
+    (depth, index) => index > 0 && depth === 0 && text[index] === "}",
   );
   if (closing !== text.length - 1) {
     return undefined;
@@ -151,23 +185,23 @@ export function literalMembersWithoutRest(
   const members: string[] = [];
   let start = 1;
   for (let i = 1; i < closing; i += 1) {
-    if (text[i] === ',' && depths[i] === 1) {
+    if (text[i] === "," && depths[i] === 1) {
       members.push(text.slice(start, i).trim());
       start = i + 1;
     }
   }
   members.push(text.slice(start, closing).trim());
   const spread = new RegExp(
-    `^\\.\\.\\.\\s*rest\\s*(?:\\??\\.\\s*${key}|(?:\\?\\.)?\\[\\s*['"]${key}['"]\\s*\\])$`
+    `^\\.\\.\\.\\s*rest\\s*(?:\\??\\.\\s*${key}|(?:\\?\\.)?\\[\\s*['"]${key}['"]\\s*\\])$`,
   );
-  const nonEmpty = members.filter((member) => member !== '');
+  const nonEmpty = members.filter((member) => member !== "");
   const kept = nonEmpty.filter((member) => !spread.test(member));
   return kept.length === nonEmpty.length ? undefined : kept;
 }
 
 /** The characters after which a `/` starts a regular expression literal
  *  rather than a division. */
-const REGEX_PRECEDERS = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));
+const REGEX_PRECEDERS = new Set("(,=:[!&|?{};+-*%<>~^".split(""));
 
 /** The keywords after which a `/` starts a regular expression literal. */
 const REGEX_PRECEDING_KEYWORDS =
@@ -188,25 +222,25 @@ function bracketDepths(text: string): number[] {
   };
   while (index < text.length) {
     const character = text[index];
-    if (character === "'" || character === '"' || character === '`') {
+    if (character === "'" || character === '"' || character === "`") {
       let cursor = index + 1;
       while (cursor < text.length && text[cursor] !== character) {
-        cursor += text[cursor] === '\\' ? 2 : 1;
+        cursor += text[cursor] === "\\" ? 2 : 1;
       }
       skipTo(cursor + 1);
       continue;
     }
-    if (text.startsWith('//', index)) {
-      const end = text.indexOf('\n', index);
+    if (text.startsWith("//", index)) {
+      const end = text.indexOf("\n", index);
       skipTo(end === -1 ? text.length : end);
       continue;
     }
-    if (text.startsWith('/*', index)) {
-      const end = text.indexOf('*/', index + 2);
+    if (text.startsWith("/*", index)) {
+      const end = text.indexOf("*/", index + 2);
       skipTo(end === -1 ? text.length : end + 2);
       continue;
     }
-    if (character === '/') {
+    if (character === "/") {
       const before = text.slice(0, index).trimEnd();
       const previous = before[before.length - 1];
       if (
@@ -218,15 +252,15 @@ function bracketDepths(text: string): number[] {
         let inClass = false;
         while (cursor < text.length) {
           const inner = text[cursor];
-          if (inner === '\\') {
+          if (inner === "\\") {
             cursor += 2;
             continue;
           }
-          if (inner === '[') {
+          if (inner === "[") {
             inClass = true;
-          } else if (inner === ']') {
+          } else if (inner === "]") {
             inClass = false;
-          } else if (inner === '/' && !inClass) {
+          } else if (inner === "/" && !inClass) {
             break;
           }
           cursor += 1;
@@ -239,10 +273,10 @@ function bracketDepths(text: string): number[] {
         continue;
       }
     }
-    if ('([{'.includes(character)) {
+    if ("([{".includes(character)) {
       depths[index] = depth;
       depth += 1;
-    } else if (')]}'.includes(character)) {
+    } else if (")]}".includes(character)) {
       depth = Math.max(0, depth - 1);
       depths[index] = depth;
     } else {
@@ -256,7 +290,7 @@ function bracketDepths(text: string): number[] {
 /** The index of the first match of `pattern` at depth zero, outside literals. */
 function topLevelIndex(text: string, pattern: RegExp): number {
   const depths = bracketDepths(text);
-  const global = new RegExp(pattern.source, 'g');
+  const global = new RegExp(pattern.source, "g");
   for (
     let match = global.exec(text);
     match !== null;
@@ -282,10 +316,10 @@ function operandValues(operand: string): string[] {
       text = text.slice(0, cast).trim();
       continue;
     }
-    if (text.startsWith('(')) {
+    if (text.startsWith("(")) {
       const depths = bracketDepths(text);
       const close = depths.findIndex(
-        (depth, index) => index > 0 && depth === 0 && text[index] === ')'
+        (depth, index) => index > 0 && depth === 0 && text[index] === ")",
       );
       if (close === text.length - 1) {
         text = text.slice(1, -1).trim();
@@ -295,7 +329,7 @@ function operandValues(operand: string): string[] {
     break;
   }
   const question = topLevelIndex(text, /\?(?![?.])/);
-  if (question > 0 && text[question - 1] !== '?') {
+  if (question > 0 && text[question - 1] !== "?") {
     const rest = text.slice(question + 1);
     const colon = topLevelIndex(rest, /:/);
     if (colon >= 0) {
@@ -321,8 +355,8 @@ function operandAt(text: string, from: number, depths: number[]): string {
     const character = text[index];
     if (
       depths[index] !== -1 &&
-      ((depths[index] === depth && character === ',') ||
-        (depths[index] < depth && ')]}'.includes(character)))
+      ((depths[index] === depth && character === ",") ||
+        (depths[index] < depth && ")]}".includes(character)))
     ) {
       break;
     }
@@ -337,9 +371,9 @@ function objectOperands(text: string): string[] {
   const depths = bracketDepths(text);
   const operands: string[] = [];
   for (
-    let index = text.indexOf('...');
+    let index = text.indexOf("...");
     index !== -1;
-    index = text.indexOf('...', index + 3)
+    index = text.indexOf("...", index + 3)
   ) {
     if (depths[index] !== -1) {
       operands.push(operandAt(text, index + 3, depths));
@@ -356,11 +390,11 @@ function objectOperands(text: string): string[] {
       if (depths[index] === -1) {
         continue;
       }
-      if (depths[index] === depths[open] && text[index] === ')') {
+      if (depths[index] === depths[open] && text[index] === ")") {
         operands.push(text.slice(start, index));
         break;
       }
-      if (depths[index] === depths[open] + 1 && text[index] === ',') {
+      if (depths[index] === depths[open] + 1 && text[index] === ",") {
         operands.push(text.slice(start, index));
         start = index + 1;
       }
@@ -381,16 +415,16 @@ function spreadsRestStyle(value: unknown): boolean {
     /^rest\s*(?:\??\.\s*style|(?:\?\.)?\[\s*['"]style['"]\s*\])$/;
   const test = (text: string): boolean =>
     objectOperands(text).some((operand) =>
-      operandValues(operand).some((entry) => reference.test(entry))
+      operandValues(operand).some((entry) => reference.test(entry)),
     );
   const visit = (entry: unknown): boolean => {
     if (Array.isArray(entry)) {
       return entry.some(visit);
     }
-    if (typeof entry === 'object' && entry !== null) {
+    if (typeof entry === "object" && entry !== null) {
       return Object.values(entry).some(visit);
     }
-    return typeof entry === 'string' && test(entry);
+    return typeof entry === "string" && test(entry);
   };
   return visit(value);
 }
@@ -400,9 +434,11 @@ function spreadsRestStyle(value: unknown): boolean {
  * that also renders its own class or inline style: the authored value follows
  * the spread and replaces the consumer's class or style the spread carried. A
  * target that merges them (Vue) is never warned for, and neither is a node
- * whose override for the target sets the class from an expression reading
- * the consumer's (`rest.className` in React, `rest.class` in Svelte), or the
- * style from one reading `rest.style`. A style counts only where it renders
+ * whose own class has an expression entry reading the consumer's
+ * (`rest.className` in React, `rest.class` in Svelte, `consumerClass(rest)`
+ * in either), whose override for the target sets the class from such an
+ * expression, or whose override sets the style from one reading
+ * `rest.style`. A style counts only where it renders
  * inline: a static style bound for the stylesheet replaces nothing, and in a
  * target writing expression-valued properties as directives (Svelte) only
  * a whole-object expression or a static inline style does. Where `rest.style`
@@ -423,8 +459,8 @@ function spreadsRestStyle(value: unknown): boolean {
  */
 export function collectRestSpreadWarnings(
   component: NormalizedComponent,
-  target?: Pick<TargetExtension, 'key' | 'restClassAndStyle'>,
-  placement = 'in-file'
+  target?: Pick<TargetExtension, "key" | "restClassAndStyle">,
+  placement = "in-file",
 ): Warning[] {
   const keeping = target?.restClassAndStyle;
   if (component.rest === undefined) {
@@ -440,7 +476,7 @@ export function collectRestSpreadWarnings(
             element.extensions?.[target.key] as
               | { attributes?: AttributeOverrides }
               | undefined
-          )?.attributes
+          )?.attributes,
         );
   const warnings: Warning[] = [];
   // An override that removes the rest spread, with no element of the target
@@ -449,12 +485,12 @@ export function collectRestSpreadWarnings(
     let spreadsInTarget = false;
     const removedOn: string[] = [];
     visitElements(component.children, (element) => {
-      const own = nodeSpreads(element.attributes).includes('rest');
-      const inTarget = nodeSpreads(targetAttributes(element)).includes('rest');
+      const own = nodeSpreads(element.attributes).includes("rest");
+      const inTarget = nodeSpreads(targetAttributes(element)).includes("rest");
       spreadsInTarget ||= inTarget;
       if (own && !inTarget) {
         removedOn.push(
-          typeof element.tag === 'string' ? element.tag : element.tag.default
+          typeof element.tag === "string" ? element.tag : element.tag.default,
         );
       }
     });
@@ -468,11 +504,11 @@ export function collectRestSpreadWarnings(
       }
     }
   }
-  if (keeping === 'merged') {
+  if (keeping === "merged") {
     return warnings;
   }
   visitElements(component.children, (element) => {
-    if (!nodeSpreads(targetAttributes(element)).includes('rest')) {
+    if (!nodeSpreads(targetAttributes(element)).includes("rest")) {
       return;
     }
     const override =
@@ -484,7 +520,7 @@ export function collectRestSpreadWarnings(
               | undefined
           )?.attributes;
     const tag =
-      typeof element.tag === 'string' ? element.tag : element.tag.default;
+      typeof element.tag === "string" ? element.tag : element.tag.default;
     // Where `rest.style` is a string, a style override spreading it is a
     // warning of its own; the class is still checked.
     const brokenStyle =
@@ -502,55 +538,72 @@ export function collectRestSpreadWarnings(
     // The style the target renders: its override's, which replaces the
     // node's, or the node's own.
     const style =
-      override !== undefined && 'style' in override
+      override !== undefined && "style" in override
         ? override.style
         : element.attributes?.style;
-    // The class the target renders: its override's (React may spell it
-    // `className`), which replaces the node's, or the node's own.
-    // A `null` class removes the node's, so the target renders none.
-    // `className` is the class only where the target spells it so (React).
-    const classNameKey =
-      keeping?.classKey === 'className' ? override?.className : undefined;
+    // The class the target renders: its override's, under `class` or the
+    // key the target declares it spells the class with, which replaces the
+    // node's, or the node's own. A `null` class removes the node's, so the
+    // target renders none.
+    const spelledClass =
+      keeping?.classKey === undefined || keeping.classKey === "class"
+        ? undefined
+        : override?.[keeping.classKey];
     const overrideClass =
-      override?.class !== undefined ? override.class : classNameKey;
-    const own: Array<'class' | 'style'> = [];
+      override?.class !== undefined ? override.class : spelledClass;
+    const own: Array<"class" | "style"> = [];
     if (
       overrideClass !== undefined
         ? hasValue(overrideClass) ||
           (element.conditionalAttributes ?? []).some((entry) =>
-            hasValue(entry.attributes.class)
+            hasValue(entry.attributes.class),
           )
         : hasOwnClass(element)
     ) {
-      own.push('class');
+      own.push("class");
     }
     if (
       !brokenStyle &&
       replacesConsumerStyle(style, placement, keeping?.styleDirectives === true)
     ) {
-      own.push('style');
+      own.push("style");
     }
     const lost = own.filter((name) => {
+      // With no class override, the node's own class is what renders: an
+      // expression entry of it reading the consumer's class keeps that.
+      if (
+        name === "class" &&
+        keeping !== undefined &&
+        overrideClass === undefined
+      ) {
+        const expressions = classExpressions(element.attributes?.class);
+        return !(
+          mergesRestClass(expressions) ||
+          readsRest(expressions, keeping.classKey)
+        );
+      }
       if (keeping === undefined || override === undefined) {
         return true;
       }
-      if (name === 'class' && mergesRestClass(overrideClass)) {
+      if (name === "class" && mergesRestClass(overrideClass)) {
         return false;
       }
-      const key = name === 'class' ? keeping.classKey : 'style';
-      return !readsRest(name === 'class' ? overrideClass : override.style, key);
+      const key = name === "class" ? keeping.classKey : "style";
+      return !readsRest(name === "class" ? overrideClass : override.style, key);
     });
     for (const name of lost) {
       warnings.push({
         message:
           `<${tag}> spreads rest and also carries its own ${name}, which replaces the consumer's ` +
           `${name} carried in rest. Spread rest onto a passthrough component, which merges it, ` +
-          `merge the ${name} in a helper, or set the node's ${name} in this target's override ` +
-          `from an expression that reads the consumer's (${
-            name === 'class'
-              ? 'consumerClass(rest) from @scaffold-ui-kit/helpers/runtime, or rest.className in React, rest.class in Svelte'
-              : 'rest.style, a string in Svelte, where an array merges it last: [ownStyle, rest.style]'
-          }).`,
+          `merge the ${name} in a helper, or ${
+            name === "class"
+              ? "read the consumer's in an expression entry of the node's class, which keeps the classes " +
+                "styling extensions add, or in this target's class override, which replaces them " +
+                "(consumerClass(rest) from @scaffold-ui-kit/helpers/runtime, or rest.className in React, rest.class in Svelte)"
+              : "set the node's style in this target's override from an expression that reads the consumer's " +
+                "(rest.style, a string in Svelte, where an array merges it last: [ownStyle, rest.style])"
+          }.`,
       });
     }
   });

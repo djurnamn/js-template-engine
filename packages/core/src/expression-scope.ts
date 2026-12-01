@@ -15,7 +15,7 @@ export interface ExpressionToken {
    * The token's kind: `space` covers whitespace and comments, `regex` a
    * regular expression literal.
    */
-  kind: 'identifier' | 'string' | 'regex' | 'number' | 'punctuator' | 'space';
+  kind: "identifier" | "string" | "regex" | "number" | "punctuator" | "space";
   /** The token's source text. */
   text: string;
 }
@@ -33,34 +33,34 @@ export interface IdentifierReading {
 
 /** The modifiers a class member's name may follow. */
 const CLASS_MEMBER_MODIFIERS = new Set([
-  'static',
-  'readonly',
-  'public',
-  'private',
-  'protected',
-  'declare',
-  'override',
-  'abstract',
-  'accessor',
+  "static",
+  "readonly",
+  "public",
+  "private",
+  "protected",
+  "declare",
+  "override",
+  "abstract",
+  "accessor",
 ]);
 
-const MULTI_CHARACTER_PUNCTUATORS = ['...', '=>', '?.', '??'];
+const MULTI_CHARACTER_PUNCTUATORS = ["...", "=>", "?.", "??"];
 
 const CONTROL_KEYWORDS = new Set([
-  'if',
-  'for',
-  'while',
-  'switch',
-  'with',
-  'return',
-  'typeof',
-  'void',
-  'delete',
-  'await',
-  'new',
-  'in',
-  'of',
-  'instanceof',
+  "if",
+  "for",
+  "while",
+  "switch",
+  "with",
+  "return",
+  "typeof",
+  "void",
+  "delete",
+  "await",
+  "new",
+  "in",
+  "of",
+  "instanceof",
 ]);
 
 /**
@@ -68,20 +68,20 @@ const CONTROL_KEYWORDS = new Set([
  * operand being expected there.
  */
 const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return',
-  'typeof',
-  'case',
-  'do',
-  'else',
-  'in',
-  'of',
-  'new',
-  'delete',
-  'void',
-  'throw',
-  'instanceof',
-  'yield',
-  'await',
+  "return",
+  "typeof",
+  "case",
+  "do",
+  "else",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "instanceof",
+  "yield",
+  "await",
 ]);
 
 /**
@@ -94,7 +94,7 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
 function startsRegex(tokens: readonly ExpressionToken[]): boolean {
   const significant = (from: number): number => {
     let index = from;
-    while (index >= 0 && tokens[index].kind === 'space') {
+    while (index >= 0 && tokens[index].kind === "space") {
       index -= 1;
     }
     return index;
@@ -104,27 +104,27 @@ function startsRegex(tokens: readonly ExpressionToken[]): boolean {
   if (previous === undefined) {
     return true;
   }
-  if (previous.kind === 'punctuator') {
+  if (previous.kind === "punctuator") {
     if (
-      (previous.text === '+' || previous.text === '-') &&
+      (previous.text === "+" || previous.text === "-") &&
       tokens[last - 1]?.text === previous.text
     ) {
       // A postfix increment: `++` or `--` right after an operand.
       const operand = tokens[significant(last - 2)];
       if (
         operand !== undefined &&
-        ((operand.kind === 'identifier' &&
+        ((operand.kind === "identifier" &&
           !REGEX_PRECEDING_KEYWORDS.has(operand.text)) ||
-          operand.text === ')' ||
-          operand.text === ']')
+          operand.text === ")" ||
+          operand.text === "]")
       ) {
         return false;
       }
     }
-    return previous.text !== ')' && previous.text !== ']';
+    return previous.text !== ")" && previous.text !== "]";
   }
   return (
-    previous.kind === 'identifier' &&
+    previous.kind === "identifier" &&
     REGEX_PRECEDING_KEYWORDS.has(previous.text)
   );
 }
@@ -139,18 +139,18 @@ function regexEnd(expression: string, start: number): number | undefined {
   let inClass = false;
   while (index < expression.length) {
     const char = expression[index];
-    if (char === '\n' || char === '\r') {
+    if (char === "\n" || char === "\r") {
       return undefined;
     }
-    if (char === '\\') {
+    if (char === "\\") {
       index += 2;
       continue;
     }
-    if (char === '[') {
+    if (char === "[") {
       inClass = true;
-    } else if (char === ']') {
+    } else if (char === "]") {
       inClass = false;
-    } else if (char === '/' && !inClass) {
+    } else if (char === "/" && !inClass) {
       index += 1;
       while (index < expression.length && /[A-Za-z]/.test(expression[index])) {
         index += 1;
@@ -179,24 +179,24 @@ export function tokenizeExpression(expression: string): ExpressionToken[] {
     const start = index;
     const char = expression[index];
     if (
-      char === '/' &&
-      !expression.startsWith('//', index) &&
-      !expression.startsWith('/*', index) &&
+      char === "/" &&
+      !expression.startsWith("//", index) &&
+      !expression.startsWith("/*", index) &&
       startsRegex(tokens)
     ) {
       const end = regexEnd(expression, index);
       if (end !== undefined) {
         index = end;
-        tokens.push({ kind: 'regex', text: expression.slice(start, index) });
+        tokens.push({ kind: "regex", text: expression.slice(start, index) });
         continue;
       }
     }
-    if (char === "'" || char === '"' || char === '`') {
+    if (char === "'" || char === '"' || char === "`") {
       index += 1;
       while (index < length) {
         const inner = expression[index];
         index += 1;
-        if (inner === '\\') {
+        if (inner === "\\") {
           index += 1;
           continue;
         }
@@ -204,40 +204,40 @@ export function tokenizeExpression(expression: string): ExpressionToken[] {
           break;
         }
       }
-      tokens.push({ kind: 'string', text: expression.slice(start, index) });
+      tokens.push({ kind: "string", text: expression.slice(start, index) });
       continue;
     }
-    if (expression.startsWith('//', index)) {
-      const end = expression.indexOf('\n', index);
+    if (expression.startsWith("//", index)) {
+      const end = expression.indexOf("\n", index);
       index = end === -1 ? length : end;
-      tokens.push({ kind: 'space', text: expression.slice(start, index) });
+      tokens.push({ kind: "space", text: expression.slice(start, index) });
       continue;
     }
-    if (expression.startsWith('/*', index)) {
-      const end = expression.indexOf('*/', index + 2);
+    if (expression.startsWith("/*", index)) {
+      const end = expression.indexOf("*/", index + 2);
       index = end === -1 ? length : end + 2;
-      tokens.push({ kind: 'space', text: expression.slice(start, index) });
+      tokens.push({ kind: "space", text: expression.slice(start, index) });
       continue;
     }
     if (/\s/.test(char)) {
       while (index < length && /\s/.test(expression[index])) {
         index += 1;
       }
-      tokens.push({ kind: 'space', text: expression.slice(start, index) });
+      tokens.push({ kind: "space", text: expression.slice(start, index) });
       continue;
     }
     if (/[A-Za-z_$]/.test(char)) {
       while (index < length && /[\w$]/.test(expression[index])) {
         index += 1;
       }
-      tokens.push({ kind: 'identifier', text: expression.slice(start, index) });
+      tokens.push({ kind: "identifier", text: expression.slice(start, index) });
       continue;
     }
     if (/\d/.test(char)) {
       while (index < length && /[\w.]/.test(expression[index])) {
         index += 1;
       }
-      tokens.push({ kind: 'number', text: expression.slice(start, index) });
+      tokens.push({ kind: "number", text: expression.slice(start, index) });
       continue;
     }
     const punctuator =
@@ -245,10 +245,10 @@ export function tokenizeExpression(expression: string): ExpressionToken[] {
         (candidate) =>
           expression.startsWith(candidate, index) &&
           // `a ?.5 : b` is a conditional, not optional chaining.
-          !(candidate === '?.' && /\d/.test(expression[index + 2] ?? ''))
+          !(candidate === "?." && /\d/.test(expression[index + 2] ?? "")),
       ) ?? char;
     index += punctuator.length;
-    tokens.push({ kind: 'punctuator', text: punctuator });
+    tokens.push({ kind: "punctuator", text: punctuator });
   }
   return tokens;
 }
@@ -279,26 +279,26 @@ interface Scope {
  * // `options` is free; both `option`s are bound by the parameter.
  */
 export function readExpressionIdentifiers(
-  tokens: readonly ExpressionToken[]
+  tokens: readonly ExpressionToken[],
 ): Map<number, IdentifierReading> {
   // Work on the significant tokens only; `positions` maps back.
   const positions: number[] = [];
   tokens.forEach((token, index) => {
-    if (token.kind !== 'space') {
+    if (token.kind !== "space") {
       positions.push(index);
     }
   });
   const significant = positions.map((position) => tokens[position]);
   const count = significant.length;
   const text = (index: number): string =>
-    index >= 0 && index < count ? significant[index].text : '';
+    index >= 0 && index < count ? significant[index].text : "";
   const isPunctuator = (index: number, value: string): boolean =>
     index >= 0 &&
     index < count &&
-    significant[index].kind === 'punctuator' &&
+    significant[index].kind === "punctuator" &&
     significant[index].text === value;
   const isIdentifierAt = (index: number): boolean =>
-    index >= 0 && index < count && significant[index].kind === 'identifier';
+    index >= 0 && index < count && significant[index].kind === "identifier";
 
   // Matching brackets, and each token's innermost enclosing opening bracket.
   const match = new Map<number, number>();
@@ -306,13 +306,13 @@ export function readExpressionIdentifiers(
   const stack: number[] = [];
   for (let index = 0; index < count; index += 1) {
     enclosing[index] = stack.length > 0 ? stack[stack.length - 1] : -1;
-    if (significant[index].kind !== 'punctuator') {
+    if (significant[index].kind !== "punctuator") {
       continue;
     }
     const value = significant[index].text;
-    if (value === '(' || value === '[' || value === '{') {
+    if (value === "(" || value === "[" || value === "{") {
       stack.push(index);
-    } else if (value === ')' || value === ']' || value === '}') {
+    } else if (value === ")" || value === "]" || value === "}") {
       const opening = stack.pop();
       if (opening !== undefined) {
         match.set(opening, index);
@@ -351,21 +351,21 @@ export function readExpressionIdentifiers(
   // its own depth, or to a closing bracket that ends the enclosing group.
   const skipExpression = (
     index: number,
-    stops: readonly string[] = [',', ';']
+    stops: readonly string[] = [",", ";"],
   ): number => {
     let depth = 0;
     for (; index < count; index += 1) {
       const token = significant[index];
-      if (token.kind !== 'punctuator' && token.kind !== 'identifier') {
+      if (token.kind !== "punctuator" && token.kind !== "identifier") {
         continue;
       }
       const value = token.text;
-      if (token.kind === 'punctuator') {
-        if (value === '(' || value === '[' || value === '{') {
+      if (token.kind === "punctuator") {
+        if (value === "(" || value === "[" || value === "{") {
           depth += 1;
           continue;
         }
-        if (value === ')' || value === ']' || value === '}') {
+        if (value === ")" || value === "]" || value === "}") {
           if (depth === 0) {
             return index;
           }
@@ -388,22 +388,22 @@ export function readExpressionIdentifiers(
       notFree.add(index);
       return index + 1;
     }
-    if (isPunctuator(index, '[') || isPunctuator(index, '{')) {
-      const isObject = text(index) === '{';
+    if (isPunctuator(index, "[") || isPunctuator(index, "{")) {
+      const isObject = text(index) === "{";
       const closing = closingOf(index);
       let cursor = index + 1;
       while (cursor < closing) {
-        if (isPunctuator(cursor, ',')) {
+        if (isPunctuator(cursor, ",")) {
           cursor += 1;
           continue;
         }
-        if (isPunctuator(cursor, '...')) {
+        if (isPunctuator(cursor, "...")) {
           cursor = readPattern(cursor + 1, names);
         } else if (isObject) {
           // A key: an identifier, a literal or a computed `[expression]`.
           const key = cursor;
-          cursor = isPunctuator(key, '[') ? closingOf(key) + 1 : key + 1;
-          if (isPunctuator(cursor, ':')) {
+          cursor = isPunctuator(key, "[") ? closingOf(key) + 1 : key + 1;
+          if (isPunctuator(cursor, ":")) {
             if (isIdentifierAt(key)) {
               notFree.add(key);
             }
@@ -415,12 +415,12 @@ export function readExpressionIdentifiers(
         } else {
           cursor = readPattern(cursor, names);
         }
-        if (isPunctuator(cursor, '=')) {
-          cursor = skipExpression(cursor + 1, [',']);
+        if (isPunctuator(cursor, "=")) {
+          cursor = skipExpression(cursor + 1, [","]);
         }
-        if (!isPunctuator(cursor, ',')) {
+        if (!isPunctuator(cursor, ",")) {
           // Something unrecognized: move on to the next element.
-          cursor = Math.max(cursor, skipExpression(cursor, [',']));
+          cursor = Math.max(cursor, skipExpression(cursor, [","]));
         }
       }
       return closing + 1;
@@ -432,20 +432,20 @@ export function readExpressionIdentifiers(
   const readParameters = (from: number, to: number, names: Set<string>) => {
     let cursor = from;
     while (cursor < to) {
-      if (isPunctuator(cursor, ',')) {
+      if (isPunctuator(cursor, ",")) {
         cursor += 1;
         continue;
       }
-      if (isPunctuator(cursor, '...')) {
+      if (isPunctuator(cursor, "...")) {
         cursor += 1;
       }
       cursor = readPattern(cursor, names);
-      if (isPunctuator(cursor, '?')) {
+      if (isPunctuator(cursor, "?")) {
         cursor += 1;
       }
-      if (isPunctuator(cursor, ':')) {
+      if (isPunctuator(cursor, ":")) {
         // A type annotation: none of its identifiers is a reference.
-        const end = Math.min(skipExpression(cursor + 1, [',', '=']), to);
+        const end = Math.min(skipExpression(cursor + 1, [",", "="]), to);
         annotations.push([cursor + 1, end]);
         for (let index = cursor + 1; index < end; index += 1) {
           if (isIdentifierAt(index)) {
@@ -454,11 +454,11 @@ export function readExpressionIdentifiers(
         }
         cursor = end;
       }
-      if (isPunctuator(cursor, '=')) {
-        cursor = skipExpression(cursor + 1, [',']);
+      if (isPunctuator(cursor, "=")) {
+        cursor = skipExpression(cursor + 1, [","]);
       }
-      if (cursor < to && !isPunctuator(cursor, ',')) {
-        cursor = Math.max(cursor + 1, skipExpression(cursor, [',']));
+      if (cursor < to && !isPunctuator(cursor, ",")) {
+        cursor = Math.max(cursor + 1, skipExpression(cursor, [","]));
       }
     }
   };
@@ -469,24 +469,24 @@ export function readExpressionIdentifiers(
     let conditionals = 0;
     for (; index < count; index += 1) {
       const token = significant[index];
-      if (token.kind !== 'punctuator') {
+      if (token.kind !== "punctuator") {
         continue;
       }
       const value = token.text;
-      if (value === '(' || value === '[' || value === '{') {
+      if (value === "(" || value === "[" || value === "{") {
         depth += 1;
-      } else if (value === ')' || value === ']' || value === '}') {
+      } else if (value === ")" || value === "]" || value === "}") {
         if (depth === 0) {
           return index;
         }
         depth -= 1;
       } else if (depth === 0) {
-        if (value === ',' || value === ';') {
+        if (value === "," || value === ";") {
           return index;
         }
-        if (value === '?') {
+        if (value === "?") {
           conditionals += 1;
-        } else if (value === ':') {
+        } else if (value === ":") {
           if (conditionals === 0) {
             return index;
           }
@@ -500,7 +500,7 @@ export function readExpressionIdentifiers(
   // The innermost `{` enclosing `index`, or -1.
   const enclosingBrace = (index: number): number => {
     let opening = enclosing[index];
-    while (opening !== -1 && text(opening) !== '{') {
+    while (opening !== -1 && text(opening) !== "{") {
       opening = enclosing[opening];
     }
     return opening;
@@ -510,24 +510,24 @@ export function readExpressionIdentifiers(
   // parenthesized list followed by a block. Read ahead of the arrows, so
   // their parameters' type annotations are recorded first.
   for (let index = 0; index < count; index += 1) {
-    if (!isPunctuator(index, '(')) {
+    if (!isPunctuator(index, "(")) {
       continue;
     }
     const closing = closingOf(index);
-    if (!isPunctuator(closing + 1, '{')) {
+    if (!isPunctuator(closing + 1, "{")) {
       continue;
     }
     const body = closing + 1;
     const before = index - 1;
     const keyword = text(before);
     const names = new Set<string>();
-    if (keyword === 'catch') {
+    if (keyword === "catch") {
       readPattern(index + 1, names);
-    } else if (keyword === 'function' || isPunctuator(before, '*')) {
+    } else if (keyword === "function" || isPunctuator(before, "*")) {
       readParameters(index + 1, closing, names);
     } else if (isIdentifierAt(before) && !CONTROL_KEYWORDS.has(keyword)) {
-      const declarer = isPunctuator(before - 1, '*') ? before - 2 : before - 1;
-      if (text(declarer) === 'function') {
+      const declarer = isPunctuator(before - 1, "*") ? before - 2 : before - 1;
+      if (text(declarer) === "function") {
         // A named function: its name is bound inside it too.
         names.add(keyword);
       }
@@ -540,7 +540,7 @@ export function readExpressionIdentifiers(
       continue;
     }
     blockBraces.add(body);
-    if (keyword !== 'catch') {
+    if (keyword !== "catch") {
       functionBodies.add(body);
     }
     scopes.push({ names, from: index, to: closingOf(body) + 1 });
@@ -551,7 +551,7 @@ export function readExpressionIdentifiers(
   // which is a type, not an arrow.
   for (let index = count - 1; index >= 0; index -= 1) {
     if (
-      !isPunctuator(index, '=>') ||
+      !isPunctuator(index, "=>") ||
       annotations.some(([from, to]) => from <= index && index < to)
     ) {
       continue;
@@ -561,8 +561,8 @@ export function readExpressionIdentifiers(
     let from: number;
     if (
       isIdentifierAt(before) &&
-      isPunctuator(before - 1, ':') &&
-      isPunctuator(before - 2, ')')
+      isPunctuator(before - 1, ":") &&
+      isPunctuator(before - 2, ")")
     ) {
       // A parenthesized list with a return type: `(option): boolean =>`.
       notFree.add(before);
@@ -572,7 +572,7 @@ export function readExpressionIdentifiers(
       names.add(text(before));
       notFree.add(before);
       from = before;
-    } else if (isPunctuator(before, ')')) {
+    } else if (isPunctuator(before, ")")) {
       from = closingOf(before);
       readParameters(from + 1, before, names);
     } else {
@@ -580,7 +580,7 @@ export function readExpressionIdentifiers(
     }
     const body = index + 1;
     let to: number;
-    if (isPunctuator(body, '{')) {
+    if (isPunctuator(body, "{")) {
       blockBraces.add(body);
       functionBodies.add(body);
       to = closingOf(body) + 1;
@@ -595,42 +595,42 @@ export function readExpressionIdentifiers(
   // `default`, or is a single identifier.
   const opensLabeledBlock = (colon: number): boolean => {
     let start = colon - 1;
-    if (isPunctuator(start, ')') || isPunctuator(start, ']')) {
+    if (isPunctuator(start, ")") || isPunctuator(start, "]")) {
       start = closingOf(start);
     }
     while (
       start > 0 &&
-      !['{', '}', ';', ':', '?'].some((value) => isPunctuator(start - 1, value))
+      !["{", "}", ";", ":", "?"].some((value) => isPunctuator(start - 1, value))
     ) {
       start -= 1;
-      if (isPunctuator(start, ')') || isPunctuator(start, ']')) {
+      if (isPunctuator(start, ")") || isPunctuator(start, "]")) {
         start = closingOf(start);
       }
     }
-    if (isPunctuator(start - 1, '?') || isPunctuator(start - 1, ':')) {
+    if (isPunctuator(start - 1, "?") || isPunctuator(start - 1, ":")) {
       // A conditional's branch, or a key's value.
       return false;
     }
     const first = text(start);
     return (
-      first === 'case' ||
-      first === 'default' ||
+      first === "case" ||
+      first === "default" ||
       (start === colon - 1 && isIdentifierAt(start))
     );
   };
 
   // Blocks opened by a keyword or at a statement's start.
   for (let index = 0; index < count; index += 1) {
-    if (!isPunctuator(index, '{') || blockBraces.has(index)) {
+    if (!isPunctuator(index, "{") || blockBraces.has(index)) {
       continue;
     }
     const before = text(index - 1);
     if (
-      ['else', 'try', 'catch', 'finally', 'do'].includes(before) ||
-      ((before === ';' ||
-        before === '}' ||
-        before === '{' ||
-        (before === ':' && opensLabeledBlock(index - 1))) &&
+      ["else", "try", "catch", "finally", "do"].includes(before) ||
+      ((before === ";" ||
+        before === "}" ||
+        before === "{" ||
+        (before === ":" && opensLabeledBlock(index - 1))) &&
         enclosingBrace(index) !== -1 &&
         blockBraces.has(enclosingBrace(index)))
     ) {
@@ -640,28 +640,28 @@ export function readExpressionIdentifiers(
 
   // Declarations inside blocks.
   for (let index = 0; index < count; index += 1) {
-    if (!isIdentifierAt(index) || isPunctuator(index - 1, '.')) {
+    if (!isIdentifierAt(index) || isPunctuator(index - 1, ".")) {
       continue;
     }
     const keyword = text(index);
     const brace = enclosingBrace(index);
     const blockTo = brace === -1 ? count : closingOf(brace) + 1;
-    if (keyword === 'const' || keyword === 'let' || keyword === 'var') {
+    if (keyword === "const" || keyword === "let" || keyword === "var") {
       const names = new Set<string>();
       let cursor = index + 1;
       for (;;) {
         cursor = readPattern(cursor, names);
-        if (isPunctuator(cursor, '=')) {
-          cursor = skipExpression(cursor + 1, [',', ';', 'of', 'in']);
+        if (isPunctuator(cursor, "=")) {
+          cursor = skipExpression(cursor + 1, [",", ";", "of", "in"]);
         }
-        if (!isPunctuator(cursor, ',')) {
+        if (!isPunctuator(cursor, ",")) {
           break;
         }
         cursor += 1;
       }
       let from = brace === -1 ? 0 : brace;
       let to = blockTo;
-      if (keyword === 'var') {
+      if (keyword === "var") {
         // A `var` belongs to its function, whatever block it sits in.
         let body = brace;
         while (body !== -1 && !functionBodies.has(body)) {
@@ -669,21 +669,21 @@ export function readExpressionIdentifiers(
         }
         from = body === -1 ? 0 : body;
         to = body === -1 ? count : closingOf(body) + 1;
-      } else if (isPunctuator(index - 1, '(') && text(index - 2) === 'for') {
+      } else if (isPunctuator(index - 1, "(") && text(index - 2) === "for") {
         // A `for` header: the binding lives in the loop.
         from = index - 2;
         const header = closingOf(index - 1);
-        to = isPunctuator(header + 1, '{')
+        to = isPunctuator(header + 1, "{")
           ? closingOf(header + 1) + 1
-          : skipExpression(header + 1, [';']);
+          : skipExpression(header + 1, [";"]);
       }
       scopes.push({ names, from, to });
     } else if (
-      (keyword === 'function' || keyword === 'class') &&
+      (keyword === "function" || keyword === "class") &&
       brace !== -1 &&
       blockBraces.has(brace)
     ) {
-      const nameIndex = isPunctuator(index + 1, '*') ? index + 2 : index + 1;
+      const nameIndex = isPunctuator(index + 1, "*") ? index + 2 : index + 1;
       if (isIdentifierAt(nameIndex)) {
         notFree.add(nameIndex);
         scopes.push({
@@ -700,30 +700,30 @@ export function readExpressionIdentifiers(
   for (let index = 0; index < count; index += 1) {
     if (
       !isIdentifierAt(index) ||
-      text(index) !== 'class' ||
-      isPunctuator(index - 1, '.') ||
-      isPunctuator(index - 1, '?.') ||
+      text(index) !== "class" ||
+      isPunctuator(index - 1, ".") ||
+      isPunctuator(index - 1, "?.") ||
       // An object key or method named `class`, not a declaration.
-      isPunctuator(index + 1, ':') ||
-      isPunctuator(index + 1, '(')
+      isPunctuator(index + 1, ":") ||
+      isPunctuator(index + 1, "(")
     ) {
       continue;
     }
     let depth = 0;
     for (let cursor = index + 1; cursor < count; cursor += 1) {
       const value = text(cursor);
-      if (significant[cursor].kind !== 'punctuator') {
+      if (significant[cursor].kind !== "punctuator") {
         continue;
       }
-      if (value === '{' && depth === 0) {
+      if (value === "{" && depth === 0) {
         classBodies.add(cursor);
         break;
       }
-      if (value === '(' || value === '[' || value === '<') {
+      if (value === "(" || value === "[" || value === "<") {
         depth += 1;
-      } else if (value === ')' || value === ']' || value === '>') {
+      } else if (value === ")" || value === "]" || value === ">") {
         depth -= 1;
-      } else if (value === ';' || value === '}') {
+      } else if (value === ";" || value === "}") {
         break;
       }
     }
@@ -736,7 +736,7 @@ export function readExpressionIdentifiers(
     }
     const previous = text(index - 1);
     if (
-      (previous === 'break' || previous === 'continue') &&
+      (previous === "break" || previous === "continue") &&
       isIdentifierAt(index - 1) &&
       !lineBreakBefore(index)
     ) {
@@ -746,11 +746,11 @@ export function readExpressionIdentifiers(
     const opening = enclosing[index];
     const atStatementStart =
       index === 0 ||
-      ((previous === ';' || previous === '}' || previous === '{') &&
-        significant[index - 1].kind === 'punctuator');
+      ((previous === ";" || previous === "}" || previous === "{") &&
+        significant[index - 1].kind === "punctuator");
     if (
       atStatementStart &&
-      isPunctuator(index + 1, ':') &&
+      isPunctuator(index + 1, ":") &&
       (opening === -1 || blockBraces.has(opening)) &&
       !classBodies.has(opening)
     ) {
@@ -765,9 +765,9 @@ export function readExpressionIdentifiers(
       continue;
     }
     if (
-      isPunctuator(index - 1, '.') ||
-      isPunctuator(index - 1, '?.') ||
-      isPunctuator(index - 1, '#')
+      isPunctuator(index - 1, ".") ||
+      isPunctuator(index - 1, "?.") ||
+      isPunctuator(index - 1, "#")
     ) {
       // A member-access tail, or a private name (`#count`, `this.#count`).
       notFree.add(index);
@@ -779,19 +779,19 @@ export function readExpressionIdentifiers(
       // method's `}`, a modifier or a line break, ahead of its initializer,
       // annotation or the member's end.
       const startsMember =
-        isPunctuator(index - 1, '{') ||
-        isPunctuator(index - 1, ';') ||
-        isPunctuator(index - 1, '}') ||
+        isPunctuator(index - 1, "{") ||
+        isPunctuator(index - 1, ";") ||
+        isPunctuator(index - 1, "}") ||
         CLASS_MEMBER_MODIFIERS.has(text(index - 1)) ||
         (lineBreakBefore(index) &&
           !(
-            significant[index - 1].kind === 'punctuator' &&
-            text(index - 1) !== ')' &&
-            text(index - 1) !== ']'
+            significant[index - 1].kind === "punctuator" &&
+            text(index - 1) !== ")" &&
+            text(index - 1) !== "]"
           ));
       const endsName =
-        ['=', ';', ':', '?', '!', '}'].some((value) =>
-          isPunctuator(index + 1, value)
+        ["=", ";", ":", "?", "!", "}"].some((value) =>
+          isPunctuator(index + 1, value),
         ) || lineBreakBefore(index + 1);
       if (
         startsMember &&
@@ -803,15 +803,15 @@ export function readExpressionIdentifiers(
       continue;
     }
     const inObjectLiteral =
-      opening !== -1 && text(opening) === '{' && !blockBraces.has(opening);
+      opening !== -1 && text(opening) === "{" && !blockBraces.has(opening);
     const startsEntry =
-      isPunctuator(index - 1, '{') || isPunctuator(index - 1, ',');
+      isPunctuator(index - 1, "{") || isPunctuator(index - 1, ",");
     if (!inObjectLiteral || !startsEntry) {
       continue;
     }
-    if (isPunctuator(index + 1, ':')) {
+    if (isPunctuator(index + 1, ":")) {
       notFree.add(index);
-    } else if (isPunctuator(index + 1, ',') || isPunctuator(index + 1, '}')) {
+    } else if (isPunctuator(index + 1, ",") || isPunctuator(index + 1, "}")) {
       shorthand.add(index);
     }
   }
@@ -824,7 +824,7 @@ export function readExpressionIdentifiers(
     const name = text(index);
     const bound = scopes.some(
       (scope) =>
-        scope.names.has(name) && scope.from <= index && index < scope.to
+        scope.names.has(name) && scope.from <= index && index < scope.to,
     );
     readings.set(positions[index], {
       free: !notFree.has(index) && !bound,
@@ -836,27 +836,27 @@ export function readExpressionIdentifiers(
 
 /** Keywords an expression continues after, as after an operator. */
 const OPERATOR_KEYWORDS = new Set([
-  'await',
-  'new',
-  'return',
-  'typeof',
-  'void',
-  'delete',
-  'yield',
-  'in',
-  'of',
-  'instanceof',
-  'export',
-  'default',
+  "await",
+  "new",
+  "return",
+  "typeof",
+  "void",
+  "delete",
+  "yield",
+  "in",
+  "of",
+  "instanceof",
+  "export",
+  "default",
 ]);
 
 /** Keywords that start a statement, ending the declaration before them. */
 const DECLARATION_KEYWORDS = new Set([
-  'const',
-  'let',
-  'var',
-  'import',
-  'export',
+  "const",
+  "let",
+  "var",
+  "import",
+  "export",
 ]);
 
 /**
@@ -875,16 +875,16 @@ const DECLARATION_KEYWORDS = new Set([
  */
 export function topLevelDeclarations(script: string): Set<string> {
   const significant = tokenizeExpression(script).filter(
-    (token) => token.kind !== 'space'
+    (token) => token.kind !== "space",
   );
   const names = new Set<string>();
   const count = significant.length;
   const text = (index: number): string =>
-    index >= 0 && index < count ? significant[index].text : '';
+    index >= 0 && index < count ? significant[index].text : "";
   const isOpening = (value: string): boolean =>
-    value === '(' || value === '[' || value === '{';
+    value === "(" || value === "[" || value === "{";
   const isClosing = (value: string): boolean =>
-    value === ')' || value === ']' || value === '}';
+    value === ")" || value === "]" || value === "}";
 
   // Whether a token can end an expression, so a declaration keyword after it
   // starts a new statement (a line without a semicolon).
@@ -892,7 +892,7 @@ export function topLevelDeclarations(script: string): Set<string> {
     const token = significant[index];
     return (
       token !== undefined &&
-      (token.kind === 'punctuator'
+      (token.kind === "punctuator"
         ? isClosing(token.text)
         : !OPERATOR_KEYWORDS.has(token.text))
     );
@@ -901,36 +901,88 @@ export function topLevelDeclarations(script: string): Set<string> {
   // Whether the token is the `const` of a TypeScript `as const` assertion,
   // which ends an expression rather than starting a declaration.
   const isConstAssertion = (index: number): boolean =>
-    text(index) === 'const' && text(index - 1) === 'as';
+    text(index) === "const" && text(index - 1) === "as";
+
+  // Whether a `<` at the index follows something it could compare or give
+  // type arguments to (`a < b`, `Map<K, V>`, `pick<T>(...)`), rather than
+  // opening a JSX element or a generic arrow function's parameters.
+  const followsOperand = (index: number): boolean => {
+    const before = significant[index - 1];
+    return (
+      before !== undefined &&
+      (before.kind === "punctuator"
+        ? before.text === ")" || before.text === "]"
+        : !OPERATOR_KEYWORDS.has(before.text))
+    );
+  };
 
   // Skips a balanced group or an expression to `,`, `;`, a closing bracket or
-  // the next declaration at its own depth.
+  // the next declaration at its own depth. Type arguments, a generic arrow
+  // function's parameters and JSX are read as groups too: a `<` opens one
+  // and its `>` closes it, and a JSX element runs to its closing tag. Inside
+  // one nothing ends the expression but a `;` outside JSX or a closing
+  // bracket, so a `,` between type arguments or a word in JSX text is never
+  // read as a declaration. A `<` that is a comparison opens a group that never closes,
+  // which reads less of the rest as declarations, never more.
   const skip = (index: number): number => {
     let depth = 0;
+    // Each open `<`, with the bracket depth it was opened at.
+    const angles: Array<{ index: number; depth: number }> = [];
+    let elements = 0;
     for (; index < count; index += 1) {
       const value = text(index);
-      if (significant[index].kind === 'identifier') {
+      const quiet = angles.length > 0 || elements > 0;
+      if (significant[index].kind === "identifier") {
         if (
           depth === 0 &&
+          !quiet &&
           ((DECLARATION_KEYWORDS.has(value) && !isConstAssertion(index)) ||
-            ((value === 'function' || value === 'class') &&
+            ((value === "function" || value === "class") &&
               endsExpression(index - 1)))
         ) {
           return index;
         }
         continue;
       }
-      if (significant[index].kind !== 'punctuator') {
+      if (significant[index].kind !== "punctuator") {
         continue;
       }
-      if (isOpening(value)) {
+      if (value === "<") {
+        if (text(index + 1) === "/") {
+          // A JSX closing tag, `</div>` or `</>`.
+          elements = Math.max(0, elements - 1);
+          while (index < count && text(index) !== ">") index += 1;
+          continue;
+        }
+        angles.push({ index, depth });
+      } else if (value === ">" && angles.length > 0) {
+        const opened = angles.pop()!;
+        // An element that is not a type argument, a generic arrow's
+        // parameters (`<T,>(x) => x`) or self-closing (`<a />`) runs to its
+        // closing tag.
+        if (
+          angles.length === 0 &&
+          !followsOperand(opened.index) &&
+          text(index + 1) !== "(" &&
+          text(index - 1) !== "/"
+        ) {
+          elements += 1;
+        }
+      } else if (isOpening(value)) {
         depth += 1;
       } else if (isClosing(value)) {
         if (depth === 0) {
           return index;
         }
         depth -= 1;
-      } else if (depth === 0 && (value === ',' || value === ';')) {
+        // A `<` opened inside the group closes with it.
+        while (angles.length > 0 && angles[angles.length - 1].depth > depth) {
+          angles.pop();
+        }
+      } else if (depth === 0 && value === ";" && elements === 0) {
+        // A `;` in JSX text is text.
+        return index;
+      } else if (depth === 0 && value === "," && !quiet) {
         return index;
       }
     }
@@ -943,38 +995,38 @@ export function topLevelDeclarations(script: string): Set<string> {
     if (token === undefined) {
       return index;
     }
-    if (token.kind === 'identifier') {
+    if (token.kind === "identifier") {
       names.add(token.text);
       return index + 1;
     }
-    if (token.text !== '[' && token.text !== '{') {
+    if (token.text !== "[" && token.text !== "{") {
       return index + 1;
     }
-    const isObject = token.text === '{';
-    const closing = isObject ? '}' : ']';
+    const isObject = token.text === "{";
+    const closing = isObject ? "}" : "]";
     let cursor = index + 1;
     while (cursor < count && text(cursor) !== closing) {
-      if (text(cursor) === ',') {
+      if (text(cursor) === ",") {
         cursor += 1;
         continue;
       }
-      if (text(cursor) === '...') {
+      if (text(cursor) === "...") {
         cursor = readPattern(cursor + 1);
       } else if (isObject) {
         const key = cursor;
-        cursor = text(key) === '[' ? skip(key + 1) + 1 : key + 1;
-        if (text(cursor) === ':') {
+        cursor = text(key) === "[" ? skip(key + 1) + 1 : key + 1;
+        if (text(cursor) === ":") {
           cursor = readPattern(cursor + 1);
-        } else if (significant[key].kind === 'identifier') {
+        } else if (significant[key].kind === "identifier") {
           names.add(significant[key].text);
         }
       } else {
         cursor = readPattern(cursor);
       }
-      if (text(cursor) === '=') {
+      if (text(cursor) === "=") {
         cursor = skip(cursor + 1);
       }
-      if (text(cursor) !== ',' && text(cursor) !== closing) {
+      if (text(cursor) !== "," && text(cursor) !== closing) {
         cursor = skip(cursor);
       }
     }
@@ -987,19 +1039,19 @@ export function topLevelDeclarations(script: string): Set<string> {
     let depth = 0;
     for (; index < count; index += 1) {
       const value = text(index);
-      if (significant[index].kind !== 'punctuator') {
+      if (significant[index].kind !== "punctuator") {
         continue;
       }
-      if (isOpening(value) || value === '<') {
+      if (isOpening(value) || value === "<") {
         depth += 1;
-      } else if (isClosing(value) || value === '>') {
+      } else if (isClosing(value) || value === ">") {
         if (depth === 0) {
           return index;
         }
         depth -= 1;
       } else if (
         depth === 0 &&
-        (value === '=' || value === ',' || value === ';')
+        (value === "=" || value === "," || value === ";")
       ) {
         return index;
       }
@@ -1013,57 +1065,57 @@ export function topLevelDeclarations(script: string): Set<string> {
   const readImport = (index: number): number => {
     let cursor = index;
     if (
-      text(cursor) === 'type' &&
-      text(cursor + 1) !== 'from' &&
-      text(cursor + 1) !== ','
+      text(cursor) === "type" &&
+      text(cursor + 1) !== "from" &&
+      text(cursor + 1) !== ","
     ) {
       cursor += 1;
     }
     for (;;) {
       const token = significant[cursor];
-      if (token === undefined || token.kind === 'string') {
+      if (token === undefined || token.kind === "string") {
         return cursor;
       }
-      if (token.text === '*') {
+      if (token.text === "*") {
         // `* as name`
-        if (significant[cursor + 2]?.kind === 'identifier') {
+        if (significant[cursor + 2]?.kind === "identifier") {
           names.add(significant[cursor + 2].text);
         }
         cursor += 3;
-      } else if (token.text === '{') {
+      } else if (token.text === "{") {
         cursor += 1;
-        while (cursor < count && text(cursor) !== '}') {
-          if (text(cursor) === ',') {
+        while (cursor < count && text(cursor) !== "}") {
+          if (text(cursor) === ",") {
             cursor += 1;
             continue;
           }
           if (
-            text(cursor) === 'type' &&
-            text(cursor + 1) !== ',' &&
-            text(cursor + 1) !== '}' &&
-            text(cursor + 1) !== 'as'
+            text(cursor) === "type" &&
+            text(cursor + 1) !== "," &&
+            text(cursor + 1) !== "}" &&
+            text(cursor + 1) !== "as"
           ) {
             cursor += 1;
           }
           const imported = cursor;
           cursor += 1;
-          if (text(cursor) === 'as') {
-            if (significant[cursor + 1]?.kind === 'identifier') {
+          if (text(cursor) === "as") {
+            if (significant[cursor + 1]?.kind === "identifier") {
               names.add(significant[cursor + 1].text);
             }
             cursor += 2;
-          } else if (significant[imported]?.kind === 'identifier') {
+          } else if (significant[imported]?.kind === "identifier") {
             names.add(significant[imported].text);
           }
         }
         cursor += 1;
-      } else if (token.kind === 'identifier' && token.text !== 'from') {
+      } else if (token.kind === "identifier" && token.text !== "from") {
         names.add(token.text);
         cursor += 1;
       } else {
         return cursor;
       }
-      if (text(cursor) !== ',') {
+      if (text(cursor) !== ",") {
         return cursor;
       }
       cursor += 1;
@@ -1073,7 +1125,7 @@ export function topLevelDeclarations(script: string): Set<string> {
   let depth = 0;
   for (let index = 0; index < count; index += 1) {
     const token = significant[index];
-    if (token.kind === 'punctuator') {
+    if (token.kind === "punctuator") {
       if (isOpening(token.text)) {
         depth += 1;
       } else if (isClosing(token.text)) {
@@ -1081,44 +1133,44 @@ export function topLevelDeclarations(script: string): Set<string> {
       }
       continue;
     }
-    if (depth !== 0 || token.kind !== 'identifier' || text(index - 1) === '.') {
+    if (depth !== 0 || token.kind !== "identifier" || text(index - 1) === ".") {
       continue;
     }
-    if (token.text === 'import' && text(index + 1) !== '(') {
+    if (token.text === "import" && text(index + 1) !== "(") {
       index = readImport(index + 1) - 1;
     } else if (
-      token.text === 'enum' ||
-      (token.text === 'const' && text(index + 1) === 'enum')
+      token.text === "enum" ||
+      (token.text === "const" && text(index + 1) === "enum")
     ) {
-      const nameIndex = token.text === 'enum' ? index + 1 : index + 2;
-      if (significant[nameIndex]?.kind === 'identifier') {
+      const nameIndex = token.text === "enum" ? index + 1 : index + 2;
+      if (significant[nameIndex]?.kind === "identifier") {
         names.add(significant[nameIndex].text);
       }
       index = nameIndex;
     } else if (
-      (token.text === 'const' && !isConstAssertion(index)) ||
-      token.text === 'let' ||
-      token.text === 'var'
+      (token.text === "const" && !isConstAssertion(index)) ||
+      token.text === "let" ||
+      token.text === "var"
     ) {
       let cursor = index + 1;
       for (;;) {
         cursor = readPattern(cursor);
-        if (text(cursor) === ':') {
+        if (text(cursor) === ":") {
           cursor = skipAnnotation(cursor + 1);
         }
-        if (text(cursor) === '=') {
+        if (text(cursor) === "=") {
           cursor = skip(cursor + 1);
         }
-        if (text(cursor) !== ',') {
+        if (text(cursor) !== ",") {
           break;
         }
         cursor += 1;
       }
       // Resume at the end of the declaration, where the depth is 0 again.
       index = cursor - 1;
-    } else if (token.text === 'function' || token.text === 'class') {
-      const nameIndex = text(index + 1) === '*' ? index + 2 : index + 1;
-      if (significant[nameIndex]?.kind === 'identifier') {
+    } else if (token.text === "function" || token.text === "class") {
+      const nameIndex = text(index + 1) === "*" ? index + 2 : index + 1;
+      if (significant[nameIndex]?.kind === "identifier") {
         names.add(significant[nameIndex].text);
       }
     }
@@ -1139,11 +1191,11 @@ export function topLevelDeclarations(script: string): Set<string> {
  * // ['`${', 'count', '} rows`']
  */
 export function flattenTemplateLiterals(
-  tokens: readonly ExpressionToken[]
+  tokens: readonly ExpressionToken[],
 ): ExpressionToken[] {
   const flattened: ExpressionToken[] = [];
   for (const token of tokens) {
-    if (token.kind !== 'string' || !token.text.startsWith('`')) {
+    if (token.kind !== "string" || !token.text.startsWith("`")) {
       flattened.push(token);
       continue;
     }
@@ -1151,29 +1203,29 @@ export function flattenTemplateLiterals(
     let literalStart = 0;
     let index = 0;
     while (index < text.length) {
-      if (text[index] === '\\') {
+      if (text[index] === "\\") {
         index += 2;
         continue;
       }
-      if (!text.startsWith('${', index)) {
+      if (!text.startsWith("${", index)) {
         index += 1;
         continue;
       }
       const expressionStart = index + 2;
       const end = placeholderEnd(text, expressionStart);
       flattened.push({
-        kind: 'string',
+        kind: "string",
         text: text.slice(literalStart, expressionStart),
       });
       flattened.push(
         ...flattenTemplateLiterals(
-          tokenizeExpression(text.slice(expressionStart, end))
-        )
+          tokenizeExpression(text.slice(expressionStart, end)),
+        ),
       );
       literalStart = end;
       index = end + 1;
     }
-    flattened.push({ kind: 'string', text: text.slice(literalStart) });
+    flattened.push({ kind: "string", text: text.slice(literalStart) });
   }
   return flattened;
 }
@@ -1184,9 +1236,9 @@ function placeholderEnd(text: string, start: number): number {
   let depth = 0;
   let offset = start;
   for (const token of tokenizeExpression(text.slice(start))) {
-    if (token.kind === 'punctuator' && token.text === '{') {
+    if (token.kind === "punctuator" && token.text === "{") {
       depth += 1;
-    } else if (token.kind === 'punctuator' && token.text === '}') {
+    } else if (token.kind === "punctuator" && token.text === "}") {
       if (depth === 0) {
         return offset;
       }

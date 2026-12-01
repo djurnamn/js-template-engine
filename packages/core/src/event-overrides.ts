@@ -1,8 +1,8 @@
-import type { EventDefinition, Warning } from '@js-template-engine/types';
+import type { EventDefinition, Warning } from "@js-template-engine/types";
 
-import { staticTagOf } from './dynamic-tag';
-import type { NormalizedComponent } from './normalize';
-import { visitNodes } from './traverse';
+import { staticTagOf } from "./dynamic-tag";
+import type { NormalizedComponent } from "./normalize";
+import { visitNodes } from "./traverse";
 
 /**
  * Warns about each element whose `events` override for the framework being
@@ -31,17 +31,17 @@ import { visitNodes } from './traverse';
 export function collectEventOverrideWarnings(
   component: NormalizedComponent,
   targetKey: string,
-  rootPath: string
+  rootPath: string,
 ): Warning[] {
   const warnings: Warning[] = [];
   visitNodes(component.children, rootPath, (node, path) => {
-    if (node.type !== 'element' || !Array.isArray(node.events)) {
+    if (node.type !== "element" || !Array.isArray(node.events)) {
       return;
     }
     const override = (node.extensions as Record<string, unknown> | undefined)?.[
       targetKey
     ];
-    if (typeof override !== 'object' || override === null) {
+    if (typeof override !== "object" || override === null) {
       return;
     }
     const { events } = override as { events?: unknown };
@@ -52,13 +52,13 @@ export function collectEventOverrideWarnings(
     if (left.length === 0) {
       return;
     }
-    const names = left.join(', ');
+    const names = left.join(", ");
     warnings.push({
       message:
         `The ${targetKey} events override on <${staticTagOf(node.tag)}> leaves out ${names}, ` +
-        `which the element declares, so the ${targetKey} output does not handle ${left.length === 1 ? 'it' : 'them'}; ` +
-        'the override replaces the whole event list, so list each event the element keeps in it; ' +
-        'an event of another name replaces a left-out one when it takes the same handler, or when it is change replacing input',
+        `which the element declares, so the ${targetKey} output does not handle ${left.length === 1 ? "it" : "them"}; ` +
+        "the override replaces the whole event list, so list each event the element keeps in it; " +
+        "an event of another name replaces a left-out one when it takes the same handler, or when it is change replacing input",
       nodePath: `${path}.extensions.${targetKey}.events`,
     });
   });
@@ -70,14 +70,14 @@ export function collectEventOverrideWarnings(
  *  with `change` for `input`. */
 function leftOutEvents(
   declared: readonly EventDefinition[],
-  override: readonly EventDefinition[]
+  override: readonly EventDefinition[],
 ): string[] {
   const overrideNames = new Set(override.map((event) => event?.name));
   const declaredNames = new Set(declared.map((event) => event.name));
   // Override events of a name the element does not declare, each able to
   // stand in for one left-out event.
   const replacements = override.filter(
-    (event) => !declaredNames.has(event?.name)
+    (event) => !declaredNames.has(event?.name),
   );
   // Each declared event the override does not repeat by name is matched on
   // its own, so two declared events of one name need two replacements.
@@ -87,19 +87,19 @@ function leftOutEvents(
     (event) =>
       !takeReplacement(
         replacements,
-        (candidate) => handlerOf(candidate) === handlerOf(event)
-      )
+        (candidate) => handlerOf(candidate) === handlerOf(event),
+      ),
   );
   return left
     .filter(
       (event) =>
         !(
-          event.name === 'input' &&
+          event.name === "input" &&
           takeReplacement(
             replacements,
-            (candidate) => candidate?.name === 'change'
+            (candidate) => candidate?.name === "change",
           )
-        )
+        ),
     )
     .map((event) => event.name)
     .filter((name, index, names) => names.indexOf(name) === index);
@@ -108,7 +108,7 @@ function leftOutEvents(
 /** Removes the first replacement that matches and reports whether one did. */
 function takeReplacement(
   replacements: EventDefinition[],
-  matches: (candidate: EventDefinition) => boolean
+  matches: (candidate: EventDefinition) => boolean,
 ): boolean {
   const index = replacements.findIndex(matches);
   if (index === -1) {
@@ -121,5 +121,5 @@ function takeReplacement(
 /** An event's handler as written, trimmed, for comparison. */
 function handlerOf(event: EventDefinition | undefined): string | undefined {
   const handler = (event as { handler?: unknown } | undefined)?.handler;
-  return typeof handler === 'string' ? handler.trim() : undefined;
+  return typeof handler === "string" ? handler.trim() : undefined;
 }

@@ -1,5 +1,5 @@
 /** The name of the generated helper that resolves a surface attribute. */
-export const AUTHORED_OR_CONSUMER = 'authoredOrConsumer';
+export const AUTHORED_OR_CONSUMER = "authoredOrConsumer";
 
 /**
  * The generated helper a scripted target declares beside a component whose
@@ -17,7 +17,7 @@ export const AUTHORED_OR_CONSUMER = 'authoredOrConsumer';
 export function authoredOrConsumerDeclaration(): string {
   return [
     `function ${AUTHORED_OR_CONSUMER}<T>(authored: T, consumer: object, name: string): T {`,
-    '  return (authored ?? (consumer as Record<string, unknown>)[name]) as T;',
-    '}',
-  ].join('\n');
+    "  return (authored ?? (consumer as Record<string, unknown>)[name]) as T;",
+    "}",
+  ].join("\n");
 }

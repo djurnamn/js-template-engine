@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/core",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Template engine core: processes data-defined component templates into HTML and CSS, and into React, Vue and Svelte through target extensions",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -33,11 +33,12 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.type-check.json"
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
   },
   "dependencies": {
-    "@js-template-engine/types": "workspace:^",
-    "sass": "^1.101.0"
+    "@js-template-engine/extension-sass": "workspace:*",
+    "@js-template-engine/types": "workspace:^"
   },
   "peerDependencies": {
     "typescript": ">=5"
@@ -67,6 +68,7 @@
   "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/core",
   "devDependencies": {
     "rimraf": "^5.0.5",
+    "sass": "^1.101.0",
     "typescript": "^5.3.3",
     "vitest": "^1.6.1"
   }

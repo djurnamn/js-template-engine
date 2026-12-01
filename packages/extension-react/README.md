@@ -239,10 +239,90 @@ clean.
 Styles with nested selectors (pseudo-classes, media queries) always require
 a stylesheet and stay in the `<style>` element under the `inline` placement.
 
-The `scss` stylesheet language (`styling.language`) emits nested SCSS. A
-React `<style>` element is injected at runtime and cannot parse SCSS, so
-`scss` is supported only with the `separate-file` placement (`<Name>.scss` +
-an import); `in-file` and `inline` under `scss` are a processing error.
+Under `separate-file` the component imports its stylesheet for its side
+effect (`import './Button.css';`), which your bundler resolves. TypeScript
+checks such an import only under `noUncheckedSideEffectImports`, and then
+reports TS2307 unless the stylesheet module is declared: `vite/client` and
+Next.js ship the declaration, and without them `declare module '*.css';`
+in a `.d.ts` file the project includes does it (`'*.scss'` or `'*.less'`
+for those languages).
+
+The `scss` and `less` stylesheet languages (the `sass()` and `less()`
+extensions) emit nested SCSS and Less. A React `<style>` element is injected at runtime and cannot
+parse either, so they are supported only with the `separate-file` placement
+(`<Name>.scss` or `<Name>.less` + an import); `in-file` and `inline` under
+either are a processing error. `styling.nesting: 'native'` writes the `css` language as native CSS nesting
+(`&:hover`, nested `@media`), still plain CSS, under every placement.
+
+### CSS Modules
+
+The CSS Modules extension (`cssModules()`) writes the stylesheet as `<Name>.module.css`
+(`.module.scss` or `.module.less` under those languages), imports it as an
+object, `import styles from './Button.module.css';`, and reads each class
+the stylesheet defines from it in bracket form: `styles['button']`,
+`styles['button--large']`. A class the stylesheet does not define stays a
+plain string: a utility, a class with no rule, the value of a class
+expression and the consumer's `className`. The lookups join the plain
+classes in the same generated expression, with no helper:
+`className={styles['button'] + ' p-4' + (large ? ' ' + styles['button--large'] : '') + (className ? ' ' + className : '')}`.
+
+Your bundler resolves the module. Vite and Next.js do with their defaults.
+A webpack `css-loader` setup of your own needs the module's default export
+and its class names as written: `modules.namedExport: false` on
+css-loader 7, with `exportLocalsConvention` left at `as-is`. TypeScript
+needs a declaration for the import: `vite/client` and Next.js ship one,
+and without them
+`declare module '*.module.css' { const classes: { readonly [key: string]: string }; export default classes; }`
+in a `.d.ts` file does it. The bracket form type-checks against that index
+signature under `noPropertyAccessFromIndexSignature` and
+`noUncheckedIndexedAccess`. The class scope needs the `separate-file`
+placement and the default stylesheet link; `in-file`, `inline`,
+`stylesheetLink: 'none'` and the BEM extension's `runtime` mode are each a
+processing error beside it. `styles` is the component's own binding: a
+prop, a `script` declaration or an import of that name is an error.
+
+What the engine cannot read ahead of your Sass build stays a plain string,
+so a lookup never reads a name the stylesheet does not export: under `scss`
+that is a class whose selector holds interpolation (`.tone--#{$name}`) or
+lies in a `@mixin`, a control rule or an include's content block, and the
+build warns when a node carries a class such a selector could define. A
+class expression's value is plain text too: give a class the stylesheet
+styles a conditional class (`conditionalAttributes`) rather than an
+expression such as `open ? 'card--open' : ''`, or keep it a global name
+with `:global(.card--open)` in the style key; the build warns about a
+string literal in a class expression that names a scoped class.
+
+A bundler renames a module's ids, `@keyframes` and animation names with its
+classes, each within its own stylesheet. Keep the `@keyframes` an element
+animates with in the component's `style`, and write a class another
+component or the page sets as `:global(.theme-dark) &`; the build warns
+about a class no node of the component carries, an id in a selector and an
+animation with no keyframes in the stylesheet.
+
+### vanilla-extract
+
+The `vanillaExtract()` extension from
+`@js-template-engine/extension-vanilla-extract`, passed beside `react()`,
+writes the stylesheet as a
+[vanilla-extract](https://vanilla-extract.style) module, `<Name>.css.ts`,
+with an exported `style()` for each class the stylesheet defines. The
+component imports the module's exports as a namespace,
+`import * as styles from './Button.css';`, and reads each class from it:
+`styles.button`, `styles.buttonLarge` for `button--large`. A class the
+stylesheet does not define stays a plain string, joined in the same
+expression:
+`className={styles.button + ' p-4' + (large ? ' ' + styles.buttonLarge : '') + (className ? ' ' + className : '')}`.
+
+Your bundler needs a vanilla-extract integration (its Vite, esbuild, webpack
+or Next.js plugin), which resolves `./Button.css` to `Button.css.ts`, and
+`@vanilla-extract/css` installed. The module is typed, so a class the
+component reads and the stylesheet does not export fails your type check.
+It needs the `separate-file` placement and the default stylesheet
+link; `in-file`, `inline`, `stylesheetLink: 'none'`,
+the CSS Modules extension, `styling.nesting: 'native'` and the BEM
+extension's `runtime` mode are each a processing error beside it. `styles`
+is the component's own binding: a prop, a `script` declaration or an import
+of that name is an error.
 
 ## Node-level overrides
 
@@ -254,10 +334,15 @@ handler or is `change` standing in for `input` (in every target, though
 outside React `change` fires on commit, not per keystroke), and an empty list drops them all without a warning. A `class` key is one key: it replaces the
 node's whole class list in React, the classes a styling extension such as
 BEM or Tailwind gives the node included, so an override that adds a class
-repeats the ones it keeps. On a node that spreads `rest`, an override that
-adds `rest.className` (`class: ['stack', { $expression: 'rest.className' }]`)
-keeps the consumer's class, which `rest` carries unmerged, and the build
-does not warn about the node's own class.
+repeats the ones it keeps, and the build warns, naming them, about
+styling extension classes it leaves out. On a node that spreads `rest`, an
+override that adds `rest.className`
+(`class: ['stack', { $expression: 'rest.className' }]`) keeps the consumer's
+class, which `rest` carries unmerged, and the build does not warn about the
+node's own class. The same expression entry in the node's own `class` keeps
+the consumer's class and the styling extensions' classes both, with no
+override; `consumerClass(rest)` from `@scaffold-ui-kit/helpers/runtime`
+reads the class in React's spelling and Svelte's.
 
 A key set to `null` in the `attributes` override removes the node's attribute
 of that name from the React output and leaves the other targets alone.

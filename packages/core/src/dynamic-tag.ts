@@ -2,14 +2,14 @@ import type {
   DynamicTag,
   ElementNode,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * True when an element's `tag` is a dynamic tag (resolved from a runtime
  * expression) rather than a literal tag name.
  */
-export function isDynamicTag(tag: ElementNode['tag']): tag is DynamicTag {
-  return typeof tag === 'object' && tag !== null;
+export function isDynamicTag(tag: ElementNode["tag"]): tag is DynamicTag {
+  return typeof tag === "object" && tag !== null;
 }
 
 /**
@@ -18,7 +18,7 @@ export function isDynamicTag(tag: ElementNode['tag']): tag is DynamicTag {
  * preview, the void/children validation, and the passthrough typed prop
  * surface; the runtime tag (the expression) may differ.
  */
-export function staticTagOf(tag: ElementNode['tag']): string {
+export function staticTagOf(tag: ElementNode["tag"]): string {
   return isDynamicTag(tag) ? tag.default : tag;
 }
 
@@ -28,14 +28,14 @@ export function staticTagOf(tag: ElementNode['tag']): string {
  * the root may carry dynamic tags of their own; this reads the root's only.
  */
 export function dynamicRootTagExpressionOf(
-  children: readonly TemplateNode[]
+  children: readonly TemplateNode[],
 ): string | undefined {
-  const rendered = children.filter((node) => node.type !== 'comment');
+  const rendered = children.filter((node) => node.type !== "comment");
   if (rendered.length !== 1) {
     return undefined;
   }
   const root = rendered[0];
-  if (root.type === 'element' && isDynamicTag(root.tag)) {
+  if (root.type === "element" && isDynamicTag(root.tag)) {
     return root.tag.$expression;
   }
   return undefined;

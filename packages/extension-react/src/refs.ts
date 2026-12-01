@@ -1,10 +1,10 @@
-import { isExpressionBinding, staticTagOf } from '@js-template-engine/core';
-import type { ElementNode } from '@js-template-engine/types';
+import { isExpressionBinding, staticTagOf } from "@js-template-engine/core";
+import type { ElementNode } from "@js-template-engine/types";
 
-import type { ReactNodeOverrides } from './overrides';
+import type { ReactNodeOverrides } from "./overrides";
 
 /** The name of the generated ref-composition helper. */
-export const COMPOSE_REFS_NAME = 'composeRefs';
+export const COMPOSE_REFS_NAME = "composeRefs";
 
 /**
  * The generated ref-composition helper: returns one ref callback handing the
@@ -31,51 +31,51 @@ export const COMPOSE_REFS_NAME = 'composeRefs';
  */
 export function composeRefsDeclaration(): string {
   return [
-    'type ComposedRefCache = WeakMap<object, ComposedRefCache | RefCallback<never>>;',
-    '',
-    'const composedRefCache: ComposedRefCache = new WeakMap();',
-    'const absentRef = {};',
-    'const composedRef = {};',
-    '',
+    "type ComposedRefCache = WeakMap<object, ComposedRefCache | RefCallback<never>>;",
+    "",
+    "const composedRefCache: ComposedRefCache = new WeakMap();",
+    "const absentRef = {};",
+    "const composedRef = {};",
+    "",
     `function ${COMPOSE_REFS_NAME}<T>(...refs: (Ref<T> | undefined)[]): RefCallback<T> {`,
-    '  let level = composedRefCache;',
-    '  for (const ref of refs) {',
-    '    const key = ref ?? absentRef;',
-    '    let next = level.get(key) as ComposedRefCache | undefined;',
-    '    if (next === undefined) {',
-    '      next = new WeakMap();',
-    '      level.set(key, next);',
-    '    }',
-    '    level = next;',
-    '  }',
-    '  const cached = level.get(composedRef) as RefCallback<T> | undefined;',
-    '  if (cached !== undefined) {',
-    '    return cached;',
-    '  }',
-    '  const composed: RefCallback<T> = (node) => {',
-    '    const cleanups = refs.map((ref) => {',
+    "  let level = composedRefCache;",
+    "  for (const ref of refs) {",
+    "    const key = ref ?? absentRef;",
+    "    let next = level.get(key) as ComposedRefCache | undefined;",
+    "    if (next === undefined) {",
+    "      next = new WeakMap();",
+    "      level.set(key, next);",
+    "    }",
+    "    level = next;",
+    "  }",
+    "  const cached = level.get(composedRef) as RefCallback<T> | undefined;",
+    "  if (cached !== undefined) {",
+    "    return cached;",
+    "  }",
+    "  const composed: RefCallback<T> = (node) => {",
+    "    const cleanups = refs.map((ref) => {",
     "      if (typeof ref === 'function') {",
-    '        const cleanup = ref(node);',
+    "        const cleanup = ref(node);",
     "        return typeof cleanup === 'function' ? cleanup : () => ref(null);",
-    '      }',
-    '      if (ref) {',
-    '        ref.current = node;',
-    '        return () => {',
-    '          ref.current = null;',
-    '        };',
-    '      }',
-    '      return undefined;',
-    '    });',
-    '    return () => {',
-    '      for (const cleanup of cleanups) {',
-    '        cleanup?.();',
-    '      }',
-    '    };',
-    '  };',
-    '  level.set(composedRef, composed as RefCallback<never>);',
-    '  return composed;',
-    '}',
-  ].join('\n');
+    "      }",
+    "      if (ref) {",
+    "        ref.current = node;",
+    "        return () => {",
+    "          ref.current = null;",
+    "        };",
+    "      }",
+    "      return undefined;",
+    "    });",
+    "    return () => {",
+    "      for (const cleanup of cleanups) {",
+    "        cleanup?.();",
+    "      }",
+    "    };",
+    "  };",
+    "  level.set(composedRef, composed as RefCallback<never>);",
+    "  return composed;",
+    "}",
+  ].join("\n");
 }
 
 /** Whether an `indeterminate` value is one the ref sets: bound, or `true`. */
@@ -89,7 +89,7 @@ export function setsThroughRef(value: unknown): boolean {
  */
 export function reactTag(
   node: ElementNode,
-  override: ReactNodeOverrides | undefined
+  override: ReactNodeOverrides | undefined,
 ): string {
   return override?.tag ?? staticTagOf(node.tag);
 }
@@ -105,13 +105,13 @@ export function reactTag(
  */
 export function setsIndeterminateThroughRef(node: ElementNode): boolean {
   const override = node.extensions?.react as ReactNodeOverrides | undefined;
-  if (reactTag(node, override) !== 'input') {
+  if (reactTag(node, override) !== "input") {
     return false;
   }
   const overridden =
-    typeof override?.attributes === 'object' &&
+    typeof override?.attributes === "object" &&
     override.attributes !== null &&
-    'indeterminate' in override.attributes;
+    "indeterminate" in override.attributes;
   const own = overridden
     ? override!.attributes!.indeterminate
     : node.attributes?.indeterminate;
@@ -125,10 +125,10 @@ export function setsIndeterminateThroughRef(node: ElementNode): boolean {
 }
 
 /** The name of the generated `indeterminate` ref helper. */
-export const INDETERMINATE_REF_NAME = 'indeterminateRef';
+export const INDETERMINATE_REF_NAME = "indeterminateRef";
 
 /** The name of the two ref callbacks {@link INDETERMINATE_REF_NAME} picks from. */
-export const INDETERMINATE_REFS_NAME = 'indeterminateRefs';
+export const INDETERMINATE_REFS_NAME = "indeterminateRefs";
 
 /**
  * The generated `indeterminate` ref helper: returns the ref callback that
@@ -148,16 +148,16 @@ export const INDETERMINATE_REFS_NAME = 'indeterminateRefs';
 export function indeterminateRefDeclaration(): string {
   return [
     `const ${INDETERMINATE_REFS_NAME}: readonly [RefCallback<Element>, RefCallback<Element>] = [`,
-    '  (element) => {',
+    "  (element) => {",
     "    if (element && 'indeterminate' in element) element.indeterminate = false;",
-    '  },',
-    '  (element) => {',
+    "  },",
+    "  (element) => {",
     "    if (element && 'indeterminate' in element) element.indeterminate = true;",
-    '  },',
-    '];',
-    '',
+    "  },",
+    "];",
+    "",
     `function ${INDETERMINATE_REF_NAME}(indeterminate: unknown): RefCallback<Element> {`,
     `  return ${INDETERMINATE_REFS_NAME}[indeterminate ? 1 : 0];`,
-    '}',
-  ].join('\n');
+    "}",
+  ].join("\n");
 }

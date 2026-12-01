@@ -1,4 +1,4 @@
-import type { ExpressionBinding } from './attributes';
+import type { ExpressionBinding } from "./attributes";
 
 /**
  * A nested selector block inside a style object: the value of a
@@ -10,11 +10,18 @@ import type { ExpressionBinding } from './attributes';
  * stylesheet, so their values are static only: `$expression` bindings are
  * invalid inside them (stylesheets cannot hold runtime values).
  *
- * An `@include ...` at-rule key carries a Sass mixin include - compile-time
- * source. Its value encodes whether a content block is passed: `true` (or an
- * empty object) emits a no-content `@include name;` statement, while a
- * non-empty object emits `@include name { ... }` with that object as the
- * content block. Like a selector block, it is valid inside nested blocks.
+ * An at-rule key is carried whatever its name: a block when its value is
+ * an object, and a statement when its value is `true`, written as the key
+ * followed by `;` among the block's declarations, where it stands
+ * (`'@apply px-4': true` is `@apply px-4;`). An extension can claim an
+ * at-rule's name and give its keys a meaning of their own.
+ *
+ * An `@include ...` at-rule key, which the Sass extension claims, carries a
+ * Sass mixin include - compile-time source. Its value encodes whether a
+ * content block is passed: `true` (or an empty object) emits a no-content
+ * `@include name;` statement, while a non-empty object emits
+ * `@include name { ... }` with that object as the content block. Like a
+ * selector block, it is valid inside nested blocks.
  */
 export interface NestedSelectorBlock {
   /** `$expression` is engine-reserved and invalid inside selector blocks. */
@@ -58,10 +65,10 @@ export interface NestedSelectorBlock {
  * whole-object first (the base layer), then authored static / per-property
  * values, then any passthrough consumer `style` (later wins).
  *
- * An `@include ...` at-rule key carries a Sass mixin include - the inverse of
- * `$expression`: compile-time source (not runtime), legal in any block
- * including nested selector blocks. Its value encodes whether a content
- * block is passed:
+ * An `@include ...` at-rule key, which the Sass extension claims, carries a
+ * Sass mixin include - the inverse of `$expression`: compile-time source
+ * (not runtime), legal in any block including nested selector blocks. Its
+ * value encodes whether a content block is passed:
  *
  * - `'@include name': true` (or `{}`) → `@include name;` (no content)
  * - `'@include name': { ... }` → `@include name { ... }` (the object is the
@@ -69,9 +76,17 @@ export interface NestedSelectorBlock {
  *
  * Includes are emitted in authored order, interleaved with sibling
  * declarations, so an include followed by an overriding declaration cascades
- * as written. Under `styling.language: 'scss'` they pass through for the
- * consumer's own sass build; under `'css'` (or the `inline` placement) the
- * engine resolves them against `styling.loadPaths`.
+ * as written. Under the `scss` language they pass through for the
+ * consumer's own sass build; under any other language (or the `inline`
+ * placement) they are resolved to CSS against the Sass load paths.
+ *
+ * Any other at-rule key is carried as it is. One whose value is `true` is
+ * a statement at-rule: every stylesheet language writes it as the key
+ * followed by `;` among the block's declarations, where it stands
+ * (`'@apply px-4 py-2': true` is `@apply px-4 py-2;`). A statement has no
+ * form in a `style` attribute, so it binds its node to a stylesheet under
+ * every placement. An extension that claims an at-rule's name says what a
+ * key under it means.
  *
  * @example
  * const style: NestedStyleObject = {

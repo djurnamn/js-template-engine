@@ -28,7 +28,7 @@ export function optionalPropType(type: string): string {
 }
 
 /** The top-level union members that already admit `undefined`. */
-const ADMITS_UNDEFINED = new Set(['undefined', 'any', 'unknown']);
+const ADMITS_UNDEFINED = new Set(["undefined", "any", "unknown"]);
 
 /**
  * A type's top-level union members, and whether its top level is a function
@@ -39,30 +39,30 @@ function topLevelOf(type: string): { members: string[]; compound: boolean } {
   const members: string[] = [];
   let compound = false;
   let depth = 0;
-  let quote = '';
+  let quote = "";
   let start = 0;
   for (let i = 0; i < type.length; i += 1) {
     const character = type[i];
-    if (quote !== '') {
-      if (character === '\\') {
+    if (quote !== "") {
+      if (character === "\\") {
         i += 1;
       } else if (character === quote) {
-        quote = '';
+        quote = "";
       }
       continue;
     }
-    if (character === '"' || character === "'" || character === '`') {
+    if (character === '"' || character === "'" || character === "`") {
       quote = character;
-    } else if (character === '=' && type[i + 1] === '>') {
+    } else if (character === "=" && type[i + 1] === ">") {
       compound ||= depth === 0;
       i += 1;
-    } else if ('([{<'.includes(character)) {
+    } else if ("([{<".includes(character)) {
       depth += 1;
-    } else if (')]}>'.includes(character)) {
+    } else if (")]}>".includes(character)) {
       depth -= 1;
-    } else if (depth === 0 && character === '?') {
+    } else if (depth === 0 && character === "?") {
       compound = true;
-    } else if (depth === 0 && character === '|') {
+    } else if (depth === 0 && character === "|") {
       members.push(type.slice(start, i).trim());
       start = i + 1;
     }

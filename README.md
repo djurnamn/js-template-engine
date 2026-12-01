@@ -2,7 +2,7 @@
 
 Define UI components *once*, as typed data, and render them to React, Vue,
 and Svelte components or to annotated HTML and CSS, with styling
-methodologies (BEM, Tailwind) applied as pluggable extensions.
+methodologies (BEM, SUIT CSS, Tailwind) applied as pluggable extensions.
 
 <!-- example: readme-button -->
 ```ts
@@ -79,7 +79,7 @@ dialect. This engine takes the opposite approach:
 |---|---|---|
 | Authoring surface | Code (a static JSX subset) | **Data** (typed TS objects / JSON) |
 | Intermediate format | Internal, not an authoring format | The data **is** the format |
-| Styling | Out of scope | First-class: BEM, Tailwind, stylesheet placement |
+| Styling | Out of scope | First-class: BEM, SUIT CSS, Tailwind, variants, CSS, SCSS, Less, CSS Modules, vanilla-extract, stylesheet placement |
 | Default output | Framework components | **Annotated HTML and CSS, zero extensions required** |
 
 Because templates are plain serializable data, any program can assemble,
@@ -93,14 +93,21 @@ framework.
 
 | Package | Purpose |
 |---|---|
-| [`js-template-engine`](packages/cli) | The CLI: `render` and `validate` |
+| [`js-template-engine`](packages/cli) | The CLI: `render`, `validate` and `import` |
 | [`@js-template-engine/core`](packages/core) | The engine: validation, HTML and CSS output, extension contract |
 | [`@js-template-engine/types`](packages/types) | The template format: TypeScript types + JSON Schema |
 | [`@js-template-engine/extension-react`](packages/extension-react) | React function components (`.tsx`) |
 | [`@js-template-engine/extension-vue`](packages/extension-vue) | Vue single-file components (`.vue`) |
 | [`@js-template-engine/extension-svelte`](packages/extension-svelte) | Svelte components (`.svelte`) |
-| [`@js-template-engine/extension-bem`](packages/extension-bem) | BEM class contribution (`block__element--modifier`) |
+| [`@js-template-engine/extension-bem`](packages/extension-bem) | BEM classes from each node's name (`block__element--modifier`) |
+| [`@js-template-engine/extension-suit`](packages/extension-suit) | SUIT CSS classes from each node's name (`Component-descendant--modifier`) |
 | [`@js-template-engine/extension-tailwind`](packages/extension-tailwind) | Tailwind utility-class contribution |
+| [`@js-template-engine/extension-sass`](packages/extension-sass) | Stylesheets written as SCSS, and Sass in a template resolved to CSS |
+| [`@js-template-engine/extension-less`](packages/extension-less) | Stylesheets written as Less |
+| [`@js-template-engine/extension-css-modules`](packages/extension-css-modules) | CSS Modules: classes read from the stylesheet's exported names |
+| [`@js-template-engine/extension-vanilla-extract`](packages/extension-vanilla-extract) | Stylesheets written as vanilla-extract modules (`.css.ts`) |
+| [`@js-template-engine/stylesheet-loader`](packages/stylesheet-loader) | Styles read from a CSS, SCSS or Less stylesheet onto a template's nodes |
+| [`@js-template-engine/html-importer`](packages/html-importer) | A template written from static HTML and its stylesheet, for a person to finish |
 
 ## How it works
 
@@ -147,6 +154,7 @@ npx js-template-engine render button.ts --target react --styling bem
 The **[getting-started guide](documentation/getting-started.md)** walks through the
 template format - props, expressions, conditionals, iteration, slots,
 events, styles - and every render target.
+The **[styling guide](documentation/styling.md)** covers where styles are stored and how a build delivers them.
 
 ## Building UI kits
 

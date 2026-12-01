@@ -1,6 +1,6 @@
-import type { ConditionalAttributes } from '@js-template-engine/types';
+import type { ConditionalAttributes } from "@js-template-engine/types";
 
-import { normalizeClassList } from './normalize';
+import { normalizeClassList } from "./normalize";
 
 /**
  * A run of condition-gated classes that share the same set of conditions:
@@ -42,7 +42,7 @@ export interface ConditionalClassGroup {
  */
 export function groupConditionalClasses(
   conditionals: readonly ConditionalAttributes[],
-  unconditionalClasses: Iterable<string>
+  unconditionalClasses: Iterable<string>,
 ): ConditionalClassGroup[] {
   const excluded = new Set(unconditionalClasses);
   const entriesByClass = new Map<string, number[]>();
@@ -71,7 +71,7 @@ export function groupConditionalClasses(
     }
     // Classes gated on the same conditions share a group, whichever entries
     // declared them.
-    const key = conditions.join('\u0000');
+    const key = conditions.join("\u0000");
     const last = groups[groups.length - 1];
     if (last !== undefined && last.key === key) {
       last.classes.push(className);
@@ -98,10 +98,10 @@ export function groupConditionalClasses(
  * // => [{ condition: 'open', attributes: { 'aria-expanded': 'true' } }]
  */
 export function withoutConditionalClasses(
-  conditionals: readonly ConditionalAttributes[]
+  conditionals: readonly ConditionalAttributes[],
 ): ConditionalAttributes[] {
   return conditionals.map((conditional) => {
-    if (!('class' in conditional.attributes)) {
+    if (!("class" in conditional.attributes)) {
       return conditional;
     }
     const { class: _removed, ...attributes } = conditional.attributes;
@@ -129,7 +129,7 @@ export function joinConditions(conditions: readonly string[]): string {
     const condition = conditions[0].trim();
     return bindsLooserThanTernaryTest(condition) ? `(${condition})` : condition;
   }
-  return conditions.map((condition) => `(${condition.trim()})`).join(' || ');
+  return conditions.map((condition) => `(${condition.trim()})`).join(" || ");
 }
 
 /**
@@ -140,52 +140,52 @@ export function joinConditions(conditions: readonly string[]): string {
  */
 function bindsLooserThanTernaryTest(expression: string): boolean {
   let depth = 0;
-  let quote = '';
+  let quote = "";
   for (let i = 0; i < expression.length; i += 1) {
     const char = expression[i];
-    if (quote !== '') {
-      if (char === '\\') {
+    if (quote !== "") {
+      if (char === "\\") {
         i += 1;
       } else if (char === quote) {
-        quote = '';
+        quote = "";
       }
       continue;
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'" || char === "`") {
       quote = char;
-    } else if (char === '(' || char === '[' || char === '{') {
+    } else if (char === "(" || char === "[" || char === "{") {
       depth += 1;
-    } else if (char === ')' || char === ']' || char === '}') {
+    } else if (char === ")" || char === "]" || char === "}") {
       depth -= 1;
     } else if (depth === 0) {
       const next = expression[i + 1];
-      if (char === '?') {
-        if (next === '.' || next === '?') {
+      if (char === "?") {
+        if (next === "." || next === "?") {
           i += 1; // `?.` optional chaining or `??` nullish
         } else {
           return true; // ternary
         }
-      } else if (char === ',') {
+      } else if (char === ",") {
         return true;
-      } else if (char === '=') {
+      } else if (char === "=") {
         const previous = expression[i - 1];
-        if (next === '>') {
+        if (next === ">") {
           return true; // arrow
         }
-        if (next === '=') {
-          i += next === '=' && expression[i + 2] === '=' ? 2 : 1; // `==`, `===`
+        if (next === "=") {
+          i += next === "=" && expression[i + 2] === "=" ? 2 : 1; // `==`, `===`
           continue;
         }
         if (
-          previous !== '=' &&
-          previous !== '!' &&
-          previous !== '<' &&
-          previous !== '>'
+          previous !== "=" &&
+          previous !== "!" &&
+          previous !== "<" &&
+          previous !== ">"
         ) {
           return true; // `=` or a compound assignment such as `+=`
         }
         if (
-          (previous === '<' || previous === '>') &&
+          (previous === "<" || previous === ">") &&
           expression[i - 2] === previous
         ) {
           return true; // `<<=`, `>>=`
@@ -236,12 +236,12 @@ export function classAttributeQuote(value: string): '"' | "'" {
  */
 export function escapeClassAttributeValue(
   value: string,
-  quote: '"' | "'" = '"'
+  quote: '"' | "'" = '"',
 ): string {
-  const escaped = value.replace(/&(?=[A-Za-z0-9#])/g, '&amp;');
+  const escaped = value.replace(/&(?=[A-Za-z0-9#])/g, "&amp;");
   return quote === '"'
-    ? escaped.replace(/"/g, '&quot;')
-    : escaped.replace(/'/g, '&#39;');
+    ? escaped.replace(/"/g, "&quot;")
+    : escaped.replace(/'/g, "&#39;");
 }
 
 /**
@@ -275,7 +275,7 @@ export function quoteClassAttributeValue(value: string): string {
  */
 export function classStringLiteral(
   text: string,
-  options: { allowDoubleQuote?: boolean } = {}
+  options: { allowDoubleQuote?: boolean } = {},
 ): string {
   const allowDoubleQuote = options.allowDoubleQuote ?? true;
   if (!/[\\\n\r]/.test(text)) {
@@ -285,14 +285,14 @@ export function classStringLiteral(
     if (allowDoubleQuote && !text.includes('"')) {
       return `"${text}"`;
     }
-    if (!text.includes('`') && !text.includes('${')) {
+    if (!text.includes("`") && !text.includes("${")) {
       return `\`${text}\``;
     }
   }
   const escaped = text
-    .replace(/\\/g, '\\\\')
+    .replace(/\\/g, "\\\\")
     .replace(/'/g, "\\'")
-    .replace(/\n/g, '\\n')
-    .replace(/\r/g, '\\r');
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r");
   return `'${escaped}'`;
 }

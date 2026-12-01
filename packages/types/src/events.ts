@@ -8,16 +8,16 @@
  * multiple accepted keys are written as separate event entries.
  */
 export type KeyEventModifier =
-  | 'enter'
-  | 'escape'
-  | 'tab'
-  | 'space'
-  | 'backspace'
-  | 'delete'
-  | 'arrow-up'
-  | 'arrow-down'
-  | 'arrow-left'
-  | 'arrow-right';
+  | "enter"
+  | "escape"
+  | "tab"
+  | "space"
+  | "backspace"
+  | "delete"
+  | "arrow-up"
+  | "arrow-down"
+  | "arrow-left"
+  | "arrow-right";
 
 /**
  * An event modifier.
@@ -30,12 +30,12 @@ export type KeyEventModifier =
  * generated `event.key` guard everywhere else.
  */
 export type EventModifier =
-  | 'prevent'
-  | 'stop'
-  | 'once'
-  | 'self'
-  | 'capture'
-  | 'passive'
+  | "prevent"
+  | "stop"
+  | "once"
+  | "self"
+  | "capture"
+  | "passive"
   | KeyEventModifier;
 
 /**

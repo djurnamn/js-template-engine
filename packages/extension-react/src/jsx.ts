@@ -1,6 +1,8 @@
 import {
   classExpressions,
-  formatBemCall,
+  classListFunctionCallFor,
+  formatClassListFunctionCall,
+  formatClassRuntimeCall,
   GENERATED_NODE_ATTRIBUTE,
   hasNestedSelectors,
   hasPlainProperties,
@@ -12,17 +14,20 @@ import {
   normalizeNamedSlots,
   rewriteSlotReferences,
   wholeStyleExpression,
-  type BemRuntimeCall,
+  type ClassListFunctionCall,
+  type ClassListFunctionUse,
+  type ClassRuntimeCall,
   type NormalizedExposedBinding,
   type TargetPlan,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   CONSUMER_AND_SPREAD,
   CONSUMER_AND_SPREAD_BINDING,
   AUTHORED_AND_CONSUMER,
+  CONSUMER_AND_AUTHORED,
   AUTHORED_OR_CONSUMER,
   classAttributeQuote,
-  classStringLiteral,
+  classListExpression,
   escapeClassAttributeValue,
   fragmentWrapper,
   groupConditionalClasses,
@@ -34,15 +39,19 @@ import {
   literalMembersWithoutRest,
   joinSiblingLines,
   mergeAttributeOverride,
+  mergesConsumerStyle,
   normalizeSlotName,
+  PLAIN_CLASS_REFERENCE,
   readsRest,
+  referencesClass,
   tokenizeExpression,
   withoutConditionalClasses,
   withShadowedSlotNames,
   tagLines,
   textLines,
+  type ClassReference,
   type SiblingLines,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   Attributes,
   AttributeOverrides,
@@ -56,24 +65,24 @@ import type {
   TemplateNode,
   TextNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { attributeName } from './attribute-names';
-import { COMPOSE_HELPER_NAME, eventProps } from './events';
+import { attributeName } from "./attribute-names";
+import { COMPOSE_HELPER_NAME, eventProps } from "./events";
 import {
   COMPOSE_REFS_NAME,
   INDETERMINATE_REF_NAME,
   reactTag,
   setsThroughRef,
-} from './refs';
+} from "./refs";
 import {
   escapeJsxAttributeValue,
   escapeJsxText,
   quoteSingle,
   toCamelCaseProperty,
-} from './literals';
-import type { ReactNodeOverrides } from './overrides';
-import { ROUTED_REST } from './props';
+} from "./literals";
+import type { ReactNodeOverrides } from "./overrides";
+import { ROUTED_REST } from "./props";
 
 /** Everything the JSX renderer needs besides the nodes themselves. */
 export interface JsxContext {
@@ -169,6 +178,8 @@ export interface JsxContext {
   /** Set when a routed id list joins the consumer's through the generated
    *  `authoredAndConsumer` helper, so the file declares it. */
   usesAuthoredAndConsumer?: boolean;
+  /** Set when a passthrough surface joins the consumer's node marker. */
+  usesConsumerAndAuthored?: boolean;
   /**
    * The default tag of a polymorphic passthrough root. Inside the generic
    * component body the spread's handler for an event is the union of every
@@ -189,11 +200,25 @@ export interface JsxContext {
    * mode. A node present here renders its BEM classes as the `bem(...)` call
    * instead of the literal classes.
    */
-  bemRuntimeCalls?: ReadonlyMap<ElementNode, BemRuntimeCall>;
+  classRuntimeCalls?: ReadonlyMap<ElementNode, ClassRuntimeCall>;
+  /** The local name the runtime helper is called by. Defaults to `bem`. */
+  classRuntimeHelperName?: string;
+  /**
+   * The component's class list functions, when a styling extension declares
+   * one: an element that carries the extension's classes beside a class
+   * decided when the component runs passes them through the function.
+   */
+  classListFunction?: ClassListFunctionUse;
+  /**
+   * How a class name is written: the expression reading it from the
+   * component's class scope (`styles.button`), or `undefined` for a plain
+   * string. Omitted, every class is a plain string.
+   */
+  classReference?: ClassReference;
   warnings: Warning[];
 }
 
-const INDENTATION = '  ';
+const INDENTATION = "  ";
 const MAXIMUM_WIDTH = 80;
 
 /**
@@ -205,35 +230,35 @@ const MAXIMUM_WIDTH = 80;
  * written.
  */
 const NUMERIC_REACT_ATTRIBUTES: ReadonlySet<string> = new Set([
-  'aria-colcount',
-  'aria-colindex',
-  'aria-colspan',
-  'aria-level',
-  'aria-posinset',
-  'aria-rowcount',
-  'aria-rowindex',
-  'aria-rowspan',
-  'aria-setsize',
-  'aria-valuemax',
-  'aria-valuemin',
-  'aria-valuenow',
-  'border',
-  'colSpan',
-  'cols',
-  'high',
-  'low',
-  'marginHeight',
-  'marginWidth',
-  'maxLength',
-  'minLength',
-  'optimum',
-  'results',
-  'rowSpan',
-  'rows',
-  'size',
-  'span',
-  'start',
-  'tabIndex',
+  "aria-colcount",
+  "aria-colindex",
+  "aria-colspan",
+  "aria-level",
+  "aria-posinset",
+  "aria-rowcount",
+  "aria-rowindex",
+  "aria-rowspan",
+  "aria-setsize",
+  "aria-valuemax",
+  "aria-valuemin",
+  "aria-valuenow",
+  "border",
+  "colSpan",
+  "cols",
+  "high",
+  "low",
+  "marginHeight",
+  "marginWidth",
+  "maxLength",
+  "minLength",
+  "optimum",
+  "results",
+  "rowSpan",
+  "rows",
+  "size",
+  "span",
+  "start",
+  "tabIndex",
 ]);
 
 /** A decimal number written as a string: `'0'`, `'-1'`, `'2.5'`. */
@@ -252,7 +277,7 @@ const NUMERIC_STRING = /^-?(?:\d+|\d*\.\d+)$/;
 function numericAttributeValue(
   node: ElementNode,
   key: string,
-  value: string
+  value: string,
 ): string | undefined {
   if (!NUMERIC_REACT_ATTRIBUTES.has(key) || !NUMERIC_STRING.test(value)) {
     return undefined;
@@ -260,7 +285,7 @@ function numericAttributeValue(
   const tagOverride = (node.extensions?.react as ReactNodeOverrides | undefined)
     ?.tag;
   const tag = tagOverride ?? (isDynamicTag(node.tag) ? undefined : node.tag);
-  if (typeof tag === 'string' && !/^[a-z][a-z0-9]*$/.test(tag)) {
+  if (typeof tag === "string" && !/^[a-z][a-z0-9]*$/.test(tag)) {
     return undefined;
   }
   return String(Number(value));
@@ -279,7 +304,7 @@ export function renderJsxNodes(
   nodes: TemplateNode[],
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   return renderJsxSiblings(nodes, path, indent, context).lines;
 }
@@ -295,24 +320,24 @@ export function renderJsxSiblings(
   nodes: TemplateNode[],
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): SiblingLines {
   const joined = joinSiblingLines(
     nodes.map((node, index) =>
-      node.type === 'text'
+      node.type === "text"
         ? textLines(pad(indent), textPiece(node))
         : tagLines(
-            renderJsxNode(node, joinPath(path, `[${index}]`), indent, context)
-          )
+            renderJsxNode(node, joinPath(path, `[${index}]`), indent, context),
+          ),
     ),
-    'between-tags'
+    "between-tags",
   );
   const first = nodes[0];
   const last = nodes[nodes.length - 1];
   return {
     ...joined,
-    leadingText: first?.type === 'text' && /^\s/.test(first.content ?? ''),
-    trailingText: last?.type === 'text' && /\s$/.test(last.content ?? ''),
+    leadingText: first?.type === "text" && /^\s/.test(first.content ?? ""),
+    trailingText: last?.type === "text" && /\s$/.test(last.content ?? ""),
   };
 }
 
@@ -323,19 +348,19 @@ export function renderJsxSiblings(
 export function wrapJsxChildren(
   open: string[],
   children: SiblingLines,
-  close: string
+  close: string,
 ): string[] {
   return joinSiblingLines(
     [tagLines(open), children, tagLines([close])],
-    'between-tags'
+    "between-tags",
   ).lines;
 }
 
 function joinPath(parent: string, segment: string): string {
-  if (parent === '') {
+  if (parent === "") {
     return segment;
   }
-  return segment.startsWith('[')
+  return segment.startsWith("[")
     ? `${parent}${segment}`
     : `${parent}.${segment}`;
 }
@@ -345,18 +370,18 @@ export function renderJsxNode(
   node: TemplateNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const padding = pad(indent);
   switch (node.type) {
-    case 'element':
+    case "element":
       return renderElement(node, path, indent, context);
-    case 'text':
+    case "text":
       return [`${padding}${textPiece(node)}`];
-    case 'comment':
+    case "comment":
       return [`${padding}{/* ${node.content} */}`];
-    case 'fragment': {
-      const wrapper = fragmentWrapper(node, 'react');
+    case "fragment": {
+      const wrapper = fragmentWrapper(node, "react");
       if (wrapper !== undefined) {
         return renderElement(wrapper, path, indent, context);
       }
@@ -366,16 +391,16 @@ export function renderJsxNode(
           node.children,
           `${path}.children`,
           indent + 1,
-          context
+          context,
         ),
-        `${padding}</>`
+        `${padding}</>`,
       );
     }
-    case 'slot':
+    case "slot":
       return renderSlot(node, path, indent, context);
-    case 'conditional':
+    case "conditional":
       return renderConditional(node, path, indent, context);
-    case 'iteration':
+    case "iteration":
       return renderIteration(node, path, indent, context);
     default:
       return [];
@@ -399,19 +424,19 @@ function renderExpressionBody(
   nodes: TemplateNode[],
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): { inline?: string; block: string[] } {
   if (nodes.length === 1) {
     const node = nodes[0];
-    if (node.type === 'text') {
+    if (node.type === "text") {
       const inline =
         node.content !== undefined
           ? quoteSingle(node.content)
           : String(node.expression).trim();
       return { inline, block: [`${pad(indent)}${inline}`] };
     }
-    if (node.type === 'element' || node.type === 'fragment') {
-      const block = renderJsxNode(node, joinPath(path, '[0]'), indent, context);
+    if (node.type === "element" || node.type === "fragment") {
+      const block = renderJsxNode(node, joinPath(path, "[0]"), indent, context);
       return {
         inline: block.length === 1 ? block[0].trimStart() : undefined,
         block,
@@ -422,7 +447,7 @@ function renderExpressionBody(
     block: wrapJsxChildren(
       [`${pad(indent)}<>`],
       renderJsxSiblings(nodes, path, indent + 1, context),
-      `${pad(indent)}</>`
+      `${pad(indent)}</>`,
     ),
   };
 }
@@ -431,7 +456,7 @@ function renderSlot(
   node: SlotNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const propName = context.slotPropNames.get(node.name);
   const reference = `props.${propName}`;
@@ -451,7 +476,7 @@ function renderSlot(
     const call = `${reference}(${scope})`;
     const scopeRequired = context.scopeRequiredSlots.has(node.name);
     if (!hasFallback) {
-      const otherwise = scopeRequired ? 'null' : reference;
+      const otherwise = scopeRequired ? "null" : reference;
       const line = `${padding}{${isFunction} ? ${call} : ${otherwise}}`;
       if (fits(line)) {
         return [line];
@@ -466,7 +491,7 @@ function renderSlot(
       node.fallback as TemplateNode[],
       `${path}.fallback`,
       indent + 2,
-      context
+      context,
     );
     if (body.inline !== undefined) {
       const fallback = scopeRequired
@@ -504,7 +529,7 @@ function renderSlot(
     node.fallback as TemplateNode[],
     `${path}.fallback`,
     indent + 1,
-    context
+    context,
   );
   if (body.inline !== undefined) {
     const line = `${padding}{${reference} ?? ${body.inline}}`;
@@ -524,16 +549,16 @@ function scopeObjectLiteral(exposes: NormalizedExposedBinding[]): string {
   const parts = exposes.map((binding) =>
     binding.value.trim() === binding.name
       ? binding.name
-      : `${binding.name}: ${binding.value.trim()}`
+      : `${binding.name}: ${binding.value.trim()}`,
   );
-  return `{ ${parts.join(', ')} }`;
+  return `{ ${parts.join(", ")} }`;
 }
 
 function renderConditional(
   node: ConditionalNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const padding = pad(indent);
   const branches = node.conditions.map((branch, index) => ({
@@ -543,7 +568,7 @@ function renderConditional(
       branch.children,
       `${path}.conditions[${index}].children`,
       indent + 1,
-      context
+      context,
     ),
   }));
 
@@ -567,7 +592,7 @@ function renderConditional(
   branches.forEach(({ branch, condition, body }, index) => {
     if (index === 0) {
       lines.push(`${padding}{${condition} ? (`);
-    } else if (branch.statement === 'else') {
+    } else if (branch.statement === "else") {
       lines.push(`${padding}) : (`);
     } else {
       lines.push(`${padding}) : ${condition} ? (`);
@@ -576,7 +601,7 @@ function renderConditional(
   });
   const lastBranch = branches[branches.length - 1].branch;
   lines.push(
-    lastBranch.statement === 'else' ? `${padding})}` : `${padding}) : null}`
+    lastBranch.statement === "else" ? `${padding})}` : `${padding}) : null}`,
   );
   return lines;
 }
@@ -595,10 +620,10 @@ const REFERENCE = /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/;
  * @returns The negated condition.
  */
 export function negatedRootCondition(
-  branch: ConditionalNode['conditions'][number],
-  context: JsxContext
+  branch: ConditionalNode["conditions"][number],
+  context: JsxContext,
 ): string {
-  const condition = (conditionExpression(branch, context) ?? '').trim();
+  const condition = (conditionExpression(branch, context) ?? "").trim();
   if (REFERENCE.test(condition)) {
     return `!${condition}`;
   }
@@ -606,7 +631,7 @@ export function negatedRootCondition(
   if (negated !== null && REFERENCE.test(negated[1])) {
     return negated[1];
   }
-  return condition.includes('//') ? `!(${condition}\n  )` : `!(${condition})`;
+  return condition.includes("//") ? `!(${condition}\n  )` : `!(${condition})`;
 }
 
 /** React's slot-presence form for a named slot: its destructured prop. */
@@ -621,13 +646,13 @@ function reactPresence(context: JsxContext): (slotName: string) => string {
  * destructured into scope; the rest of the condition is emitted verbatim.
  */
 function conditionExpression(
-  branch: ConditionalNode['conditions'][number],
-  context: JsxContext
+  branch: ConditionalNode["conditions"][number],
+  context: JsxContext,
 ): string | undefined {
   return rewriteSlotReferences(
     branch.condition,
     context.namedSlots,
-    reactPresence(context)
+    reactPresence(context),
   );
 }
 
@@ -636,12 +661,12 @@ function conditionExpression(
  * conditional modifiers resolved to each slot's React prop - the same
  * resolution the conditional nodes apply.
  */
-function bemCallExpression(
-  runtimeCall: BemRuntimeCall,
-  context: JsxContext
+function classRuntimeCallExpression(
+  runtimeCall: ClassRuntimeCall,
+  context: JsxContext,
 ): string {
   const toPresence = reactPresence(context);
-  return formatBemCall(
+  return formatClassRuntimeCall(
     runtimeCall.elementName,
     runtimeCall.staticModifiers,
     runtimeCall.conditionalModifiers.map((modifier) => ({
@@ -649,9 +674,11 @@ function bemCallExpression(
       condition: rewriteSlotReferences(
         modifier.condition,
         context.namedSlots,
-        toPresence
+        toPresence,
       )!,
-    }))
+    })),
+    context.classRuntimeHelperName,
+    runtimeCall.trailingClasses,
   );
 }
 
@@ -666,7 +693,7 @@ function bemCallExpression(
  * emitted verbatim.
  */
 function parenthesizeIfCompound(
-  condition: string | undefined
+  condition: string | undefined,
 ): string | undefined {
   if (condition === undefined) {
     return condition;
@@ -683,31 +710,31 @@ function parenthesizeIfCompound(
  */
 function hasLooseTopLevelOperator(condition: string): boolean {
   let depth = 0;
-  let quote = '';
+  let quote = "";
   for (let i = 0; i < condition.length; i += 1) {
     const char = condition[i];
-    if (quote !== '') {
-      if (char === '\\') {
+    if (quote !== "") {
+      if (char === "\\") {
         i += 1;
       } else if (char === quote) {
-        quote = '';
+        quote = "";
       }
       continue;
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'" || char === "`") {
       quote = char;
-    } else if (char === '(' || char === '[' || char === '{') {
+    } else if (char === "(" || char === "[" || char === "{") {
       depth += 1;
-    } else if (char === ')' || char === ']' || char === '}') {
+    } else if (char === ")" || char === "]" || char === "}") {
       depth -= 1;
     } else if (depth === 0) {
-      if (char === '?') {
-        if (condition[i + 1] === '.') {
+      if (char === "?") {
+        if (condition[i + 1] === ".") {
           i += 1; // `?.` optional chaining - binds tightly
         } else {
           return true; // `??` nullish or `?` ternary
         }
-      } else if (char === '|' && condition[i + 1] === '|') {
+      } else if (char === "|" && condition[i + 1] === "|") {
         return true;
       }
     }
@@ -717,30 +744,30 @@ function hasLooseTopLevelOperator(condition: string): boolean {
 
 function inlineConditional(
   branches: Array<{
-    branch: ConditionalNode['conditions'][number];
+    branch: ConditionalNode["conditions"][number];
     condition: string | undefined;
     body: { inline?: string };
-  }>
+  }>,
 ): string {
   if (branches.length === 1) {
     return `${parenthesizeIfCompound(branches[0].condition)} && ${branches[0].body.inline}`;
   }
   const terms = branches.map(({ branch, condition, body }) =>
-    branch.statement === 'else'
+    branch.statement === "else"
       ? String(body.inline)
-      : `${condition} ? ${body.inline}`
+      : `${condition} ? ${body.inline}`,
   );
-  if (branches[branches.length - 1].branch.statement !== 'else') {
-    terms.push('null');
+  if (branches[branches.length - 1].branch.statement !== "else") {
+    terms.push("null");
   }
-  return terms.join(' : ');
+  return terms.join(" : ");
 }
 
 function renderIteration(
   node: IterationNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const padding = pad(indent);
   const parameters =
@@ -761,8 +788,8 @@ function renderIteration(
   // loop.
   const { result: body, bindings } = renderInScope(context, () =>
     withShadowedSlotNames(context, [node.item, node.index], () =>
-      renderIterationBody(node, path, indent, context)
-    )
+      renderIterationBody(node, path, indent, context),
+    ),
   );
 
   if (bindings.length > 0) {
@@ -771,7 +798,7 @@ function renderIteration(
       bindings,
       body.block,
       indent + 1,
-      `${padding}})}`
+      `${padding}})}`,
     );
   }
   if (body.inline !== undefined) {
@@ -793,17 +820,17 @@ function renderIteration(
 function dynamicTagBinding(
   node: ElementNode,
   expression: string,
-  context: JsxContext
+  context: JsxContext,
 ): string {
   if (node === context.dynamicRootNode) {
-    return 'RootTag';
+    return "RootTag";
   }
   const count =
     context.dynamicTagCount ?? (context.dynamicTagCount = { value: 0 });
   count.value += 1;
-  const name = count.value === 1 ? 'Tag' : `Tag${count.value}`;
+  const name = count.value === 1 ? "Tag" : `Tag${count.value}`;
   (context.scopeBindings ?? (context.scopeBindings = [])).push(
-    `const ${name} = ${expression.trim()};`
+    `const ${name} = ${expression.trim()};`,
   );
   return name;
 }
@@ -814,7 +841,7 @@ function dynamicTagBinding(
  */
 function renderInScope<T>(
   context: JsxContext,
-  render: () => T
+  render: () => T,
 ): { result: T; bindings: string[] } {
   const outer = context.scopeBindings;
   const bindings: string[] = [];
@@ -836,7 +863,7 @@ function scopedBlock(
   bindings: string[],
   body: string[],
   bodyIndent: number,
-  closer: string
+  closer: string,
 ): string[] {
   const padding = pad(bodyIndent);
   return [
@@ -854,19 +881,19 @@ function renderIterationBody(
   node: IterationNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): { inline?: string; block: string[] } {
   // A lone fragment with no wrapper in React is its children: they take the
   // key, through a keyed Fragment, as several children do. One with a
   // wrapper is that element, which takes the key itself.
   const loneFragment =
-    node.children.length === 1 && node.children[0].type === 'fragment'
+    node.children.length === 1 && node.children[0].type === "fragment"
       ? node.children[0]
       : undefined;
   const wrapper =
     loneFragment === undefined
       ? undefined
-      : fragmentWrapper(loneFragment, 'react');
+      : fragmentWrapper(loneFragment, "react");
   const children =
     loneFragment !== undefined && wrapper === undefined
       ? loneFragment.children
@@ -874,13 +901,13 @@ function renderIterationBody(
   const loneChild =
     wrapper ?? (children.length === 1 ? children[0] : undefined);
 
-  if (loneChild !== undefined && loneChild.type === 'element') {
+  if (loneChild !== undefined && loneChild.type === "element") {
     const block = renderElement(
       loneChild,
       `${path}.children[0]`,
       indent + 1,
       context,
-      node.key
+      node.key,
     );
     return {
       inline: block.length === 1 ? block[0].trimStart() : undefined,
@@ -888,18 +915,18 @@ function renderIterationBody(
     };
   } else if (node.key !== undefined) {
     context.usesFragmentImport = true;
-    const allText = children.every((child) => child.type === 'text');
+    const allText = children.every((child) => child.type === "text");
     const inline = allText
       ? `<Fragment key={${node.key}}>${children
           .map((child) => textPiece(child as TextNode))
-          .join('')}</Fragment>`
+          .join("")}</Fragment>`
       : undefined;
     return {
       inline,
       block: wrapJsxChildren(
         [`${pad(indent + 1)}<Fragment key={${node.key}}>`],
         renderJsxSiblings(children, `${path}.children`, indent + 2, context),
-        `${pad(indent + 1)}</Fragment>`
+        `${pad(indent + 1)}</Fragment>`,
       ),
     };
   } else {
@@ -907,7 +934,7 @@ function renderIterationBody(
       children,
       `${path}.children`,
       indent + 1,
-      context
+      context,
     );
   }
 }
@@ -923,7 +950,7 @@ function renderReactSlotProps(
   node: ElementNode,
   path: string,
   indent: number,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const padding = pad(indent);
   const lines: string[] = [];
@@ -937,14 +964,14 @@ function renderReactSlotProps(
           named.content,
           `${path}.slots.${named.name}.content`,
           indent + 1,
-          context
-        )
+          context,
+        ),
       );
     // A scoped slot's render function is a scope of its own.
     const { result: body, bindings } = scoped
       ? renderInScope(context, render)
       : { result: render(), bindings: [] };
-    const opener = scoped ? `({ ${named.slotScope.join(', ')} }) => ` : '';
+    const opener = scoped ? `({ ${named.slotScope.join(", ")} }) => ` : "";
     if (bindings.length > 0) {
       lines.push(
         ...scopedBlock(
@@ -952,8 +979,8 @@ function renderReactSlotProps(
           bindings,
           body.block,
           indent + 1,
-          `${padding}}}`
-        )
+          `${padding}}}`,
+        ),
       );
       continue;
     }
@@ -964,11 +991,11 @@ function renderReactSlotProps(
         continue;
       }
     }
-    if (opener !== '') {
+    if (opener !== "") {
       lines.push(
         `${padding}${propName}={${opener}(`,
         ...body.block,
-        `${padding})}`
+        `${padding})}`,
       );
     } else {
       lines.push(`${padding}${propName}={`, ...body.block, `${padding}}`);
@@ -978,19 +1005,19 @@ function renderReactSlotProps(
 }
 
 /** Elements whose text renders as written, line breaks included. */
-const WHITESPACE_PRESERVING_TAGS = new Set(['pre', 'textarea']);
+const WHITESPACE_PRESERVING_TAGS = new Set(["pre", "textarea"]);
 
 function renderElement(
   node: ElementNode,
   path: string,
   indent: number,
   context: JsxContext,
-  keyExpression?: string
+  keyExpression?: string,
 ): string[] {
   const padding = pad(indent);
   const parts = buildAttributeParts(node, path, context, keyExpression);
   const children = node.children ?? [];
-  const joined = parts.length > 0 ? ` ${parts.join(' ')}` : '';
+  const joined = parts.length > 0 ? ` ${parts.join(" ")}` : "";
   // A per-target `tag` override replaces the element wholesale (a capitalized
   // value renders as a component reference); otherwise a dynamic tag renders
   // through the hoisted `const RootTag` local (the capitalized binding is what
@@ -1025,17 +1052,17 @@ function renderElement(
   ];
   const openTagLines = (): string[] =>
     hasSlotProps
-      ? multilineOpenWithSlots('>')
+      ? multilineOpenWithSlots(">")
       : fits(`${padding}${open}`)
         ? [`${padding}${open}`]
-        : multilineOpen('>');
+        : multilineOpen(">");
 
   if (children.length === 0) {
     if (hasSlotProps) {
-      return multilineOpenWithSlots('/>');
+      return multilineOpenWithSlots("/>");
     }
     const single = `${padding}<${tag}${joined} />`;
-    return fits(single) ? [single] : multilineOpen('/>');
+    return fits(single) ? [single] : multilineOpen("/>");
   }
 
   const open = `<${tag}${joined}>`;
@@ -1046,11 +1073,11 @@ function renderElement(
   // function child destructuring the received scope.
   if (node.slotScope !== undefined && node.slotScope.length > 0) {
     const openLines = openTagLines();
-    const parameter = `{ ${node.slotScope.join(', ')} }`;
+    const parameter = `{ ${node.slotScope.join(", ")} }`;
     const { result: body, bindings } = renderInScope(context, () =>
       withShadowedSlotNames(context, node.slotScope ?? [], () =>
-        renderExpressionBody(children, `${path}.children`, indent + 2, context)
-      )
+        renderExpressionBody(children, `${path}.children`, indent + 2, context),
+      ),
     );
     if (bindings.length > 0) {
       return [
@@ -1060,7 +1087,7 @@ function renderElement(
           bindings,
           body.block,
           indent + 2,
-          `${padding}${INDENTATION}}}`
+          `${padding}${INDENTATION}}}`,
         ),
         `${padding}${close}`,
       ];
@@ -1080,7 +1107,7 @@ function renderElement(
     ];
   }
 
-  if (!hasSlotProps && children.every((child) => child.type === 'text')) {
+  if (!hasSlotProps && children.every((child) => child.type === "text")) {
     const textChildren = children as TextNode[];
     // JSX trims the whitespace of a text child across line breaks, which a
     // `<pre>` or `<textarea>` renders; its static text holding one is written
@@ -1088,15 +1115,15 @@ function renderElement(
     const preservesLineBreaks =
       WHITESPACE_PRESERVING_TAGS.has(tag) &&
       textChildren.some(
-        (child) => child.content !== undefined && child.content.includes('\n')
+        (child) => child.content !== undefined && child.content.includes("\n"),
       );
     const text = textChildren
       .map((child) =>
         preservesLineBreaks && child.content !== undefined
           ? `{${quoteSingle(child.content)}}`
-          : textPiece(child)
+          : textPiece(child),
       )
-      .join('');
+      .join("");
     const single = `${padding}${open}${text}${close}`;
     if (preservesLineBreaks || fits(single)) {
       return [single];
@@ -1106,14 +1133,14 @@ function renderElement(
   return wrapJsxChildren(
     openTagLines(),
     renderJsxSiblings(children, `${path}.children`, indent + 1, context),
-    `${padding}${close}`
+    `${padding}${close}`,
   );
 }
 
 /** The literal tag of an element React renders as written, if any. */
 function intrinsicTag(node: ElementNode): string | undefined {
   const override = node.extensions?.react as ReactNodeOverrides | undefined;
-  return override?.tag === undefined && typeof node.tag === 'string'
+  return override?.tag === undefined && typeof node.tag === "string"
     ? node.tag
     : undefined;
 }
@@ -1159,11 +1186,11 @@ const optionsSelectedBySelect = new WeakSet<ElementNode>();
  */
 function selectDefaults(node: ElementNode, attributes: Attributes): Attributes {
   const tag = intrinsicTag(node);
-  if (tag === 'option') {
+  if (tag === "option") {
     return optionAttributes(node, attributes);
   }
   if (
-    tag !== 'select' ||
+    tag !== "select" ||
     attributes.value !== undefined ||
     attributes.defaultValue !== undefined ||
     attributes.multiple !== undefined
@@ -1191,7 +1218,7 @@ function selectDefaults(node: ElementNode, attributes: Attributes): Attributes {
     if (isExpressionBinding(preset)) {
       const condition = preset.$expression.trim();
       const otherwise =
-        value === undefined ? 'undefined' : valueExpression(value);
+        value === undefined ? "undefined" : valueExpression(value);
       value = {
         $expression: `${IDENTIFIER_PATH.test(condition) ? condition : `(${condition})`} ? ${valueExpression(optionValue)} : ${otherwise}`,
       };
@@ -1217,7 +1244,7 @@ function valueExpression(value: AttributeValue): string {
     const expression = value.$expression.trim();
     return IDENTIFIER_PATH.test(expression) ? expression : `(${expression})`;
   }
-  return typeof value === 'string' ? quoteSingle(value) : String(value);
+  return typeof value === "string" ? quoteSingle(value) : String(value);
 }
 
 /**
@@ -1227,23 +1254,23 @@ function valueExpression(value: AttributeValue): string {
  */
 function collectOwnOptions(
   nodes: readonly TemplateNode[],
-  options: ElementNode[]
+  options: ElementNode[],
 ): boolean {
   for (const node of nodes) {
-    if (node.type === 'fragment') {
+    if (node.type === "fragment") {
       if (!collectOwnOptions(node.children, options)) {
         return false;
       }
-    } else if (node.type === 'element' && intrinsicTag(node) === 'option') {
+    } else if (node.type === "element" && intrinsicTag(node) === "option") {
       if (
         (node.conditionalAttributes ?? []).some(
-          (entry) => entry.attributes.defaultSelected !== undefined
+          (entry) => entry.attributes.defaultSelected !== undefined,
         )
       ) {
         return false;
       }
       options.push(node);
-    } else if (node.type === 'element' && intrinsicTag(node) === 'optgroup') {
+    } else if (node.type === "element" && intrinsicTag(node) === "optgroup") {
       if (!collectOwnOptions(node.children ?? [], options)) {
         return false;
       }
@@ -1259,15 +1286,15 @@ function holdsDefaultSelected(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.some(holdsDefaultSelected);
   }
-  if (typeof value !== 'object' || value === null) {
+  if (typeof value !== "object" || value === null) {
     return false;
   }
   const record = value as Record<string, unknown>;
   if (
-    record.type === 'element' &&
-    record.tag === 'option' &&
+    record.type === "element" &&
+    record.tag === "option" &&
     JSON.stringify([record.attributes, record.conditionalAttributes]).includes(
-      '"defaultSelected"'
+      '"defaultSelected"',
     )
   ) {
     return true;
@@ -1285,7 +1312,7 @@ function optionValueOf(option: ElementNode): AttributeValue | undefined {
     return value;
   }
   const children = option.children ?? [];
-  if (children.length === 1 && children[0].type === 'text') {
+  if (children.length === 1 && children[0].type === "text") {
     const text = children[0];
     return text.content !== undefined
       ? text.content.trim()
@@ -1300,21 +1327,21 @@ function optionValueOf(option: ElementNode): AttributeValue | undefined {
  */
 function optionAttributes(
   node: ElementNode,
-  attributes: Attributes
+  attributes: Attributes,
 ): Attributes {
-  if (!('defaultSelected' in attributes)) {
+  if (!("defaultSelected" in attributes)) {
     return attributes;
   }
   const keep =
     !optionsSelectedBySelect.has(node) && attributes.selected === undefined;
   return Object.fromEntries(
     Object.entries(attributes).flatMap(([name, value]) =>
-      name !== 'defaultSelected'
+      name !== "defaultSelected"
         ? [[name, value]]
         : keep
-          ? [['selected', value]]
-          : []
-    )
+          ? [["selected", value]]
+          : [],
+    ),
   ) as Attributes;
 }
 
@@ -1324,20 +1351,20 @@ function optionAttributes(
  * does. A `class` written beside it wins.
  */
 function reactAttributeOverride(
-  attributes: AttributeOverrides | undefined
+  attributes: AttributeOverrides | undefined,
 ): AttributeOverrides | undefined {
-  if (attributes === undefined || !('className' in attributes)) {
+  if (attributes === undefined || !("className" in attributes)) {
     return attributes;
   }
   const { className, ...rest } = attributes;
   return rest.class !== undefined
     ? rest
-    : { ...rest, class: className as AttributeOverrides['class'] };
+    : { ...rest, class: className as AttributeOverrides["class"] };
 }
 
 /** An `indeterminate` value as code: its expression, or `true`. */
 function indeterminateCode(value: unknown): string {
-  return isExpressionBinding(value) ? value.$expression.trim() : 'true';
+  return isExpressionBinding(value) ? value.$expression.trim() : "true";
 }
 
 /**
@@ -1359,7 +1386,7 @@ function operand(expression: string): string {
  */
 function combinedIndeterminate(
   own: unknown,
-  entries: ReadonlyArray<{ condition: string; value: unknown }>
+  entries: ReadonlyArray<{ condition: string; value: unknown }>,
 ): string | undefined {
   let combined = setsThroughRef(own) ? indeterminateCode(own) : undefined;
   for (const { condition, value } of entries) {
@@ -1390,7 +1417,7 @@ function indeterminateAsRef(
   node: ElementNode,
   override: ReactNodeOverrides | undefined,
   attributes: Attributes,
-  context: JsxContext
+  context: JsxContext,
 ): { attributes: Attributes; fromEntries: boolean } {
   const entries = (node.conditionalAttributes ?? [])
     .filter((entry) => setsThroughRef(entry.attributes.indeterminate))
@@ -1400,7 +1427,7 @@ function indeterminateAsRef(
     }));
   const value = attributes.indeterminate;
   const combined =
-    reactTag(node, override) === 'input'
+    reactTag(node, override) === "input"
       ? combinedIndeterminate(value, entries)
       : undefined;
   if (combined === undefined) {
@@ -1414,15 +1441,15 @@ function indeterminateAsRef(
   const ordered: Array<[string, unknown]> = [];
   let placed = false;
   for (const [name, entry] of Object.entries(attributes)) {
-    if (name === 'indeterminate' && setsThroughRef(value)) {
+    if (name === "indeterminate" && setsThroughRef(value)) {
       if (ownRef === undefined) {
-        ordered.push(['ref', { $expression: call }]);
+        ordered.push(["ref", { $expression: call }]);
         placed = true;
       }
-    } else if (name === 'ref' && isExpressionBinding(entry)) {
+    } else if (name === "ref" && isExpressionBinding(entry)) {
       context.usesComposeRefs = true;
       ordered.push([
-        'ref',
+        "ref",
         {
           $expression: `${COMPOSE_REFS_NAME}(${call}, ${entry.$expression.trim()})`,
         },
@@ -1433,7 +1460,7 @@ function indeterminateAsRef(
     }
   }
   if (!placed) {
-    ordered.push(['ref', { $expression: call }]);
+    ordered.push(["ref", { $expression: call }]);
   }
   return {
     attributes: Object.fromEntries(ordered) as Attributes,
@@ -1453,9 +1480,9 @@ function warnIndeterminate(
   override: ReactNodeOverrides | undefined,
   attributes: Attributes,
   path: string,
-  context: JsxContext
+  context: JsxContext,
 ): void {
-  if (reactTag(node, override) !== 'input') {
+  if (reactTag(node, override) !== "input") {
     return;
   }
   const message =
@@ -1501,23 +1528,23 @@ function buildAttributeParts(
   node: ElementNode,
   path: string,
   context: JsxContext,
-  keyExpression?: string
+  keyExpression?: string,
 ): string[] {
   const override = node.extensions?.react as ReactNodeOverrides | undefined;
   const attributeOverride = reactAttributeOverride(override?.attributes);
   const merged = selectDefaults(
     node,
-    mergeAttributeOverride(node.attributes, attributeOverride)
+    mergeAttributeOverride(node.attributes, attributeOverride),
   );
   warnIndeterminate(node, override, merged, path, context);
   const { attributes, fromEntries } = indeterminateAsRef(
     node,
     override,
     merged,
-    context
+    context,
   );
   const events = override?.events ?? node.events ?? [];
-  const isOption = intrinsicTag(node) === 'option';
+  const isOption = intrinsicTag(node) === "option";
   // Named-slot references in each condition resolve to the slot's React prop
   // here, so attribute/class expressions match the conditional nodes that gate
   // on the same slot.
@@ -1527,7 +1554,7 @@ function buildAttributeParts(
       return entry;
     }
     return Object.fromEntries(
-      Object.entries(entry).filter(([name]) => name !== 'indeterminate')
+      Object.entries(entry).filter(([name]) => name !== "indeterminate"),
     ) as Attributes;
   };
   // An override removing the node's class takes the condition-gated classes
@@ -1544,7 +1571,7 @@ function buildAttributeParts(
     condition: rewriteSlotReferences(
       conditional.condition,
       context.namedSlots,
-      reactPresence(context)
+      reactPresence(context),
     )!,
   }));
   const isPassthrough = node === context.passthroughNode;
@@ -1560,55 +1587,62 @@ function buildAttributeParts(
   // where its class, style and composed handlers read the consumer's; an
   // authored value's fallback and a joined id list read the consumer's own.
   const passthroughRecords = isPassthrough
-    ? nodeSpreads(attributes).filter((expression) => expression !== 'rest')
+    ? nodeSpreads(attributes).filter((expression) => expression !== "rest")
     : [];
   const consumerRecord =
     passthroughRecords.length > 0
       ? bindConsumerAndSpread(passthroughRecords, context)
-      : 'rest';
+      : "rest";
   // Whether a consumer prop of this name lands on the routed element rather
   // than the root: a declared or slot prop never reaches either share.
   const routes = (key: string): boolean =>
     context.routedEntries !== undefined &&
-    key !== 'ref' &&
+    key !== "ref" &&
     !(context.destructuredNames?.has(key) ?? false) &&
     isRoutedAttribute(context.routedEntries, key, attributeName);
   // The consumer share an id list this element sets joins, the element's ids
   // first: the root's `rest` or the routed element's, when the consumer's
   // value of that name lands on this element.
-  const joinedShare = (name: string): string | undefined => {
+  const joinedShare = (name: string): string | undefined =>
+    isTokenListAttribute(name) ? consumerShare(name) : undefined;
+  // The consumer share an attribute of this name lands on in this element.
+  function consumerShare(name: string): string | undefined {
     const key = attributeName(name);
-    if (!isTokenListAttribute(name)) return undefined;
     if (isRouted && routes(key)) return ROUTED_REST;
     if (
       isPassthrough &&
       !(context.destructuredNames?.has(key) ?? false) &&
       !routes(key)
     ) {
-      return 'rest';
+      return "rest";
     }
     return undefined;
-  };
+  }
   // The consumer `className` (destructured from props) is appended last,
   // after the authored expression classes.
   const consumerClass = !isPassthrough
     ? undefined
-    : consumerRecord === 'rest'
+    : consumerRecord === "rest"
       ? CONSUMER_CLASS_NAME
       : `${consumerRecord}.className`;
   const consumerStyle =
-    consumerRecord === 'rest' ? 'style' : `${consumerRecord}.style`;
+    consumerRecord === "rest" ? "style" : `${consumerRecord}.style`;
 
   // In BEM runtime mode this node renders its BEM classes as the `bem(...)`
   // call: the contributed literals are suppressed from the static class list
   // and the folded conditional classes from the conditional rendering. A
   // node whose class the override removes has no call (`reactRemovesClass`).
-  const runtimeCall = context.bemRuntimeCalls?.get(node);
+  const runtimeCall = context.classRuntimeCalls?.get(node);
   const runtimeCallExpression =
     runtimeCall === undefined
       ? undefined
-      : bemCallExpression(runtimeCall, context);
-  const contributedClasses = new Set(runtimeCall?.contributedClasses ?? []);
+      : classRuntimeCallExpression(runtimeCall, context);
+  // The classes the call stands for: the ones it computes, and the literal
+  // ones joined after it.
+  const contributedClasses = new Set([
+    ...(runtimeCall?.contributedClasses ?? []),
+    ...(runtimeCall?.trailingClasses ?? []),
+  ]);
   const foldedClasses = new Set(runtimeCall?.foldedConditionalClasses ?? []);
   // A conditional class the call already renders - folded into it, or a
   // contributed BEM class - is dropped from the conditional rendering.
@@ -1622,10 +1656,28 @@ function buildAttributeParts(
             class: normalizeClassList(conditional.attributes.class).filter(
               (className) =>
                 !foldedClasses.has(className) &&
-                !contributedClasses.has(className)
+                !contributedClasses.has(className),
             ),
           },
         }));
+
+  // The node's class passes through its class list function where it
+  // carries the declaring extension's classes beside a class decided when
+  // the component runs. An override's class replaces the node's, so it is
+  // written as the override spells it.
+  const classListFunctionFor = (
+    staticClasses: string[],
+    expressions: string[],
+  ): ClassListFunctionCall | undefined =>
+    attributeOverride?.class !== undefined
+      ? undefined
+      : classListFunctionCallFor(
+          context.classListFunction,
+          node,
+          staticClasses,
+          classConditionals,
+          expressions.length + (consumerClass === undefined ? 0 : 1),
+        );
 
   const parts: string[] = [];
   if (keyExpression !== undefined) {
@@ -1635,7 +1687,7 @@ function buildAttributeParts(
   parts.push(
     ...nodeSpreads(attributes)
       .filter((expression) => !passthroughRecords.includes(expression))
-      .map((expression) => `{...${expression}}`)
+      .map((expression) => `{...${expression}}`),
   );
   // A class leads the authored attributes, where hand-written markup puts it.
   const attributesStart = parts.length;
@@ -1644,42 +1696,55 @@ function buildAttributeParts(
   let styleRendered = false;
   let authoredRefComposed = false;
   for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || name === '$spread') {
+    if (value === undefined || name === "$spread") {
       continue;
     }
-    if (name === 'class') {
-      const classValue = value as Attributes['class'];
+    if (name === "class") {
+      const classValue = value as Attributes["class"];
       const staticClasses = normalizeClassList(classValue).filter(
-        (className) => !contributedClasses.has(className)
+        (className) => !contributedClasses.has(className),
       );
       const part = classNamePart(
         staticClasses,
         classConditionals,
         classExpressions(classValue),
         runtimeCallExpression,
-        consumerClass
+        consumerClass,
+        context.classReference,
+        classListFunctionFor(staticClasses, classExpressions(classValue)),
       );
       if (part !== undefined) {
         parts.push(part);
       }
       classRendered = true;
-    } else if (name === 'style') {
+    } else if (name === "style") {
       // A node spreading `rest` whose style reads the consumer's
       // (`{ ...rest.style }`) keeps it last, over its own properties, as a
-      // passthrough root keeps the consumer's style.
+      // passthrough root keeps the consumer's style. A node spreading
+      // `withoutClass(rest)` beside a `consumerClass(rest)` class entry
+      // merges the consumer's style last whether or not its style reads it.
+      const readsRestStyle = readsRest(wholeStyleExpression(value), "style");
+      const mergesRestStyle =
+        !isPassthrough &&
+        context.declaresRest === true &&
+        mergesConsumerStyle(attributes);
       const restStyle =
         !isPassthrough &&
         context.declaresRest === true &&
-        nodeSpreads(attributes).includes('rest') &&
-        readsRest(wholeStyleExpression(value), 'style')
-          ? 'rest.style'
+        (nodeSpreads(attributes).includes("rest") || mergesRestStyle) &&
+        readsRestStyle
+          ? "rest.style"
           : undefined;
       const stylePart = styleProp(
         value as NestedStyleObject,
         context.stylingInline,
-        isPassthrough ? consumerStyle : undefined,
+        isPassthrough
+          ? consumerStyle
+          : mergesRestStyle && !readsRestStyle
+            ? "rest.style"
+            : undefined,
         context,
-        restStyle
+        restStyle,
       );
       if (stylePart !== undefined) {
         parts.push(stylePart);
@@ -1696,22 +1761,22 @@ function buildAttributeParts(
         rewriteSlotReferences(
           value.$expression.trim(),
           context.namedSlots,
-          reactPresence(context)
-        )
+          reactPresence(context),
+        ),
       );
-      if (key === 'ref' && holdsHandle) {
+      if (key === "ref" && holdsHandle) {
         // The surface forwards the consumer's ref; both receive the node.
         context.usesComposeRefs = true;
         authoredRefComposed = true;
         parts.push(`ref={${COMPOSE_REFS_NAME}(${authored}, ref)}`);
-      } else if (key === 'ref' && (isPassthrough || isRouted)) {
+      } else if (key === "ref" && (isPassthrough || isRouted)) {
         // The handle lands on the other element, so this ref is the
         // template's own.
         parts.push(`ref={${authored}}`);
       } else if (
-        key === 'ref' &&
+        key === "ref" &&
         context.declaresRest === true &&
-        nodeSpreads(attributes).includes('rest')
+        nodeSpreads(attributes).includes("rest")
       ) {
         // `rest` carries the consumer's ref; one written after the spread
         // would replace it, so both receive the node.
@@ -1722,7 +1787,7 @@ function buildAttributeParts(
         // consumer's.
         context.usesAuthoredAndConsumer = true;
         parts.push(
-          `${key}={${AUTHORED_AND_CONSUMER}(${authored}, ${joinedShare(name)}, ${quoteSingle(key)})}`
+          `${key}={${AUTHORED_AND_CONSUMER}(${authored}, ${joinedShare(name)}, ${quoteSingle(key)})}`,
         );
       } else if (
         isPassthrough &&
@@ -1731,30 +1796,30 @@ function buildAttributeParts(
       ) {
         context.usesAuthoredOrConsumer = true;
         parts.push(
-          `${key}={${AUTHORED_OR_CONSUMER}(${authored}, rest, ${quoteSingle(key)})}`
+          `${key}={${AUTHORED_OR_CONSUMER}(${authored}, rest, ${quoteSingle(key)})}`,
         );
       } else if (isRouted && routes(key)) {
         // The routed element's authored value falls back to the consumer's
         // routed attribute of the same name.
         context.usesAuthoredOrConsumer = true;
         parts.push(
-          `${key}={${AUTHORED_OR_CONSUMER}(${authored}, ${ROUTED_REST}, ${quoteSingle(key)})}`
+          `${key}={${AUTHORED_OR_CONSUMER}(${authored}, ${ROUTED_REST}, ${quoteSingle(key)})}`,
         );
       } else {
         parts.push(`${key}={${authored}}`);
       }
-    } else if (typeof value === 'boolean') {
+    } else if (typeof value === "boolean") {
       if (value) {
         parts.push(attributeName(name));
       }
-    } else if (typeof value === 'number') {
+    } else if (typeof value === "number") {
       parts.push(`${attributeName(name)}={${value}}`);
     } else if (joinedShare(name) !== undefined) {
       // A static id list on the surface joins the consumer's too.
       const key = attributeName(name);
       context.usesAuthoredAndConsumer = true;
       parts.push(
-        `${key}={${AUTHORED_AND_CONSUMER}(${quoteSingle(String(value))}, ${joinedShare(name)}, ${quoteSingle(key)})}`
+        `${key}={${AUTHORED_AND_CONSUMER}(${quoteSingle(String(value))}, ${joinedShare(name)}, ${quoteSingle(key)})}`,
       );
     } else {
       const key = attributeName(name);
@@ -1762,7 +1827,7 @@ function buildAttributeParts(
       parts.push(
         numeric !== undefined
           ? `${key}={${numeric}}`
-          : `${key}="${escapeJsxAttributeValue(String(value))}"`
+          : `${key}="${escapeJsxAttributeValue(String(value))}"`,
       );
     }
   }
@@ -1773,7 +1838,9 @@ function buildAttributeParts(
       classConditionals,
       [],
       runtimeCallExpression,
-      consumerClass
+      consumerClass,
+      context.classReference,
+      classListFunctionFor([], []),
     );
     if (part !== undefined) {
       parts.splice(attributesStart, 0, part);
@@ -1782,12 +1849,12 @@ function buildAttributeParts(
 
   for (const conditional of conditionals) {
     for (const [name, value] of Object.entries(conditional.attributes)) {
-      if (name === 'class' || name === 'style' || value === undefined) {
+      if (name === "class" || name === "style" || value === undefined) {
         continue;
       }
       const key = attributeName(name);
       const expression =
-        (typeof value === 'string'
+        (typeof value === "string"
           ? numericAttributeValue(node, key, value)
           : undefined) ?? conditionalValueExpression(value as AttributeValue);
       const gated = `${conditional.condition} ? ${expression} : undefined`;
@@ -1796,7 +1863,7 @@ function buildAttributeParts(
         // which stands alone while the condition is false.
         context.usesAuthoredAndConsumer = true;
         parts.push(
-          `${key}={${AUTHORED_AND_CONSUMER}(${gated}, ${joinedShare(name)}, ${quoteSingle(key)})}`
+          `${key}={${AUTHORED_AND_CONSUMER}(${gated}, ${joinedShare(name)}, ${quoteSingle(key)})}`,
         );
         continue;
       }
@@ -1805,19 +1872,28 @@ function buildAttributeParts(
   }
 
   const target = context.plan.get(node);
-  if (target?.generatedNodeValue !== undefined) {
+  const markerShare = consumerShare(GENERATED_NODE_ATTRIBUTE);
+  if (target?.generatedNodeValue !== undefined && markerShare !== undefined) {
+    // A passthrough surface's marker joins the one a composing component
+    // marks its reference with, the consumer's first, so each component's
+    // rule still matches its own token.
+    context.usesConsumerAndAuthored = true;
+    parts.push(
+      `${GENERATED_NODE_ATTRIBUTE}={${CONSUMER_AND_AUTHORED}(${quoteSingle(target.generatedNodeValue)}, ${markerShare}, ${quoteSingle(GENERATED_NODE_ATTRIBUTE)})}`,
+    );
+  } else if (target?.generatedNodeValue !== undefined) {
     parts.push(`${GENERATED_NODE_ATTRIBUTE}="${target.generatedNodeValue}"`);
   }
 
   // A node that spreads exactly `rest` carries the consumer's handlers in it,
   // as a surface root's spread does.
   const spreadsRest =
-    context.declaresRest === true && nodeSpreads(attributes).includes('rest');
+    context.declaresRest === true && nodeSpreads(attributes).includes("rest");
   for (const prop of eventProps(
     events,
     path,
     context.warnings,
-    eventCheckedTag(node)
+    eventCheckedTag(node),
   )) {
     // On a surface root, or a node spreading `rest`, the spread may carry the
     // consumer's handler for the same event; the template's handler composes
@@ -1836,7 +1912,7 @@ function buildAttributeParts(
     if (composable && isRouted && routes(prop.name)) {
       context.usesComposeHelper = true;
       parts.push(
-        `${prop.name}={${COMPOSE_HELPER_NAME}(${ROUTED_REST}.${prop.name}, ${prop.expression})}`
+        `${prop.name}={${COMPOSE_HELPER_NAME}(${ROUTED_REST}.${prop.name}, ${prop.expression})}`,
       );
       continue;
     }
@@ -1849,10 +1925,10 @@ function buildAttributeParts(
       context.usesComposeHelper = true;
       const consumerHandler =
         isPassthrough && context.polymorphicRootTag !== undefined
-          ? `${isPassthrough ? consumerRecord : 'rest'}.${prop.name} as ComponentPropsWithRef<'${context.polymorphicRootTag}'>['${prop.name}']`
-          : `${isPassthrough ? consumerRecord : 'rest'}.${prop.name}`;
+          ? `${isPassthrough ? consumerRecord : "rest"}.${prop.name} as ComponentPropsWithRef<'${context.polymorphicRootTag}'>['${prop.name}']`
+          : `${isPassthrough ? consumerRecord : "rest"}.${prop.name}`;
       parts.push(
-        `${prop.name}={${COMPOSE_HELPER_NAME}(${consumerHandler}, ${prop.expression})}`
+        `${prop.name}={${COMPOSE_HELPER_NAME}(${consumerHandler}, ${prop.expression})}`,
       );
       continue;
     }
@@ -1876,7 +1952,7 @@ function buildAttributeParts(
   }
 
   if (holdsHandle && !authoredRefComposed) {
-    parts.push('ref={ref}');
+    parts.push("ref={ref}");
   }
 
   return parts;
@@ -1890,17 +1966,17 @@ function buildAttributeParts(
  */
 function bindConsumerAndSpread(
   records: readonly string[],
-  context: JsxContext
+  context: JsxContext,
 ): string {
   context.usesConsumerAndSpread = true;
   const bindings = context.scopeBindings ?? (context.scopeBindings = []);
-  const binding = `const ${CONSUMER_AND_SPREAD_BINDING} = ${CONSUMER_AND_SPREAD}({ ...rest, className, style }, ${records.join(', ')});`;
+  const binding = `const ${CONSUMER_AND_SPREAD_BINDING} = ${CONSUMER_AND_SPREAD}({ ...rest, className, style }, ${records.join(", ")});`;
   if (!bindings.includes(binding)) bindings.push(binding);
   return CONSUMER_AND_SPREAD_BINDING;
 }
 
 /** The passthrough root's consumer class, destructured from props. */
-const CONSUMER_CLASS_NAME = 'className';
+const CONSUMER_CLASS_NAME = "className";
 
 /**
  * Builds the `className` part from static, condition-gated, and expression
@@ -1912,43 +1988,86 @@ const CONSUMER_CLASS_NAME = 'className';
  * falsy guard so a falsy runtime value contributes nothing; once any other
  * expression joins, the list renders as an array joined after dropping its
  * falsy entries, so each expression is evaluated exactly once and never
- * stands as a condition of its own. The passthrough root's consumer class,
- * when given, joins last; standing alone it binds bare.
+ * stands as a condition of its own. The array form also carries a list of
+ * more than one entry where no static class or runtime call leads, so no
+ * entry starts with a separating space. The passthrough root's consumer class,
+ * when given, joins last; standing alone it binds bare. A class the
+ * `classReference` reads from the component's class scope is written as
+ * that expression in the same shapes, joined to the plain classes around it
+ * (`styles.button + ' p-4'`).
+ *
+ * With a `classListFunction` call, the classes of the declaring extension
+ * and the run-time sources are the arguments of one call of it, in the same
+ * order (`twMerge('h-9 px-4', size === 'large' ? 'h-10' : '', className)`).
+ * Every other literal class is joined in front of the call's result, in
+ * its own order, where the function cannot drop it
+ * (`['card', twMerge(...)].filter(Boolean).join(' ')`).
  */
 function classNamePart(
   staticClasses: string[],
   conditionals: ConditionalAttributes[],
   authoredExpressionClasses: string[],
   runtimeCall?: string,
-  consumerClass?: string
+  consumerClass?: string,
+  classReference: ClassReference = PLAIN_CLASS_REFERENCE,
+  classListFunction?: ClassListFunctionCall,
 ): string | undefined {
+  const classList = (classes: string[], leadingSpace = false): string =>
+    classListExpression(classes, classReference, { leadingSpace });
   const expressionClasses =
     consumerClass === undefined
       ? authoredExpressionClasses
       : [...authoredExpressionClasses, consumerClass];
+  if (classListFunction !== undefined) {
+    const gated = (group: { conditions: string[]; classes: string[] }) =>
+      `${joinConditions(group.conditions)} ? ${classList(group.classes)} : ''`;
+    const call = formatClassListFunctionCall(classListFunction.name, [
+      ...(classListFunction.argumentClasses.length > 0
+        ? [classList(classListFunction.argumentClasses)]
+        : []),
+      ...classListFunction.argumentGroups.map(gated),
+      ...expressionClasses.map((expression) => expression.trim()),
+    ]);
+    const outside = [
+      ...(classListFunction.outsideClasses.length > 0
+        ? [classList(classListFunction.outsideClasses)]
+        : []),
+      ...(runtimeCall === undefined ? [] : [runtimeCall]),
+      ...classListFunction.outsideGroups.map(gated),
+    ];
+    return outside.length === 0
+      ? `className={${call}}`
+      : `className={[${[...outside, call].join(", ")}].filter(Boolean).join(' ')}`;
+  }
   const conditionalClasses = groupConditionalClasses(
     conditionals,
-    staticClasses
+    staticClasses,
   ).map((group) => ({
     condition: joinConditions(group.conditions),
     classes: group.classes,
   }));
 
-  if (!expressionClasses.every(isReferenceExpression)) {
+  // A list where no static class or runtime call leads has no entry that is
+  // always present, so the separating spaces cannot ride on the entries:
+  // it renders as the array form too, once it holds more than one entry.
+  const leaderless =
+    staticClasses.length === 0 &&
+    runtimeCall === undefined &&
+    conditionalClasses.length + expressionClasses.length > 1;
+
+  if (leaderless || !expressionClasses.every(isReferenceExpression)) {
     const entries: string[] = [];
     if (staticClasses.length > 0) {
-      entries.push(classStringLiteral(staticClasses.join(' ')));
+      entries.push(classList(staticClasses));
     }
     if (runtimeCall !== undefined) {
       entries.push(runtimeCall);
     }
     for (const entry of conditionalClasses) {
-      entries.push(
-        `${entry.condition} ? ${classStringLiteral(entry.classes.join(' '))} : ''`
-      );
+      entries.push(`${entry.condition} ? ${classList(entry.classes)} : ''`);
     }
     entries.push(...expressionClasses.map((expression) => expression.trim()));
-    return `className={[${entries.join(', ')}].filter(Boolean).join(' ')}`;
+    return `className={[${entries.join(", ")}].filter(Boolean).join(' ')}`;
   }
 
   // The runtime call always yields a non-empty string (at least the block
@@ -1960,7 +2079,10 @@ function classNamePart(
       if (staticClasses.length === 0) {
         return undefined;
       }
-      const value = staticClasses.join(' ');
+      if (referencesClass(staticClasses, classReference)) {
+        return `className={${classList(staticClasses)}}`;
+      }
+      const value = staticClasses.join(" ");
       const quote = classAttributeQuote(value);
       return `className=${quote}${escapeClassAttributeValue(value, quote)}${quote}`;
     }
@@ -1971,7 +2093,7 @@ function classNamePart(
       expressionClasses.length === 0
     ) {
       const [entry] = conditionalClasses;
-      return `className={${entry.condition} ? ${classStringLiteral(entry.classes.join(' '))} : ''}`;
+      return `className={${entry.condition} ? ${classList(entry.classes)} : ''}`;
     }
 
     if (
@@ -1995,15 +2117,14 @@ function classNamePart(
 
   const terms: string[] = [];
   if (staticClasses.length > 0) {
-    terms.push(classStringLiteral(staticClasses.join(' ')));
+    terms.push(classList(staticClasses));
   }
   if (runtimeCall !== undefined) {
     terms.push(terms.length === 0 ? runtimeCall : `' ' + ${runtimeCall}`);
   }
   for (const entry of conditionalClasses) {
-    const prefix = terms.length > 0 ? ' ' : '';
     terms.push(
-      `(${entry.condition} ? ${classStringLiteral(prefix + entry.classes.join(' '))} : '')`
+      `(${entry.condition} ? ${classList(entry.classes, terms.length > 0)} : '')`,
     );
   }
   for (const expression of expressionClasses) {
@@ -2014,14 +2135,14 @@ function classNamePart(
       terms.push(`(${expression} ? ' ' + ${expression} : '')`);
     }
   }
-  return `className={${terms.join(' + ')}}`;
+  return `className={${terms.join(" + ")}}`;
 }
 
 function conditionalValueExpression(value: AttributeValue): string {
   if (isExpressionBinding(value)) {
     return value.$expression.trim();
   }
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return quoteSingle(value);
   }
   return String(value);
@@ -2043,7 +2164,7 @@ function styleProp(
   stylingInline: boolean,
   consumerStyle: string | undefined,
   context: JsxContext,
-  restStyle?: string
+  restStyle?: string,
 ): string | undefined {
   const wholeExpression = wholeStyleExpression(style);
   const includeStatic =
@@ -2051,24 +2172,24 @@ function styleProp(
   const entries: string[] = [];
   let hasCustomProperty = false;
   for (const [property, value] of Object.entries(style)) {
-    if (property === '$expression') {
+    if (property === "$expression") {
       continue;
     }
     if (isExpressionBinding(value)) {
       entries.push(
-        `${stylePropertyKey(property)}: ${value.$expression.trim()}`
+        `${stylePropertyKey(property)}: ${value.$expression.trim()}`,
       );
-      if (property.startsWith('--')) {
+      if (property.startsWith("--")) {
         hasCustomProperty = true;
       }
     } else if (
       includeStatic &&
-      (typeof value === 'string' || typeof value === 'number')
+      (typeof value === "string" || typeof value === "number")
     ) {
       const serialized =
-        typeof value === 'number' ? String(value) : quoteSingle(String(value));
+        typeof value === "number" ? String(value) : quoteSingle(String(value));
       entries.push(`${stylePropertyKey(property)}: ${serialized}`);
-      if (property.startsWith('--')) {
+      if (property.startsWith("--")) {
         hasCustomProperty = true;
       }
     }
@@ -2104,13 +2225,13 @@ function styleProp(
   const readsRestLast = consumerStyle === undefined && restStyle !== undefined;
   const literalMembers =
     readsRestLast && wholeExpression !== undefined
-      ? literalMembersWithoutRest(wholeExpression, 'style')
+      ? literalMembersWithoutRest(wholeExpression, "style")
       : undefined;
   if (literalMembers !== undefined) {
-    if (literalMembers.every((member) => member.startsWith('...'))) {
+    if (literalMembers.every((member) => member.startsWith("..."))) {
       objectParts.push(...literalMembers);
     } else {
-      objectParts.push(`...{ ${literalMembers.join(', ')} }`);
+      objectParts.push(`...{ ${literalMembers.join(", ")} }`);
     }
   } else if (
     wholeExpression !== undefined &&
@@ -2125,17 +2246,17 @@ function styleProp(
     objectParts.push(`...${restStyle}`);
   }
   if (!hasCustomProperty) {
-    return `style={{ ${objectParts.join(', ')} }}`;
+    return `style={{ ${objectParts.join(", ")} }}`;
   }
   // `satisfies` checks every key, a typo in a standard property included,
   // against CSSProperties widened by `--*`; the literal stays fresh through
   // it, so the `as` hands it on as plain CSSProperties for React's prop.
   context.usesCssCustomProperty = true;
-  return `style={({ ${objectParts.join(', ')} } satisfies ${CUSTOM_PROPERTY_STYLE_TYPE}) as CSSProperties}`;
+  return `style={({ ${objectParts.join(", ")} } satisfies ${CUSTOM_PROPERTY_STYLE_TYPE}) as CSSProperties}`;
 }
 
 /** The file-local style type admitting CSS custom properties. */
-export const CUSTOM_PROPERTY_STYLE_TYPE = 'StyleWithCustomProperties';
+export const CUSTOM_PROPERTY_STYLE_TYPE = "StyleWithCustomProperties";
 
 /**
  * Whether a style expression is an object literal with a CSS custom
@@ -2144,28 +2265,28 @@ export const CUSTOM_PROPERTY_STYLE_TYPE = 'StyleWithCustomProperties';
  * any expression that is not an object literal, is not one.
  */
 function declaresCustomProperty(expression: string): boolean {
-  if (!expression.startsWith('{') || !expression.endsWith('}')) {
+  if (!expression.startsWith("{") || !expression.endsWith("}")) {
     return false;
   }
   const tokens = tokenizeExpression(expression).filter(
-    (token) => token.kind !== 'space'
+    (token) => token.kind !== "space",
   );
   let depth = 0;
   for (const [index, token] of tokens.entries()) {
-    if (token.kind !== 'punctuator') {
+    if (token.kind !== "punctuator") {
       if (
         depth === 1 &&
-        token.kind === 'string' &&
+        token.kind === "string" &&
         /^(['"])--/.test(token.text) &&
-        tokens[index + 1]?.text === ':'
+        tokens[index + 1]?.text === ":"
       ) {
         return true;
       }
       continue;
     }
-    if (token.text === '{' || token.text === '(' || token.text === '[') {
+    if (token.text === "{" || token.text === "(" || token.text === "[") {
       depth += 1;
-    } else if (token.text === '}' || token.text === ')' || token.text === ']') {
+    } else if (token.text === "}" || token.text === ")" || token.text === "]") {
       depth -= 1;
       if (depth === 0 && index < tokens.length - 1) {
         // The literal closed before the expression ended: not one literal.
@@ -2182,7 +2303,7 @@ function declaresCustomProperty(expression: string): boolean {
  * property.
  */
 function stylePropertyKey(property: string): string {
-  if (property.startsWith('--')) {
+  if (property.startsWith("--")) {
     return quoteSingle(property);
   }
   return toCamelCaseProperty(property);
@@ -2203,27 +2324,27 @@ function stylePropertyKey(property: string): string {
 function memberTarget(expression: string): string {
   const trimmed = expression.trim();
   let depth = 0;
-  let quote = '';
+  let quote = "";
   for (let i = 0; i < trimmed.length; i += 1) {
     const char = trimmed[i];
-    if (quote !== '') {
-      if (char === '\\') {
+    if (quote !== "") {
+      if (char === "\\") {
         i += 1;
       } else if (char === quote) {
-        quote = '';
+        quote = "";
       }
       continue;
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'" || char === "`") {
       quote = char;
-    } else if (char === '(' || char === '[' || char === '{') {
+    } else if (char === "(" || char === "[" || char === "{") {
       depth += 1;
-    } else if (char === ')' || char === ']' || char === '}') {
+    } else if (char === ")" || char === "]" || char === "}") {
       depth -= 1;
     } else if (
       depth === 0 &&
       !/[\w$.]/.test(char) &&
-      !(char === '?' && trimmed[i + 1] === '.')
+      !(char === "?" && trimmed[i + 1] === ".")
     ) {
       return `(${trimmed})`;
     }

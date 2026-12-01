@@ -13,17 +13,18 @@ import {
   stylesheetFiles,
   relayedBindingsOf,
   twoWayBindingsOf,
-  type BemRuntimeBinding,
+  type ClassRuntimeBinding,
   type DiscriminatedSurface,
   type TargetExtension,
   type NormalizedComponent,
   type ResolvedProcessingOptions,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   invokeHandlerDeclaration,
   usesInvokeHandler,
   authoredAndConsumerDeclaration,
   authoredOrConsumerDeclaration,
+  consumerAndAuthoredDeclaration,
   consumerAndSpreadDeclaration,
   consumerAttributesDeclaration,
   conditionalPassthroughOf,
@@ -41,20 +42,25 @@ import {
   twoWayCodeProps,
   typeParameterArguments,
   typeParameterDeclarations,
-  withoutRemovedBemRuntimeCalls,
+  classListFunctionImports,
+  classListFunctionUseOf,
+  classRuntimeHelperOf,
+  withoutRemovedClassRuntimeCalls,
+  resolveClassScope,
+  type ClassReference,
   type ConditionalPassthrough,
   type SiblingLines,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 import type {
   OutputFile,
   ProcessResult,
   StylesheetLink,
   TemplateNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { attributeName } from './attribute-names';
-import { composeEventHandlersDeclaration } from './events';
+import { attributeName } from "./attribute-names";
+import { composeEventHandlersDeclaration } from "./events";
 import {
   CUSTOM_PROPERTY_STYLE_TYPE,
   negatedRootCondition,
@@ -63,15 +69,15 @@ import {
   renderJsxSiblings,
   wrapJsxChildren,
   type JsxContext,
-} from './jsx';
+} from "./jsx";
 import {
   escapeTemplateLiteral,
   objectKey,
   serializeJavaScriptValue,
-} from './literals';
-import type { ReactComponentOverride } from './overrides';
-import { composeRefsDeclaration, indeterminateRefDeclaration } from './refs';
-import { reactReservedNames } from './reserved-names';
+} from "./literals";
+import type { ReactComponentOverride } from "./overrides";
+import { composeRefsDeclaration, indeterminateRefDeclaration } from "./refs";
+import { reactReservedNames } from "./reserved-names";
 import {
   collectSlotProps,
   discriminatedPropsInterface,
@@ -80,12 +86,12 @@ import {
   propsInterface,
   routedRestStatements,
   type SlotProp,
-} from './props';
-import { relayedStatements, twoWayStatements } from './two-way';
+} from "./props";
+import { relayedStatements, twoWayStatements } from "./two-way";
 
 /** The React target extension. */
 export interface ReactExtension extends TargetExtension {
-  readonly key: 'react';
+  readonly key: "react";
 }
 
 /**
@@ -100,9 +106,12 @@ export interface ReactExtension extends TargetExtension {
  * Styling supports all three stylesheet placements: `inline` renders plain
  * style properties as `style={{ ... }}` objects, `in-file` embeds the
  * collected CSS through a rendered `<style>` element, and `separate-file`
- * emits `<Name>.css` with an import. Component script content lives in the
- * component function, where React event props expect their handlers in
- * scope.
+ * emits `<Name>.css` with an import. Under a class scope that renames
+ * classes, such as CSS Modules (the `separate-file` placement only), the
+ * stylesheet is imported under the scope's binding, `styles`, and each
+ * class it defines is read from that object.
+ * Component script content lives in the component function, where React
+ * event props expect their handlers in scope.
  *
  * @example
  * const result = process(template, { extensions: [react()] });
@@ -110,21 +119,22 @@ export interface ReactExtension extends TargetExtension {
  */
 export function react(): ReactExtension {
   return {
-    key: 'react',
-    kind: 'target',
-    restClassAndStyle: { classKey: 'className' },
+    key: "react",
+    kind: "target",
+    restClassAndStyle: { classKey: "className" },
+    stylesheetLinks: { binding: ["separate-file"] },
     overrideKeys: {
       node: TARGET_NODE_OVERRIDE_KEYS,
-      component: [...COMPONENT_OVERRIDE_KEYS, 'client'],
+      component: [...COMPONENT_OVERRIDE_KEYS, "client"],
     },
     // The components take `ref` as a prop, which React 19 introduced.
-    peerDependencies: { react: '^19.0.0' },
+    peerDependencies: { react: "^19.0.0" },
     reservedNames: reactReservedNames,
     render: renderReactComponent,
   };
 }
 
-const INDENTATION = '  ';
+const INDENTATION = "  ";
 const MAXIMUM_WIDTH = 80;
 
 /**
@@ -139,14 +149,16 @@ const CSS_CUSTOM_PROPERTY_STYLE_TYPE = `type ${CUSTOM_PROPERTY_STYLE_TYPE} = CSS
 
 function renderReactComponent(
   component: NormalizedComponent,
-  options: ResolvedProcessingOptions
+  options: ResolvedProcessingOptions,
 ): ProcessResult {
   const warnings: Warning[] = [];
   // A node whose class React removes renders no `bem(...)` call, and with no
   // call left the component needs no `useBem` setup.
-  const overridden = withoutRemovedBemRuntimeCalls(
-    resolveComponentOverrides(component, 'react'),
-    reactRemovesClass
+  // The runtime binding and calls are read here, through `classRuntimeOf`,
+  // and carried from here on as `classRuntime` and `classRuntimeCalls`.
+  const overridden = withoutRemovedClassRuntimeCalls(
+    resolveComponentOverrides(component, "react"),
+    reactRemovesClass,
   );
   // A two-way prop's value and setter are generated; its own default seeds
   // the component's copy, so the prop itself is declared without one. A
@@ -159,32 +171,35 @@ function renderReactComponent(
     props: twoWayCodeProps(overridden.props, serializeJavaScriptValue),
   };
   const placement = options.styling.placement;
-  const styleExtension = options.styling.language === 'scss' ? 'scss' : 'css';
 
   const plan = planTargets(
     resolved.children,
     placement,
-    'inline',
+    "inline",
     resolved.selectorClasses,
-    resolved.name
+    resolved.name,
   );
-  const css = collectCss(
-    resolved,
-    plan,
-    placement,
-    options.styling.language,
-    options.styling.layer
-  );
+  const css = collectCss(resolved, plan, placement, options.styling);
+  // Which classes the component's own stylesheet defines, and so which a
+  // class scope reads from the stylesheet's import; the import is bound
+  // only when a class is read from it.
+  const classScope = resolveClassScope(resolved, plan, options.styling);
+  let usesClassScopeBinding = false;
+  const classReference: ClassReference = (className) => {
+    const expression = classScope.reference(className);
+    usesClassScopeBinding ||= expression !== undefined;
+    return expression;
+  };
   const slotProps = collectSlotProps(resolved.children, resolved.props);
   const surface = discriminatedSurfaceOf(resolved.children);
   const aliases = propAliases(
     [
       ...Object.keys(resolved.props),
       ...(surface?.branches.flatMap((entry) =>
-        Object.keys(entry.branch.props ?? {})
+        Object.keys(entry.branch.props ?? {}),
       ) ?? []),
     ],
-    overridden
+    overridden,
   );
   const local = (name: string): string => aliases.get(name) ?? name;
   const read =
@@ -200,14 +215,14 @@ function renderReactComponent(
       overridden.props,
       read,
       local,
-      surface === undefined
+      surface === undefined,
     ),
     ...relayedStatements(relayedBindings, overridden.props, read, local),
   ];
   // Each derived value is a `const` after the props and two-way values it
   // reads, ahead of the script, which may read it in turn.
   const derivedLines = derivedValuesOf(resolved).flatMap((value) =>
-    `const ${value.name} = ${value.expression.trim()};`.split('\n')
+    `const ${value.name} = ${value.expression.trim()};`.split("\n"),
   );
   // The instance's id comes from `useId()`, called once and unconditionally,
   // and each declared id is a `const` built from it ahead of the derived
@@ -219,7 +234,7 @@ function renderReactComponent(
           `const ${GENERATED_ID_NAME} = useId();`,
           ...declaredIds.map(
             (id) =>
-              `const ${id.name} = ${idExpression(id, id.prop === undefined ? undefined : local(id.prop))};`
+              `const ${id.name} = ${idExpression(id, id.prop === undefined ? undefined : local(id.prop))};`,
           ),
         ]
       : [];
@@ -249,7 +264,7 @@ function renderReactComponent(
       ? polymorphicRootOf(
           passthroughNode,
           resolved.props,
-          resolved.typeParameters
+          resolved.typeParameters,
         )
       : undefined;
   const typeParameters =
@@ -260,16 +275,16 @@ function renderReactComponent(
   // polymorphic root, any element type, the props already being typed by it.
   const rootTagType =
     polymorphic !== undefined
-      ? 'ElementType'
+      ? "ElementType"
       : dynamicRootPassthroughTag !== undefined
         ? `ElementType<ComponentPropsWithRef<'${dynamicRootPassthroughTag}'>>`
         : undefined;
   const renderedRoots = resolved.children.filter(
-    (node) => node.type !== 'comment'
+    (node) => node.type !== "comment",
   );
   const dynamicRootNode =
     renderedRoots.length === 1 &&
-    renderedRoots[0].type === 'element' &&
+    renderedRoots[0].type === "element" &&
     isDynamicTag(renderedRoots[0].tag)
       ? renderedRoots[0]
       : undefined;
@@ -279,19 +294,19 @@ function renderReactComponent(
 
   const context: JsxContext = {
     plan,
-    stylingInline: placement === 'inline',
+    stylingInline: placement === "inline",
     slotPropNames: new Map(
-      slotProps.map((slotProp) => [slotProp.slotName, slotProp.propName])
+      slotProps.map((slotProp) => [slotProp.slotName, slotProp.propName]),
     ),
     scopeRequiredSlots: new Set(
       slotProps
         .filter((slotProp) => slotProp.scopeRequired)
-        .map((slotProp) => slotProp.slotName)
+        .map((slotProp) => slotProp.slotName),
     ),
     namedSlots: new Set(
       slotProps
         .map((slotProp) => slotProp.slotName)
-        .filter((slotName): slotName is string => slotName !== undefined)
+        .filter((slotName): slotName is string => slotName !== undefined),
     ),
     usesFragmentImport: false,
     usesCssCustomProperty: false,
@@ -309,7 +324,13 @@ function renderReactComponent(
       ...Object.keys(resolved.props),
       ...slotProps.map((slotProp) => slotProp.propName),
     ]),
-    bemRuntimeCalls: resolved.bemRuntimeCalls,
+    classRuntimeCalls: resolved.classRuntimeCalls,
+    classRuntimeHelperName:
+      resolved.classRuntime === undefined
+        ? undefined
+        : classRuntimeHelperOf(resolved.classRuntime).local,
+    classListFunction: classListFunctionUseOf(resolved),
+    classReference,
     declaresRest: resolved.rest !== undefined,
     warnings,
   };
@@ -323,7 +344,7 @@ function renderReactComponent(
   // is no fragment to host an in-file `<style>`; its CSS rides `inline` or
   // `separate-file` styling instead.
   const emitStyleElement =
-    surface === undefined && css !== '' && placement !== 'separate-file';
+    surface === undefined && css !== "" && placement !== "separate-file";
 
   let interfaceBlock: string | undefined;
   let functionBlock: string;
@@ -338,10 +359,10 @@ function renderReactComponent(
       slotProps,
       surface.branches.flatMap((entry, index) => {
         const discriminant = discriminantOf(entry.branch);
-        return discriminant?.kind === 'presence'
+        return discriminant?.kind === "presence"
           ? [{ name: discriminant.name, branch: index }]
           : [];
-      })
+      }),
     );
     functionBlock = buildDiscriminatedFunction(
       resolved,
@@ -349,7 +370,7 @@ function renderReactComponent(
       slotProps,
       context,
       aliases,
-      twoWayBlocks
+      twoWayBlocks,
     );
   } else {
     // A conditional passthrough root renders its element alone, after an
@@ -362,7 +383,7 @@ function renderReactComponent(
             conditional,
             resolved.children,
             emitStyleElement,
-            context
+            context,
           );
     interfaceBlock = propsInterface(
       resolved.name,
@@ -371,7 +392,7 @@ function renderReactComponent(
       passthroughTag,
       restTag,
       polymorphic,
-      routed
+      routed,
     );
     functionBlock = buildFunction(
       { ...resolved, typeParameters },
@@ -384,21 +405,21 @@ function renderReactComponent(
       stateBlocks,
       rootTagExpression,
       rootTagType,
-      routed !== undefined
+      routed !== undefined,
     );
   }
   // The component's description is its doc comment, above the function an
   // editor shows on hover; the props interface documents only its members.
   functionBlock = [
-    ...documentationComment(resolved.description, ''),
+    ...documentationComment(resolved.description, ""),
     functionBlock,
-  ].join('\n');
+  ].join("\n");
 
   // A generic component's props type takes its type parameters.
   if (interfaceBlock !== undefined) {
     interfaceBlock = interfaceBlock.replace(
       `${resolved.name}Props`,
-      `${resolved.name}Props${typeParameterDeclarations(typeParameters)}`
+      `${resolved.name}Props${typeParameterDeclarations(typeParameters)}`,
     );
   }
   const importsBlock = buildImports(
@@ -406,7 +427,8 @@ function renderReactComponent(
     css,
     placement,
     options.styling.stylesheetLink,
-    styleExtension,
+    () => classScope.importStatement(usesClassScopeBinding),
+    options.styling.precedingStylesheets ?? [],
     context,
     slotProps.length > 0,
     hasPassthrough,
@@ -414,7 +436,7 @@ function renderReactComponent(
     polymorphic?.usesJsxNamespace === true,
     twoWayBindings.length > 0,
     routed !== undefined,
-    declaredIds.length > 0
+    declaredIds.length > 0,
   );
   const stylesBlock = emitStyleElement
     ? `const componentStyles = \`\n${escapeTemplateLiteral(css)}\n\`;`
@@ -431,7 +453,7 @@ function renderReactComponent(
   // every import. A component holding a two-way value holds state, so it is
   // always one.
   const clientBlock =
-    (resolved.extensions['react'] as ReactComponentOverride | undefined)
+    (resolved.extensions["react"] as ReactComponentOverride | undefined)
       ?.client === true || twoWayBindings.length > 0
       ? "'use client';"
       : undefined;
@@ -445,12 +467,15 @@ function renderReactComponent(
       ...(context.usesAuthoredAndConsumer
         ? [authoredAndConsumerDeclaration()]
         : []),
+      ...(context.usesConsumerAndAuthored
+        ? [consumerAndAuthoredDeclaration()]
+        : []),
       ...(context.usesConsumerAndSpread
         ? [
             consumerAndSpreadDeclaration({
-              classKey: 'className',
-              style: 'object',
-              handlerPattern: '/^on[A-Z]/',
+              classKey: "className",
+              style: "object",
+              handlerPattern: "/^on[A-Z]/",
             }),
           ]
         : []),
@@ -460,7 +485,7 @@ function renderReactComponent(
       ...(routed !== undefined
         ? [consumerAttributesDeclaration(routed.entries, attributeName)]
         : []),
-    ].join('\n\n') || undefined;
+    ].join("\n\n") || undefined;
 
   const sections = [
     clientBlock,
@@ -473,9 +498,9 @@ function renderReactComponent(
   ].filter((section): section is string => section !== undefined);
 
   const files: OutputFile[] = [
-    { path: `${resolved.name}.tsx`, content: `${sections.join('\n\n')}\n` },
+    { path: `${resolved.name}.tsx`, content: `${sections.join("\n\n")}\n` },
   ];
-  if (css !== '' && placement === 'separate-file') {
+  if (css !== "" && placement === "separate-file") {
     files.push(...stylesheetFiles(resolved.name, css, options.styling));
   }
 
@@ -485,10 +510,10 @@ function renderReactComponent(
 /** Node types whose single-line child rendering `{X}` is a valid expression unwrapped. */
 function unwrapsToExpression(node: TemplateNode): boolean {
   return (
-    node.type === 'conditional' ||
-    node.type === 'iteration' ||
-    node.type === 'slot' ||
-    (node.type === 'text' && node.expression !== undefined)
+    node.type === "conditional" ||
+    node.type === "iteration" ||
+    node.type === "slot" ||
+    (node.type === "text" && node.expression !== undefined)
   );
 }
 
@@ -496,12 +521,12 @@ function buildReturn(
   children: TemplateNode[],
   emitStyleElement: boolean,
   context: JsxContext,
-  lonePath = '[0]'
+  lonePath = "[0]",
 ): string[] {
   const loneChild = children.length === 1 ? children[0] : undefined;
 
   if (!emitStyleElement && loneChild !== undefined) {
-    if (loneChild.type === 'element' || loneChild.type === 'fragment') {
+    if (loneChild.type === "element" || loneChild.type === "fragment") {
       const lines = renderJsxNode(loneChild, lonePath, 2, context);
       if (lines.length === 1) {
         const single = `${INDENTATION}return ${lines[0].trimStart()};`;
@@ -512,13 +537,13 @@ function buildReturn(
       return [`${INDENTATION}return (`, ...lines, `${INDENTATION});`];
     }
     if (unwrapsToExpression(loneChild)) {
-      const lines = renderJsxNode(loneChild, '[0]', 2, context);
+      const lines = renderJsxNode(loneChild, "[0]", 2, context);
       if (lines.length === 1) {
         const rendered = lines[0].trimStart();
         const single = `${INDENTATION}return ${rendered.slice(1, -1)};`;
         if (
-          rendered.startsWith('{') &&
-          rendered.endsWith('}') &&
+          rendered.startsWith("{") &&
+          rendered.endsWith("}") &&
           single.length <= MAXIMUM_WIDTH
         ) {
           return [single];
@@ -534,7 +559,7 @@ function buildReturn(
     }
   }
 
-  const siblings = renderJsxSiblings(children, '', 3, context);
+  const siblings = renderJsxSiblings(children, "", 3, context);
   const inner: SiblingLines = emitStyleElement
     ? joinSiblingLines(
         [
@@ -543,7 +568,7 @@ function buildReturn(
           ]),
           siblings,
         ],
-        'between-tags'
+        "between-tags",
       )
     : siblings;
   return [
@@ -551,7 +576,7 @@ function buildReturn(
     ...wrapJsxChildren(
       [`${INDENTATION.repeat(2)}<>`],
       inner,
-      `${INDENTATION.repeat(2)}</>`
+      `${INDENTATION.repeat(2)}</>`,
     ),
     `${INDENTATION});`,
   ];
@@ -566,7 +591,7 @@ function conditionalReturn(
   conditional: ConditionalPassthrough,
   children: readonly TemplateNode[],
   emitStyleElement: boolean,
-  context: JsxContext
+  context: JsxContext,
 ): string[] {
   const branch = conditional.conditional.conditions[0];
   const elementPath =
@@ -576,19 +601,19 @@ function conditionalReturn(
     `${INDENTATION}if (${negatedRootCondition(branch, context)}) {`,
     `${INDENTATION.repeat(2)}return null;`,
     `${INDENTATION}}`,
-    '',
+    "",
     ...buildReturn(
       [conditional.element],
       emitStyleElement,
       context,
-      elementPath
+      elementPath,
     ),
   ];
 }
 
 function reindent(lines: string[], levels: number): string[] {
   const prefix = INDENTATION.repeat(levels);
-  return lines.map((line) => (line === '' ? line : `${prefix}${line}`));
+  return lines.map((line) => (line === "" ? line : `${prefix}${line}`));
 }
 
 function buildFunction(
@@ -602,7 +627,7 @@ function buildFunction(
   twoWayBlocks: readonly string[][],
   rootTagExpression?: string,
   rootTagType?: string,
-  routed = false
+  routed = false,
 ): string {
   const sections: string[][] = [];
 
@@ -612,14 +637,14 @@ function buildFunction(
     slotPropNames,
     component.rest !== undefined,
     aliases,
-    routed
+    routed,
   );
   if (destructuring !== undefined) {
     sections.push([
       `${INDENTATION}${destructuring}`,
       ...(routed
         ? routedRestStatements(component.name).map(
-            (statement) => `${INDENTATION}${statement}`
+            (statement) => `${INDENTATION}${statement}`,
           )
         : []),
     ]);
@@ -647,14 +672,14 @@ function buildFunction(
     sections.push([`${INDENTATION}const RootTag = ${annotated};`]);
   }
 
-  if (component.bemRuntime !== undefined) {
+  if (component.classRuntime !== undefined) {
     sections.push([
-      `${INDENTATION}const bem = ${bemSetupCall(component.bemRuntime)};`,
+      `${INDENTATION}${classRuntimeSetup(component.classRuntime)}`,
     ]);
   }
 
-  if (component.script !== undefined && component.script.trim() !== '') {
-    sections.push(reindent(component.script.trim().split('\n'), 1));
+  if (component.script !== undefined && component.script.trim() !== "") {
+    sections.push(reindent(component.script.trim().split("\n"), 1));
   }
 
   // Dynamic tags below the root, bound after the script so an expression may
@@ -667,15 +692,15 @@ function buildFunction(
 
   const parameter = hasProps
     ? `props: ${component.name}Props${typeParameterArguments(component.typeParameters)}`
-    : '';
+    : "";
   const body = sections.flatMap((section, index) =>
-    index === 0 ? section : ['', ...section]
+    index === 0 ? section : ["", ...section],
   );
   return [
     `export function ${component.name}${typeParameterDeclarations(component.typeParameters)}(${parameter}) {`,
     ...body,
-    '}',
-  ].join('\n');
+    "}",
+  ].join("\n");
 }
 
 /**
@@ -691,35 +716,33 @@ function buildDiscriminatedFunction(
   slotProps: SlotProp[],
   context: JsxContext,
   aliases: ReadonlyMap<string, string>,
-  twoWayBlocks: readonly string[][]
+  twoWayBlocks: readonly string[][],
 ): string {
   const slotPropNames = slotProps.map((slotProp) => slotProp.propName);
   const lines: string[] = [
     `export function ${component.name}${typeParameterDeclarations(component.typeParameters)}(props: ${component.name}Props${typeParameterArguments(component.typeParameters)}) {`,
   ];
 
-  if (component.bemRuntime !== undefined) {
-    lines.push(
-      `${INDENTATION}const bem = ${bemSetupCall(component.bemRuntime)};`
-    );
+  if (component.classRuntime !== undefined) {
+    lines.push(`${INDENTATION}${classRuntimeSetup(component.classRuntime)}`);
   }
 
   // Each two-way prop's value and setter, ahead of the branches like the
   // script, reading the props through `props`.
   for (const block of twoWayBlocks) {
-    lines.push(...reindent(block, 1), '');
+    lines.push(...reindent(block, 1), "");
   }
 
   // The component's script runs once, ahead of the branches: inside one it
   // would make any hook it calls conditional. It reads props through `props`,
   // since each branch destructures its own.
-  if (component.script !== undefined && component.script.trim() !== '') {
-    lines.push(...reindent(component.script.trim().split('\n'), 1), '');
+  if (component.script !== undefined && component.script.trim() !== "") {
+    lines.push(...reindent(component.script.trim().split("\n"), 1), "");
   }
 
   surface.branches.forEach((entry, index) => {
     const { branch, element } = entry;
-    const isElse = branch.statement === 'else';
+    const isElse = branch.statement === "else";
     const baseIndent = isElse ? 1 : 2;
     const branchProps = { ...component.props, ...(branch.props ?? {}) };
     const destructuring = propsDestructuring(
@@ -727,7 +750,7 @@ function buildDiscriminatedFunction(
       true,
       slotPropNames,
       false,
-      aliases
+      aliases,
     );
     const branchBindings: string[] = [];
     const branchContext: JsxContext = {
@@ -743,7 +766,7 @@ function buildDiscriminatedFunction(
       element,
       `[0].conditions[${index}].children[0]`,
       baseIndent + 1,
-      branchContext
+      branchContext,
     );
     // The branch renders against its own context copy; what it found it needs
     // (a type, a helper, an import) is declared once for the whole file.
@@ -752,13 +775,14 @@ function buildDiscriminatedFunction(
     context.usesComposeHelper ||= branchContext.usesComposeHelper;
     context.usesAuthoredOrConsumer ||= branchContext.usesAuthoredOrConsumer;
     context.usesAuthoredAndConsumer ||= branchContext.usesAuthoredAndConsumer;
+    context.usesConsumerAndAuthored ||= branchContext.usesConsumerAndAuthored;
     context.usesConsumerAndSpread ||= branchContext.usesConsumerAndSpread;
     context.usesComposeRefs ||= branchContext.usesComposeRefs;
     context.usesIndeterminateRef ||= branchContext.usesIndeterminateRef;
     const returnLines = wrapReturn(elementLines, baseIndent);
 
     if (index > 0) {
-      lines.push('');
+      lines.push("");
     }
     const bindingLines = (depth: number): string[] =>
       branchBindings.map((binding) => `${INDENTATION.repeat(depth)}${binding}`);
@@ -778,7 +802,7 @@ function buildDiscriminatedFunction(
       const condition =
         discriminant === undefined
           ? branch.condition
-          : discriminant.kind === 'presence'
+          : discriminant.kind === "presence"
             ? `props.${discriminant.name} !== undefined`
             : `props.${discriminant.name}`;
       lines.push(`${INDENTATION}if (${condition}) {`);
@@ -791,8 +815,8 @@ function buildDiscriminatedFunction(
     }
   });
 
-  lines.push('}');
-  return lines.join('\n');
+  lines.push("}");
+  return lines.join("\n");
 }
 
 /** Wraps rendered element lines in a `return ( ... );`, inlining when it fits. */
@@ -812,7 +836,8 @@ function buildImports(
   css: string,
   placement: string,
   stylesheetLink: StylesheetLink,
-  styleExtension: string,
+  stylesheetImport: () => string,
+  precedingStylesheets: readonly string[],
   context: JsxContext,
   hasSlotProps: boolean,
   hasPassthrough: boolean,
@@ -820,7 +845,7 @@ function buildImports(
   usesJsxNamespace: boolean,
   usesState: boolean,
   routed: boolean,
-  usesId: boolean
+  usesId: boolean,
 ): string | undefined {
   const lines: string[] = [];
 
@@ -829,16 +854,16 @@ function buildImports(
   const valueImports: string[] = [];
   const typeImports: string[] = [];
   if (context.usesFragmentImport) {
-    valueImports.push('Fragment');
+    valueImports.push("Fragment");
   }
   // A two-way prop's own copy is React state and its latest value a ref; an
   // author's import of `useState` or `useRef` already binds it.
   const { importStatements: authoredImports } = partitionImports(
-    component.imports
+    component.imports,
   );
   if (usesState) {
     const authored = importedNames(authoredImports);
-    for (const name of ['useRef', 'useState']) {
+    for (const name of ["useRef", "useState"]) {
       if (!authored.has(name)) {
         valueImports.push(name);
       }
@@ -846,36 +871,36 @@ function buildImports(
   }
   // A declared id comes from `useId()`; an author's import of it already
   // binds it.
-  if (usesId && !importedNames(authoredImports).has('useId')) {
-    valueImports.push('useId');
+  if (usesId && !importedNames(authoredImports).has("useId")) {
+    valueImports.push("useId");
   }
   if (hasSlotProps) {
-    typeImports.push('ReactNode');
+    typeImports.push("ReactNode");
   }
   if (hasPassthrough) {
-    typeImports.push('ComponentPropsWithRef');
+    typeImports.push("ComponentPropsWithRef");
   }
   if (routed) {
-    typeImports.push('ComponentPropsWithoutRef');
+    typeImports.push("ComponentPropsWithoutRef");
   }
   if (usesElementType) {
-    typeImports.push('ElementType');
+    typeImports.push("ElementType");
   }
   if (usesJsxNamespace) {
-    typeImports.push('JSX');
+    typeImports.push("JSX");
   }
   if (context.usesCssCustomProperty) {
-    typeImports.push('CSSProperties');
+    typeImports.push("CSSProperties");
   }
   if (context.usesComposeRefs) {
-    typeImports.push('Ref', 'RefCallback');
+    typeImports.push("Ref", "RefCallback");
   } else if (context.usesIndeterminateRef) {
-    typeImports.push('RefCallback');
+    typeImports.push("RefCallback");
   }
   // The import statements come first and the declarations written among
   // them after, so every import heads the file.
   const { importStatements, declarations } = partitionImports(
-    component.imports
+    component.imports,
   );
   const generated = [
     ...valueImports.map((name) => ({ name, typeOnly: false })),
@@ -883,36 +908,40 @@ function buildImports(
   ];
   const { statement: reactImport, merged } = reactImportStatement(
     generated,
-    importStatements
+    importStatements,
   );
   if (reactImport !== undefined) {
     lines.push(reactImport);
   }
 
-  if (component.bemRuntime !== undefined) {
-    lines.push(
-      `import { useBem } from '${component.bemRuntime.importSource}/react';`
-    );
+  if (component.classRuntime !== undefined) {
+    lines.push(classRuntimeImport(component.classRuntime));
   }
+  lines.push(...classListFunctionImports(context.classListFunction));
 
   lines.push(
-    ...importStatements.filter((statement) => !merged.includes(statement))
+    ...importStatements.filter((statement) => !merged.includes(statement)),
   );
 
+  // The stylesheets it links ahead of its own close the imports, its own
+  // last.
+  lines.push(
+    ...precedingStylesheets.map((specifier) => `import '${specifier}';`),
+  );
   // Under `stylesheetLink: 'none'` the stylesheet is still emitted; the
   // component just does not import it, leaving that to the consumer.
   if (
-    css !== '' &&
-    placement === 'separate-file' &&
-    stylesheetLink === 'component'
+    css !== "" &&
+    placement === "separate-file" &&
+    stylesheetLink === "component"
   ) {
-    lines.push(`import './${component.name}.${styleExtension}';`);
+    lines.push(stylesheetImport());
   }
 
   const sections = [lines, declarations]
     .filter((section) => section.length > 0)
-    .map((section) => section.join('\n'));
-  return sections.length > 0 ? sections.join('\n\n') : undefined;
+    .map((section) => section.join("\n"));
+  return sections.length > 0 ? sections.join("\n\n") : undefined;
 }
 
 /** One member of a named import: its specifier as written, and whether it
@@ -951,7 +980,7 @@ const REACT_IMPORT_SOURCE = /^import\b[^]*\bfrom\s*(['"])react\1\s*;?$/;
  */
 function reactImportStatement(
   generated: readonly ImportMember[],
-  authored: readonly string[]
+  authored: readonly string[],
 ): { statement: string | undefined; merged: string[] } {
   if (generated.length === 0) {
     return { statement: undefined, merged: [] };
@@ -959,7 +988,7 @@ function reactImportStatement(
   const merged: string[] = [];
   const authoredMembers: ImportMember[] = [];
   const generatedByLocal = new Map(
-    generated.map((member) => [localName(member), member])
+    generated.map((member) => [localName(member), member]),
   );
   // A `react` import the merge leaves as written - one with a default or
   // namespace binding, or a comment inside its braces - still binds its
@@ -978,13 +1007,13 @@ function reactImportStatement(
     }
     const statementTypeOnly = match[1] !== undefined;
     const members: ImportMember[] = [];
-    for (const specifier of match[2].split(',')) {
-      const text = specifier.trim().replace(/\s+/g, ' ');
-      if (text === '') {
+    for (const specifier of match[2].split(",")) {
+      const text = specifier.trim().replace(/\s+/g, " ");
+      if (text === "") {
         continue;
       }
       members.push({
-        name: text.replace(/^type\s+/, ''),
+        name: text.replace(/^type\s+/, ""),
         typeOnly: statementTypeOnly || /^type\s/.test(text),
       });
     }
@@ -1017,7 +1046,7 @@ function reactImportStatement(
     ...generated.filter(
       (member) =>
         !authoredLocals.has(localName(member)) &&
-        !boundElsewhere.has(localName(member))
+        !boundElsewhere.has(localName(member)),
     ),
     ...uniqueAuthored,
   ];
@@ -1026,16 +1055,16 @@ function reactImportStatement(
   }
   const typeOnly = members.every((member) => member.typeOnly);
   const specifiers = members.map((member) =>
-    member.typeOnly && !typeOnly ? `type ${member.name}` : member.name
+    member.typeOnly && !typeOnly ? `type ${member.name}` : member.name,
   );
-  const keyword = typeOnly ? 'import type' : 'import';
-  const single = `${keyword} { ${specifiers.join(', ')} } from 'react';`;
+  const keyword = typeOnly ? "import type" : "import";
+  const single = `${keyword} { ${specifiers.join(", ")} } from 'react';`;
   // Past the line width each member takes a line of its own, as Prettier
   // writes it.
   const statement =
     single.length <= MAXIMUM_WIDTH
       ? single
-      : `${keyword} {\n${specifiers.map((specifier) => `${INDENTATION}${specifier},`).join('\n')}\n} from 'react';`;
+      : `${keyword} {\n${specifiers.map((specifier) => `${INDENTATION}${specifier},`).join("\n")}\n} from 'react';`;
   return { statement, merged };
 }
 
@@ -1046,24 +1075,38 @@ function localName(member: ImportMember): string {
 }
 
 /**
- * The runtime helper setup expression for a component, e.g.
- * `useBem('Badge')` or `useBem('Badge', { elementSeparator: '-' })`.
+ * The runtime helper import for a component, e.g.
+ * `import { useBem } from 'use-bem/react';`.
  */
-function bemSetupCall(binding: BemRuntimeBinding): string {
-  return `useBem('${binding.block}'${bemConfigurationArgument(binding)})`;
+function classRuntimeImport(binding: ClassRuntimeBinding): string {
+  const helper = classRuntimeHelperOf(binding);
+  return `import { ${helper.hook} } from '${binding.importSource}/react';`;
+}
+
+/**
+ * The runtime helper setup statement for a component, e.g.
+ * `const bem = useBem('Badge');` or
+ * `const bem = useBem('Badge', { elementSeparator: '-' });`.
+ */
+function classRuntimeSetup(binding: ClassRuntimeBinding): string {
+  const helper = classRuntimeHelperOf(binding);
+  const configuration = classRuntimeConfigurationArgument(binding);
+  return `const ${helper.local} = ${helper.hook}('${binding.block}'${configuration});`;
 }
 
 /**
  * The trailing configuration argument for a runtime helper call, present only when a
  * separator differs from the helper's defaults (`__` / `--`).
  */
-function bemConfigurationArgument(binding: BemRuntimeBinding): string {
+function classRuntimeConfigurationArgument(
+  binding: ClassRuntimeBinding,
+): string {
   const entries: string[] = [];
-  if (binding.elementSeparator !== '__') {
+  if (binding.elementSeparator !== "__") {
     entries.push(`elementSeparator: '${binding.elementSeparator}'`);
   }
-  if (binding.modifierSeparator !== '--') {
+  if (binding.modifierSeparator !== "--") {
     entries.push(`modifierSeparator: '${binding.modifierSeparator}'`);
   }
-  return entries.length > 0 ? `, { ${entries.join(', ')} }` : '';
+  return entries.length > 0 ? `, { ${entries.join(", ")} }` : "";
 }

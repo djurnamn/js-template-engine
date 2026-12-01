@@ -44,33 +44,33 @@ export function parenthesizeClassExpression(expression: string): string {
  */
 function hasTopLevelLogicalOperator(expression: string): boolean {
   let depth = 0;
-  let quote = '';
+  let quote = "";
   for (let i = 0; i < expression.length; i += 1) {
     const char = expression[i];
-    if (quote !== '') {
-      if (char === '\\') {
+    if (quote !== "") {
+      if (char === "\\") {
         i += 1;
       } else if (char === quote) {
-        quote = '';
+        quote = "";
       }
       continue;
     }
-    if (char === '"' || char === "'" || char === '`') {
+    if (char === '"' || char === "'" || char === "`") {
       quote = char;
-    } else if (char === '(' || char === '[' || char === '{') {
+    } else if (char === "(" || char === "[" || char === "{") {
       depth += 1;
-    } else if (char === ')' || char === ']' || char === '}') {
+    } else if (char === ")" || char === "]" || char === "}") {
       depth -= 1;
     } else if (depth === 0) {
-      if (char === '?') {
-        if (expression[i + 1] === '.') {
+      if (char === "?") {
+        if (expression[i + 1] === ".") {
           i += 1; // `?.` optional chaining - binds tightly
         } else {
           return true; // `??` nullish or `?` ternary
         }
-      } else if (char === '|' && expression[i + 1] === '|') {
+      } else if (char === "|" && expression[i + 1] === "|") {
         return true;
-      } else if (char === '&' && expression[i + 1] === '&') {
+      } else if (char === "&" && expression[i + 1] === "&") {
         return true;
       }
     }

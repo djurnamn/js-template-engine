@@ -1,6 +1,7 @@
-import { relative } from 'node:path';
+import { relative } from "node:path";
 
-import { TemplateError, templateErrorDetails } from '@js-template-engine/core';
+import { TemplateError, templateErrorDetails } from "@js-template-engine/core";
+import { StylesheetError } from "@js-template-engine/stylesheet-loader";
 
 /**
  * The label a source file is reported under: its path relative to the
@@ -11,7 +12,7 @@ import { TemplateError, templateErrorDetails } from '@js-template-engine/core';
  */
 export function sourceLabel(filePath: string): string {
   const relativePath = relative(process.cwd(), filePath);
-  return relativePath === '' || relativePath.startsWith('..')
+  return relativePath === "" || relativePath.startsWith("..")
     ? filePath
     : relativePath;
 }
@@ -29,7 +30,7 @@ export function formatError(error: unknown): string {
 /**
  * The lines a thrown value reports: one per error a `TemplateError` reports
  * (several when a template breaks several rules), each with its node path,
- * otherwise its message.
+ * one per problem a `StylesheetError` reports, otherwise its message.
  *
  * @param error - The thrown value.
  * @returns One line per reported error.
@@ -37,8 +38,11 @@ export function formatError(error: unknown): string {
 export function errorLines(error: unknown): string[] {
   if (error instanceof TemplateError) {
     return templateErrorDetails(error).map(({ message, nodePath }) =>
-      nodePath === '' ? message : `${message} (at ${nodePath})`
+      nodePath === "" ? message : `${message} (at ${nodePath})`,
     );
+  }
+  if (error instanceof StylesheetError) {
+    return [...error.errors];
   }
   return [formatError(error)];
 }

@@ -5,6 +5,401 @@ All notable changes to JS Template Engine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-01
+
+A minor release, about one component definition in any supported styling:
+names written once for BEM and SUIT CSS, condition-gated styling written
+once as variants, every stylesheet language a writer of its own, a
+stylesheet read onto a template, Tailwind utilities converted through the
+installed Tailwind, and a template imported from static HTML. A template
+that rendered on 2.3.1 renders on 2.4.0 unless one of these names it; each
+changes output or newly rejects a template, and each has its entry under
+Changed or Fixed. Read them before upgrading:
+
+- Every rule keyed on the `data-jte-node` marker matches with `~=`
+  (`[data-jte-node~="Button-0"]` where it read `[data-jte-node="Button-0"]`).
+  CSS of your own written against `[data-jte-node="..."]` stops matching a
+  passthrough root that a composing component also marks; switch it to
+  `~=`.
+- A passthrough root writes the marker of the component that references it
+  before its own (`data-jte-node="Card-0 Button-0"`), where React and Svelte
+  dropped the consumer's marker and Vue the root's. `renderInstance` hands a
+  reference's marker on the same way. `consumerAndAuthored` is a new
+  reserved name.
+- In Vue, a component whose root carries a marker and is no passthrough root
+  sets `inheritAttrs: false` and binds `$attrs` on its root itself, so the
+  consumer's marker joins the root's where it replaced it; class, style,
+  listeners and other attributes land as before. Code reading the
+  component's `inheritAttrs` sees `false`, and `withoutConsumerListeners`
+  and `consumerListeners` are new reserved names.
+- A `script` or `imports` entry, or an override of either, that declares or
+  imports a name a target's generated component declares itself (`bem`,
+  `props`, `mergeProps` and the rest) is now a validation error.
+- A node spreading `withoutClass(rest)` beside a `consumerClass(rest)` class
+  entry merges the consumer's style after its own in React, Vue and Svelte,
+  where its own replaced it.
+- A `:global(...)` or `:local(...)` wrapper in a style key is unwrapped
+  where no framework reads it, so `":global(.dark) &"` writes `.dark .box`
+  and a rule browsers dropped now applies. A Svelte component's own style
+  block and a Vue `scoped` block keep the wrapper.
+- A style key that is a statement at-rule under `true`
+  (`"@apply px-4": true`, `"@layer a, b": true`) is written as `<key>;`,
+  where it wrote nothing. A key holding `;`, `{`, `}` or a line break is a
+  validation error.
+- An unknown `styling.language` is a processing error, where it wrote CSS.
+- A per-target `class` override that leaves out a class a styling extension
+  gives the node warns, naming the class, so a build that fails on warnings
+  fails. List the class in the override or read it in an expression.
+- A React `className` made only of conditional or expression entries is
+  written as an array joined with `filter(Boolean)`, so it no longer
+  renders a leading space; a test matching the old text changes.
+- A Vue component with a `data-jte-node` marker and no `<script setup>` ends
+  its `<script lang="ts">` block with `export default {};`, and an optional
+  spread with no default reads `mergeProps($attrs, extra ?? {})`.
+- Tailwind's `convertStyles`:
+  - fails where its class list would not reproduce the authored cascade (a
+    `:focus` written after `:active`, a later block overriding a media
+    query), naming both declarations; reorder the style, or keep it with
+    `unconvertedStyles: "keep-style"`.
+  - emits one utility where a later shorthand or block overrides an earlier
+    one (`{ paddingLeft: "3px", padding: "5px" }` gives `p-[5px]` alone).
+  - writes Tailwind's named utility where one declares exactly the
+    declaration (`cursor-pointer` where it wrote `[cursor:pointer]`,
+    `opacity-0`, `p-0`, `ms-1`, `truncate`), and a `box-shadow` that is no
+    named shadow as `[box-shadow:...]` where it wrote `shadow-[...]`.
+  - writes a negated comparison with `!==`, and folds a utility gated on a
+    union prop into the one value left.
+  - converts keys that were processing errors: attribute, `group-*`,
+    `peer-*`, motion and print keys, a modifier class the node carries under
+    a condition, `:has()`, `:not()`, `:is()`, `:where()` and selector lists.
+  - refuses a `conditionalAttributes` entry's style that sets what a
+    converted declaration sets, and warns of two nodes sharing a selector
+    class with different declarations.
+  - has new error text: the order error names both declarations, and a
+    component with several unconvertible entries fails with all of them in
+    one error.
+- Under Tailwind's `output: "styles"`, a utility in a node's static `class`
+  warns once per node, where it rendered as a class with no rule, and the
+  warning for utilities in `conditionalAttributes` or a class expression
+  has new text pointing at `variants`.
+- With `tailwind()` in the build, a `group` or `peer` marker class is no
+  longer a node's selector where the node has another class.
+
+### Added
+
+- **Names written once, for every naming convention.** An element node says
+  what it is under `naming: { component, part, modifiers, states }`, in
+  parts that belong to no convention, or sets `naming: false`. The
+  component is the template's name unless a node sets `component`, which
+  holds for its descendants. Each convention writes the names in its own
+  form, with its own casing (`kebab`, `snake`, `camel`, `pascal`,
+  `verbatim`, or an object adding `acronyms` or `letters`), separators and
+  state form, and `namespace` puts a word in front of every component. A
+  convention's own block (`extensions.bem`, `extensions.suit`) is written
+  exactly as given, and read as the node's name by another convention given
+  its key map, so a template written with `extensions.bem` builds under
+  `suit()` unchanged. A state's rule weighs one class and stands in arm
+  order in every convention. Core exports `createNamingExtension(keys,
+  convention, { root, sources })`, the shared casing (`splitWords`,
+  `resolveCasing`, `resolveCasings`, `applyCasing`) and the resolution
+  (`resolveNaming`, `resolveArmNaming`, `namingScopeOf`, `namingOf`,
+  `writeNaming`), so a convention of your own stands exactly as the
+  first-party ones do. The CLI takes `--naming-namespace` and
+  `--naming-root`.
+- **`bem()` reads names and writes states.** It gains `state: "modifier" |
+  "class"` (`button--disabled` by default, or `statePrefix` and the state),
+  `casing: { block, element, modifier, state }`, `namespace`, `root` and
+  `sources`, and exports its key map as `bemNamingKeys`. Runtime mode reads
+  names from `naming` too.
+- **`@js-template-engine/extension-suit`.** `suit({ casing, namespace,
+  root, sources })` writes SUIT CSS classes (`Button`, `Button-iconLabel`,
+  `Button--primary`, `is-disabled`; with a namespace `acme-Button`), pascal
+  case for the component name and camel case for the rest by default, and
+  exports `suitNamingKeys`. The CLI takes `--styling suit`.
+- **Variants.** An element states its condition-gated styling once, for
+  every styling, under `variants`: a prop variant `{ prop, values }` gives
+  one arm per value, a condition variant `{ condition, otherwise? }` one arm
+  and an optional second. An arm names a `modifier` or a `state` and
+  carries literal `class` names, a literal `style` and styling-extension
+  blocks, such as Tailwind utilities under `extensions.tailwind.classes`.
+  Every target renders the arms through its conditional classes, and an
+  arm's style becomes the rule of its class (`.button--large`, or
+  `:where(.Button).is-disabled` where the state class is shared). Two prop
+  variants may share a value key unless a naming extension of the build
+  would write one class for both, which is a processing error suggesting
+  `modifier: "<prop>-<value>"`. Core exports `expandVariantArms` and
+  `variantStylings`.
+- **A conditional style with no class carries its rule on a generated
+  marker.** A `conditionalAttributes` entry with a `style` and no `class`,
+  and a variant arm whose style no class carries, set
+  `data-jte-<component>-<n>="<Name>"` under their condition, and the rule is
+  keyed on it, in every target, placement and class scope. The marker is
+  never a class, and a build that renders utilities as classes sets none.
+- **Native CSS nesting.** `styling.nesting: "native"` (`--styling-nesting
+  native`) writes nested blocks a browser reads with no compile step, under
+  every placement and target. A child nests only where the nesting keeps
+  the cascade of the flat output; any other rule is written at the top
+  level.
+- **`@js-template-engine/extension-less`.** `less()` writes nested Less in a
+  `.less` file or a `<style lang="less">` block, with Sass includes
+  resolved to CSS first, and `--styling-language less` constructs it.
+  Values, selectors and at-rule preludes are escaped, and Less-only syntax
+  in a template is a processing error. `lessSourceCompilers()` compiles a
+  Less source for the stylesheet loader, with `less` an optional peer.
+- **`@js-template-engine/extension-sass`.** `sass({ loadPaths, importers })`
+  writes SCSS and owns Sass resolution, the cascade layer order module
+  (`SASS_LAYER_ORDER_FILE`) and `@include` keys; `sass({ output: false })`
+  resolves Sass source to CSS for a build that writes another language.
+  `styling.language: "scss"`, `styling.loadPaths`, `styling.sassImporters`
+  and `@include` keys keep their output without it passed. A component's
+  Sass preamble has a key of its own, `extensions.sass.preamble`, written at
+  file scope ahead of the component's `style` string.
+  `sassSourceCompilers()` compiles a SCSS or Sass source for the stylesheet
+  loader. Dart Sass loads when a build first compiles Sass, so importing
+  core loads none.
+- **`@js-template-engine/extension-css-modules`.** `cssModules()` is a class
+  scope passed beside whichever language the build writes. It names the
+  stylesheet `<Name>.module.css` (`.module.scss`, `.module.less`) and has
+  the component read each class its stylesheet defines from it:
+  `styles["button"]` in React and Svelte, `$style["button"]` in a Vue
+  `<style module>` block. `--styling-class-scope module` constructs it. The
+  html target, `inline`, `stylesheetLink: "none"` and BEM runtime mode are
+  processing errors beside it.
+- **`@js-template-engine/extension-vanilla-extract`.** `vanillaExtract()`
+  writes the stylesheet as `<Name>.css.ts`, one exported `style()` per
+  class, which the React, Vue or Svelte component imports and reads its
+  classes from. `--styling-language vanilla-extract` constructs it. It
+  needs `separate-file`, and the html target, a class scope extension,
+  native nesting, `stylesheetLink: "none"` and BEM runtime mode are errors
+  beside it. A consumer needs a bundler integration and
+  `@vanilla-extract/css` 1.21.3 or later.
+- **Stylesheet languages are extensions.** The extension kind
+  `"stylesheet-language"` (`StylesheetLanguageExtension`,
+  `isStylesheetLanguageExtension`) supplies a `StylesheetWriter` and, for a
+  language that decides it, a class scope. A writer is handed the rule list
+  core holds (each node's selector, style object, the component-level
+  style, the cascade layer) through `write(stylesheet, tools)`, never CSS
+  text, with core's serializers as `tools`, and `core/emitter` exports
+  `flattenStylesheet` to read the rules as a tree. A
+  target declares the class scope links it writes as `stylesheetLinks`. An
+  extension claims at-rule names with `atRules`, resolving its keys for
+  writers that do not pass them through, as `sass()` claims `include` and
+  `tailwind()` claims `apply`.
+- **`@js-template-engine/stylesheet-loader`.** `attachStylesheet(template,
+  stylesheet, { extensions, componentName, layered })` returns a template
+  whose nodes, variant arms and conditional entries carry the stylesheet's
+  rules: a rule's subject class picks the node by the classes the build's
+  styling extensions give it, and a rule with no class of the component
+  becomes the component-level style. The result is written out again and
+  compared with the stylesheet: a class no node carries, a node styled in
+  both places and two rules the build would reorder are errors, all
+  reported in one `StylesheetError`. `compileStylesheetSource(source, {
+  compilers })` compiles a SCSS, Sass or Less source with the compilers the
+  Sass and Less extensions export. The CLI takes `--stylesheet <path>`.
+- **A stylesheet read in the styling it is written for.** With
+  `writtenFor`, the extensions whose classes a stylesheet names,
+  `attachStylesheet` pairs each class with the build's, re-spells every
+  selector (inside at-rules and `:is()`, `:not()`, `:where()`, `:has()`)
+  and attaches it, so a stylesheet written for BEM attaches in a SUIT CSS
+  build. `otherComponents` re-spells a class of another component the
+  stylesheet names, such as slot content. The CLI takes
+  `--stylesheet-styling <names>` and warns of a style class no node carries
+  in the styling being built (`uncarriedStyleClassesOf` in core).
+- **Stylesheets a component links ahead of its own.**
+  `styling.precedingStylesheets` lists stylesheets each target links before
+  the component's own, in its own form (imports in React and Svelte,
+  `<style src>` blocks in Vue, `<link>` elements opening an html page),
+  under every placement. A component template's `stylesheetDependencies`
+  names the components whose stylesheets it needs, such as a table cell
+  needing its table's; rendering ignores it.
+- **Tailwind utilities converted through the installed Tailwind and a
+  theme.** `loadTailwindCompiler({ theme, themeCss, base, darkSelector })`
+  loads `tailwindcss` 4.1.18 or later, an optional peer, and
+  `tailwind({ output: "styles", compiler })` converts through it: theme
+  tokens (`bg-primary`), arbitrary variants and composed utilities convert,
+  and a class neither Tailwind nor the theme knows is a processing error
+  that names the theme. `compiler.themeCss()` returns the stylesheet a
+  page loads beside the components. A theme that imports
+  `tailwindcss/preflight.css` gets the reset. The CLI takes
+  `--tailwind-compiler` and `--tailwind-theme <path>` and writes
+  `tailwind-theme.css`. Three options build on the compiler:
+  - `preflightReset: true` on `loadTailwindCompiler`
+    (`--tailwind-preflight-reset`) gives each node
+    the part of Tailwind's preflight that applies to its element, in a
+    `@layer base.reset` block, so a converted component renders as under
+    Tailwind with preflight and a kit writes no reset.
+  - `plainComposition: true` on `tailwind()`
+    (`--tailwind-plain-composition`) writes a shadow, ring, transform,
+    filter or gradient without Tailwind's `--tw-*` custom properties where
+    the composition sits in one rule.
+  - `classSource: true` on `tailwind()` (`--tailwind-class-source`) reads
+    the utilities a node writes in `class`, and in a `conditionalAttributes`
+    entry, as Tailwind classes, so a component written in class strings
+    converts; `classSource: { except: [...] }`
+    (`--tailwind-class-source-except`) keeps named classes the author's.
+- **Tailwind's `output: "apply"`.** `tailwind({ output: "apply", reference })`
+  writes a node's utilities, and a variant arm's, as one `@apply` statement
+  in the rule of its own class, and ends the stylesheet with
+  `@reference "tailwindcss"` (or the `reference` given, or none with
+  `false`), for the consumer's Tailwind build to resolve. The html target,
+  `inline`, React's `in-file` placement, a class scope other than the
+  global one and vanilla-extract are processing errors beside it. The CLI
+  takes `--tailwind-output apply`, `--tailwind-reference` and
+  `--no-tailwind-reference`.
+- **Declared fallbacks for what does not convert.** `unconvertible: "error"
+  | "keep-class" | "apply"` under `output: "styles"`, and
+  `unconvertedStyles: "error" | "keep-style"` under `convertStyles`, default
+  to `"error"`; each fallback taken is one warning per component, and a
+  fallback is checked against the converted declarations. The CLI takes
+  `--tailwind-unconvertible` and `--tailwind-unconverted-styles`.
+- **Utilities on variant arms.** An arm carries utilities under
+  `extensions.tailwind.classes`: classes on the arm's condition under
+  `output: "classes"`, the rule of the arm's class under `"styles"`. Under
+  `"classes"` the extension warns of two utilities Tailwind's stylesheet
+  would apply in another order than the CSS build. `convertStyles` converts
+  an arm's style, and a key naming a class the node carries under a
+  condition, to utilities on that condition, checked for every combination
+  of the conditions against Tailwind's own utility order.
+- **A class merge function for utility kits.** `tailwind({ classMerge: {
+  importSource, name } })` (`--tailwind-class-merge-import-source`,
+  `--tailwind-class-merge-name`) names a function, such as `twMerge` of
+  `tailwind-merge`, that the React, Vue and Svelte output passes a node's
+  utilities through wherever a class is decided at run time, so the last
+  class wins: the node's utilities, each arm's, the expression classes,
+  then the consumer's. Classes of other styling extensions are joined in
+  front of the call, so a consumer's `flex` cannot drop a component's BEM
+  class. The function's name is reserved. Core carries it as a generic
+  hook, `StylingExtension.classListFunction`.
+- **`fromCva`.** `@js-template-engine/extension-tailwind/cva` exports
+  `fromCva(base, configuration)`, taking the two arguments `cva()` takes, so
+  a configuration can be pasted as written. It returns `node`, the
+  element's `extensions.tailwind.classes` and `variants`, and `props`, one
+  prop per variant typed as the union of its value keys with its
+  `defaultVariants` value as default. Boolean variants, number keys and
+  compound variants are read, and a configuration it cannot read throws,
+  naming the variant and value. The template builds under every target and
+  styling.
+- **`@js-template-engine/html-importer`.** `importHtml(html, options)`
+  returns a component template and a report of what it inferred, guessed
+  and left for a person, each with its node path. It reads class names back
+  into `naming` by running BEM and SUIT CSS in reverse, attaches a
+  stylesheet through the stylesheet loader (beside the template as
+  `<name>.styles.css`, or into it with `styles: "inline"`), and checks every
+  result by building it and comparing the cascade with the input's. With
+  `engineAnnotations` (`--engine-annotations`) it reads the engine's own
+  html output back, bindings, markers and conditional comments included.
+  The CLI takes `js-template-engine import <file.html>`.
+- **Hooks for styling extensions.** `isSelectorEligible(className)` keeps a
+  class from becoming a node's selector, `claimLiteralClasses` takes a
+  node's literal classes as the extension's own,
+  `contributeVariantClasses`, `contributeVariantStyles` and
+  `overrideKeys.variant` read variant arms, and
+  `selfCompoundClassReader(element, context)` says what a class compounded
+  with `&` is. A styling context gains `build` (the facts of the build:
+  `hasTarget`, `compilesInDocumentStyles`, `placement`,
+  `stylesheetCarriesStatements`, `classScopeRenamesClasses`),
+  `closedPropValues(name)`, `variantArms` and `classConditions`, and
+  `contributeComponentCss` takes the build and a `warn` function. Core
+  exports `componentClassesOf`, `namedClassesOf`, `hasStatements`,
+  `StylingBuild` and `sortExtensionsByKind`, and `core/emitter` exports
+  `readCondition` and `mergesConsumerStyle`; `conditionsAreExclusive` reads
+  a condition against its negation and a comparison in any form.
+- **A `rest` node keeps the consumer's class through its own class entry.**
+  On a node spreading `rest`, an expression entry reading the consumer's
+  class (`consumerClass(rest)`, `rest.className` in React, `rest.class` in
+  Svelte) counts as reading it, so the node keeps the classes its styling
+  extensions give it and is not warned about.
+- **An extension marks a reserved name it imports.**
+  `ReservedName.importedFrom` names the module a reserved name comes from;
+  a template importing that export from that module under that name is
+  accepted.
+
+### Changed
+
+- **A component's marker matches with `~=` and joins its consumer's.** A
+  marked passthrough root writes the consumer's `data-jte-node`, then its
+  own, each token once, through a generated `consumerAndAuthored` helper,
+  and every rule keyed on the marker matches with `~=`, so each component's
+  rule matches its own token. The html target's root comment says so.
+- **A marked Vue root binds the consumer's attributes itself.** The
+  component sets `defineOptions({ inheritAttrs: false })`, binds `$attrs`
+  after the root's own attributes and joins the markers, the consumer's
+  first. A root that also spreads an object folds its attributes, its
+  spread and `$attrs` into one `mergeProps` binding in written order and
+  binds listeners through `v-on`, so they run spread, own, consumer, as on
+  an unmarked root.
+- **A name the generated code declares is reserved against imports and
+  scripts.** Validation reads every top-level declaration of a component's
+  `script` and of each override, and every declaration and import binding
+  of each `imports` entry, and refuses a name a target's generated component
+  declares itself, naming the clash, the target and what to rename. A value
+  import of the name from the module the target imports it from is
+  accepted, so `import { useId } from "react"` and
+  `import { computed } from "vue"` keep working.
+- **A consumer's style merges into a spread of `withoutClass(rest)`.** A
+  node spreading `withoutClass(rest)` beside a `consumerClass(rest)` class
+  entry merges the consumer's style after its own, so the consumer's wins
+  with no style reading `rest.style`.
+- **A per-target class override that leaves out styling-extension classes
+  warns**, per node and target, naming each class the override neither
+  lists nor reads in an expression.
+- **An unknown `styling.language` is a processing error.**
+- **A statement at-rule key under `true` is written.** `"@apply px-4": true`
+  writes `@apply px-4;` among the block's declarations in every stylesheet
+  language and binds its node to a stylesheet; vanilla-extract refuses it.
+  An at-rule that takes a block under `true` writes nothing, as before.
+- **A conditional entry with a `style` and no `class` is valid.** Its rule
+  is keyed on a generated marker (see Added), where validation refused it.
+- **`convertStyles` names Tailwind's own utilities and writes gates as a
+  person would.** A declaration takes the utility that declares exactly it
+  (`cursor-pointer`, `flex-1`, `ms-1`, `tracking-[0.03em]`), declarations of
+  one block that together are a utility become it (`truncate`,
+  `size-full`), a zero converts in any unit, and a negated comparison reads
+  `variant !== "filled"`. Everything that does not convert is reported in
+  one error, and an order error names both declarations, their utilities
+  and the order Tailwind sorts their variants in. Two blocks setting one
+  property to one value are no longer an order error.
+- **Under the compiler, a misspelled theme token names the theme it is
+  missing from**, or says the compiler was loaded with no theme.
+
+### Deprecated
+
+- **Core's BEM-named symbols**, in favor of names for any convention:
+  `formatBemCall` is `formatClassRuntimeCall`, `BemConditionalModifier` is
+  `ConditionalModifier`, `BemRuntimeBinding` is `ClassRuntimeBinding`,
+  `BemRuntimeCall` is `ClassRuntimeCall`, `withoutRemovedBemRuntimeCalls`
+  in `core/emitter` is `withoutRemovedClassRuntimeCalls`, and a normalized
+  component's `bemRuntime` and `bemRuntimeCalls` are `classRuntime` and
+  `classRuntimeCalls`. All are removed in 3.0.0.
+- **`CollapseVocabulary` and the `collapseVocabulary` hook and map**, in
+  favor of `selfCompoundClassReader`. They work as before until 3.0.0.
+- **`LAYER_ORDER_MODULE_FILE` and `serializeRulesScss` from core**, in favor
+  of `SASS_LAYER_ORDER_FILE` and the writer of
+  `@js-template-engine/extension-sass`. Both are removed in 3.0.0.
+
+### Fixed
+
+- **A Vue component with a `data-jte-node` marker and no `<script setup>`
+  builds with Vite.** Its plain `<script lang="ts">` block exported no
+  default, so Vite's production build failed; it now ends in
+  `export default {};`.
+- **Vue spreads an optional prop with no default through `mergeProps`
+  without a type error.** It reads `extra ?? {}`, since `mergeProps` takes
+  no `undefined` and vue-tsc rejected the component.
+- **A React class list of only conditional entries renders no stray
+  space.** A later entry holding alone rendered `class=" split--brand"`.
+- **A `:global(...)` wrapper works where nothing reads it.** In the html and
+  React output, a separate stylesheet and a Vue style block that is not
+  `scoped`, the wrapper is unwrapped, so the rule applies where browsers
+  dropped it.
+- **`convertStyles` writes a `box-shadow` that is no named shadow as an
+  arbitrary property.** `shadow-[...]` composed it with Tailwind's ring and
+  inset layers, so the element computed five shadow layers where the style
+  has one. A value that is exactly a named shadow's is that utility.
+- **A `group` or `peer` marker is never a node's selector** where the node
+  has another class, so its rules are written under the naming class and
+  its `peer-*` and `group-*` keys convert back.
+
 ## [2.3.1] - 2026-11-15
 
 A patch release with no change to what a template renders. The notes on

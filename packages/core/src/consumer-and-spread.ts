@@ -1,15 +1,15 @@
 /** The name of the generated helper that combines a surface's spread records with the consumer's attributes. */
-export const CONSUMER_AND_SPREAD = 'consumerAndSpread';
+export const CONSUMER_AND_SPREAD = "consumerAndSpread";
 
 /** The name a component binds the combined record to on its surface root. */
-export const CONSUMER_AND_SPREAD_BINDING = 'restAndSpread';
+export const CONSUMER_AND_SPREAD_BINDING = "restAndSpread";
 
 /** How one target spells what the helper merges. */
 export interface ConsumerAndSpreadSpelling {
   /** The class attribute's key: `className` in React, `class` in Svelte. */
   classKey: string;
   /** What a style holds: an object in React, CSS text in Svelte. */
-  style: 'object' | 'text';
+  style: "object" | "text";
   /** The pattern a handler key matches: `on` and a capital in React, `on` and a lowercase letter in Svelte. */
   handlerPattern: string;
 }
@@ -30,36 +30,36 @@ export interface ConsumerAndSpreadSpelling {
  * // const restAndSpread = consumerAndSpread({ ...rest, className, style }, extraProps);
  */
 export function consumerAndSpreadDeclaration(
-  spelling: ConsumerAndSpreadSpelling
+  spelling: ConsumerAndSpreadSpelling,
 ): string {
   const styleMerge =
-    spelling.style === 'object'
+    spelling.style === "object"
       ? "        merged[key] = typeof current === 'object' && current !== null && typeof value === 'object' ? { ...current, ...value } : value;"
       : "        merged[key] = typeof current === 'string' && current !== '' && typeof value === 'string' ? `${current}; ${value}` : value;";
   return [
     `function ${CONSUMER_AND_SPREAD}<Consumer extends object>(consumer: Consumer, ...records: unknown[]): Consumer {`,
-    '  const merged: Record<string, unknown> = { ...(consumer as Record<string, unknown>) };',
-    '  for (const record of records) {',
+    "  const merged: Record<string, unknown> = { ...(consumer as Record<string, unknown>) };",
+    "  for (const record of records) {",
     "    if (typeof record !== 'object' || record === null) continue;",
-    '    for (const [key, value] of Object.entries(record)) {',
-    '      const current = merged[key];',
+    "    for (const [key, value] of Object.entries(record)) {",
+    "      const current = merged[key];",
     `      const merges = key === '${spelling.classKey}' || key === 'style' || ${spelling.handlerPattern}.test(key);`,
-    '      if (merges && (value === undefined || value === null)) continue;',
+    "      if (merges && (value === undefined || value === null)) continue;",
     `      if (key === '${spelling.classKey}') {`,
     "        merged[key] = [current, value].filter(Boolean).join(' ');",
     "      } else if (key === 'style') {",
     styleMerge,
     "      } else if (merges && typeof current === 'function' && typeof value === 'function') {",
-    '        merged[key] = (...parameters: unknown[]) => {',
-    '          current(...parameters);',
-    '          value(...parameters);',
-    '        };',
-    '      } else {',
-    '        merged[key] = value;',
-    '      }',
-    '    }',
-    '  }',
-    '  return merged as Consumer;',
-    '}',
-  ].join('\n');
+    "        merged[key] = (...parameters: unknown[]) => {",
+    "          current(...parameters);",
+    "          value(...parameters);",
+    "        };",
+    "      } else {",
+    "        merged[key] = value;",
+    "      }",
+    "    }",
+    "  }",
+    "  return merged as Consumer;",
+    "}",
+  ].join("\n");
 }

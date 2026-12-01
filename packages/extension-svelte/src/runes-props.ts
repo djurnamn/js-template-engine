@@ -2,23 +2,23 @@ import {
   normalizeExposes,
   normalizeNamedSlots,
   TemplateError,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   isBindableDefinition,
   normalizeSlotName,
   optionalPropType,
   propAliases,
   propDocumentation,
-} from '@js-template-engine/core/emitter';
-import type { NormalizedExposedBinding } from '@js-template-engine/core';
+} from "@js-template-engine/core/emitter";
+import type { NormalizedExposedBinding } from "@js-template-engine/core";
 import type {
   ExposedBinding,
   JsonValue,
   PropDefinition,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { objectKey, serializeJavaScriptValue } from './literals';
+import { objectKey, serializeJavaScriptValue } from "./literals";
 
 /** A snippet prop synthesized from a slot, for the runes props surface. */
 export interface SnippetProp {
@@ -87,7 +87,7 @@ export interface PassthroughSurfaceTypes {
  */
 export function collectSnippetProps(
   children: TemplateNode[],
-  declaredProps: Record<string, PropDefinition>
+  declaredProps: Record<string, PropDefinition>,
 ): SnippetProp[] {
   const snippetProps: SnippetProp[] = [];
   const byPropName = new Map<string, SnippetProp>();
@@ -102,24 +102,24 @@ export function collectSnippetProps(
   const registerSlot = (
     slotName: string | undefined,
     exposes: Record<string, ExposedBinding> | undefined,
-    nodePath: string
+    nodePath: string,
   ): void => {
     const propName =
-      slotName === undefined ? 'children' : normalizeSlotName(slotName);
+      slotName === undefined ? "children" : normalizeSlotName(slotName);
     const existing = byPropName.get(propName);
     if (existing !== undefined) {
       if (existing.slotName !== slotName) {
         throw new TemplateError(
-          `Slots '${existing.slotName ?? '(default)'}' and '${slotName ?? '(default)'}' both normalize to the Svelte snippet prop '${propName}'`,
-          nodePath
+          `Slots '${existing.slotName ?? "(default)"}' and '${slotName ?? "(default)"}' both normalize to the Svelte snippet prop '${propName}'`,
+          nodePath,
         );
       }
       return;
     }
     if (propName in declaredProps) {
       throw new TemplateError(
-        `The slot '${slotName ?? '(default)'}' collides with the declared prop '${propName}'`,
-        nodePath
+        `The slot '${slotName ?? "(default)"}' collides with the declared prop '${propName}'`,
+        nodePath,
       );
     }
     const snippetProp: SnippetProp = {
@@ -134,11 +134,11 @@ export function collectSnippetProps(
 
   const visit = (nodes: TemplateNode[], path: string): void => {
     nodes.forEach((node, index) => {
-      const nodePath = path === '' ? `[${index}]` : `${path}[${index}]`;
+      const nodePath = path === "" ? `[${index}]` : `${path}[${index}]`;
       switch (node.type) {
-        case 'element':
+        case "element":
           if (node.slotScope !== undefined && node.slotScope.length > 0) {
-            shadowingNames.add('children');
+            shadowingNames.add("children");
             node.slotScope.forEach((name) => shadowingNames.add(name));
           }
           if (node.children) {
@@ -150,25 +150,25 @@ export function collectSnippetProps(
             visit(named.content, `${nodePath}.slots.${named.name}`);
           }
           break;
-        case 'fragment':
+        case "fragment":
           visit(node.children, `${nodePath}.children`);
           break;
-        case 'conditional':
+        case "conditional":
           node.conditions.forEach((branch, branchIndex) => {
             visit(
               branch.children,
-              `${nodePath}.conditions[${branchIndex}].children`
+              `${nodePath}.conditions[${branchIndex}].children`,
             );
           });
           break;
-        case 'iteration':
+        case "iteration":
           shadowingNames.add(node.item);
           if (node.index !== undefined) {
             shadowingNames.add(node.index);
           }
           visit(node.children, `${nodePath}.children`);
           break;
-        case 'slot':
+        case "slot":
           registerSlot(node.name, node.exposes, nodePath);
           if (node.fallback) {
             visit(node.fallback, `${nodePath}.fallback`);
@@ -180,7 +180,7 @@ export function collectSnippetProps(
     });
   };
 
-  visit(children, '');
+  visit(children, "");
 
   // Alias every snippet prop a projected snippet declaration would shadow.
   // The alias appends `Slot` (`icon` -> `iconSlot`) and extends until free of
@@ -213,11 +213,11 @@ export function collectSnippetProps(
  */
 export function snippetPropType(snippetProp: SnippetProp): string {
   if (snippetProp.exposes.length === 0) {
-    return 'Snippet';
+    return "Snippet";
   }
   const scope = snippetProp.exposes
-    .map((binding) => `${binding.name}: ${binding.type ?? 'any'}`)
-    .join('; ');
+    .map((binding) => `${binding.name}: ${binding.type ?? "any"}`)
+    .join("; ");
   return `Snippet<[{ ${scope} }]>`;
 }
 
@@ -232,7 +232,7 @@ export function snippetPropType(snippetProp: SnippetProp): string {
 function propsMembers(
   declaredProps: Record<string, PropDefinition>,
   snippetProps: SnippetProp[],
-  passthrough: PassthroughSurfaceTypes | undefined
+  passthrough: PassthroughSurfaceTypes | undefined,
 ): string[] {
   const members: string[] = [];
   for (const [name, definition] of Object.entries(declaredProps)) {
@@ -240,28 +240,28 @@ function propsMembers(
     members.push(
       ...propDocumentation(
         definition,
-        '  ',
+        "  ",
         definition.default === undefined
           ? undefined
-          : serializeJavaScriptValue(definition.default as JsonValue)
-      )
+          : serializeJavaScriptValue(definition.default as JsonValue),
+      ),
     );
     members.push(
       required
         ? `  ${objectKey(name)}: ${definition.type};`
-        : `  ${objectKey(name)}?: ${optionalPropType(definition.type)};`
+        : `  ${objectKey(name)}?: ${optionalPropType(definition.type)};`,
     );
   }
   for (const snippetProp of snippetProps) {
     members.push(
-      `  ${snippetProp.propName}?: ${snippetPropType(snippetProp)} | undefined;`
+      `  ${snippetProp.propName}?: ${snippetPropType(snippetProp)} | undefined;`,
     );
   }
   if (passthrough !== undefined) {
     members.push(
-      '  class?: string | undefined;',
-      '  style?: string | undefined;',
-      `  element?: ${optionalPropType(passthrough.element)};`
+      "  class?: string | undefined;",
+      "  style?: string | undefined;",
+      `  element?: ${optionalPropType(passthrough.element)};`,
     );
   }
   return members;
@@ -284,11 +284,11 @@ export function runesPropsDeclaration(
   declaredProps: Record<string, PropDefinition>,
   snippetProps: SnippetProp[],
   passthrough?: PassthroughSurfaceTypes,
-  restAttributes?: string
+  restAttributes?: string,
 ): string | undefined {
   const members = propsMembers(declaredProps, snippetProps, passthrough);
   if (passthrough !== undefined) {
-    const props = `type Props = ${passthrough.attributes} & {\n${members.join('\n')}\n};`;
+    const props = `type Props = ${passthrough.attributes} & {\n${members.join("\n")}\n};`;
     return passthrough.declaration === undefined
       ? props
       : `${passthrough.declaration}\n\n${props}`;
@@ -296,12 +296,12 @@ export function runesPropsDeclaration(
   if (restAttributes !== undefined) {
     return members.length === 0
       ? `type Props = ${restAttributes};`
-      : `type Props = ${restAttributes} & {\n${members.join('\n')}\n};`;
+      : `type Props = ${restAttributes} & {\n${members.join("\n")}\n};`;
   }
   if (members.length === 0) {
     return undefined;
   }
-  return `interface Props {\n${members.join('\n')}\n}`;
+  return `interface Props {\n${members.join("\n")}\n}`;
 }
 
 /** How wide a single-line destructure may render before wrapping. */
@@ -312,7 +312,7 @@ const MAXIMUM_WIDTH = 80;
  * the spread in the markup and the event composition on a surface root both
  * reference it.
  */
-export const REST_PROPERTIES_NAME = 'restProperties';
+export const REST_PROPERTIES_NAME = "restProperties";
 
 /**
  * Renders the `$props()` destructure for a runes component:
@@ -343,7 +343,9 @@ export function runesPropsDestructure(
   snippetProps: SnippetProp[],
   passthrough: boolean,
   rest = false,
-  aliases: ReadonlyMap<string, string> = propAliases(Object.keys(declaredProps))
+  aliases: ReadonlyMap<string, string> = propAliases(
+    Object.keys(declaredProps),
+  ),
 ): string | undefined {
   const entries = Object.entries(declaredProps).map(([name, definition]) => {
     const value =
@@ -356,7 +358,7 @@ export function runesPropsDestructure(
     // A bindable prop is declared to Svelte with `$bindable`, its default
     // inside, so a consumer's `bind:` compiles and follows the component.
     if (definition.bindable === true) {
-      return `${binding} = $bindable(${value ?? (definition.required === true ? '' : 'undefined')})`;
+      return `${binding} = $bindable(${value ?? (definition.required === true ? "" : "undefined")})`;
     }
     // A two-way prop takes no fallback: `undefined` leaves the value to the
     // component, and Svelte rejects `bind:` to `undefined` on a prop with one.
@@ -377,28 +379,28 @@ export function runesPropsDestructure(
     ...snippetProps.map((snippetProp) =>
       snippetProp.localName === snippetProp.propName
         ? snippetProp.propName
-        : `${snippetProp.propName}: ${snippetProp.localName}`
-    )
+        : `${snippetProp.propName}: ${snippetProp.localName}`,
+    ),
   );
   if (passthrough) {
     entries.push(
-      'class: className = undefined',
-      'style = undefined',
-      'element = $bindable(undefined)',
-      `...${REST_PROPERTIES_NAME}`
+      "class: className = undefined",
+      "style = undefined",
+      "element = $bindable(undefined)",
+      `...${REST_PROPERTIES_NAME}`,
     );
   } else if (rest) {
-    entries.push('...rest');
+    entries.push("...rest");
   }
   if (entries.length === 0) {
     return undefined;
   }
 
-  const singleLine = `let { ${entries.join(', ')} }: Props = $props();`;
+  const singleLine = `let { ${entries.join(", ")} }: Props = $props();`;
   if (singleLine.length <= MAXIMUM_WIDTH) {
     return singleLine;
   }
   // A rest element may not carry a trailing comma.
-  const trailingComma = passthrough || rest ? '' : ',';
-  return `let {\n  ${entries.join(',\n  ')}${trailingComma}\n}: Props = $props();`;
+  const trailingComma = passthrough || rest ? "" : ",";
+  return `let {\n  ${entries.join(",\n  ")}${trailingComma}\n}: Props = $props();`;
 }

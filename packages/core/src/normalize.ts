@@ -1,52 +1,47 @@
 import type {
   Attributes,
+  ConditionalAttributes,
   ComponentExtensionOverrides,
   DeclaredId,
   ElementNode,
+  NestedStyleObject,
   PropDefinition,
   RestDefinition,
+  SelfCompoundClassReader,
   Template,
   TemplateNode,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import type { BemConditionalModifier } from './bem-call';
-import { isExpressionBinding } from './expression-binding';
+import type { ClassListFunctionBinding } from "./class-list-function";
+import type { ConditionalModifier } from "./class-runtime-call";
+import { isExpressionBinding } from "./expression-binding";
+import type { CollapseVocabulary } from "./self-compound-class";
+
+export type { CollapseVocabulary };
 
 /**
- * One element's collapsible BEM vocabulary, declared by a styling extension
- * (BEM) so the stylesheet serializers can collapse a self-compound nested
- * selector (`&.{baseClass}{modifierSeparator}{suffix}`) to its single-class
- * form, restoring hand-written specificity. Never inferred by core - an
- * extension supplies it (`StylingExtension.collapseVocabulary`).
+ * The names a runtime class helper goes by in generated code.
  */
-export interface CollapseVocabulary {
-  /** The node's effective BEM base class, e.g. `'card'`. */
-  baseClass: string;
-  /** The BEM modifier separator, e.g. `'--'`. */
-  modifierSeparator: string;
-  /**
-   * The node's BEM block, e.g. `'card'`, given with {@link elementSeparator}
-   * when the node can carry no class of another element of its block. A
-   * self-compound selector naming a modifier of another element of the
-   * block (`&.card__footer--wide` on the `card__body` node) can then never
-   * match the node, and the serializers drop it.
-   */
-  block?: string;
-  /** The BEM element separator, e.g. `'__'`, given with {@link block}. */
-  elementSeparator?: string;
+export interface ClassRuntimeHelper {
+  /** The hook a React component sets the helper up with, e.g. `'useBem'`. */
+  hook: string;
+  /** The factory the other targets set it up with, e.g. `'createBem'`. */
+  factory: string;
+  /** The local name the component calls it by, e.g. `'bem'`. */
+  local: string;
 }
 
 /**
- * Component-level binding for BEM runtime mode, declared by a styling
- * extension (BEM) when it renders classes as `bem(...)` calls instead of
+ * Component-level binding for runtime class mode, declared by a styling
+ * extension when it renders classes as helper calls (`bem(...)`) instead of
  * literal strings. Scripted targets use it to emit the helper import and
  * the single `const bem = createBem('block')` / `useBem('block')` setup line;
- * the per-element {@link BemRuntimeCall} entries supply the call expressions.
- * Absent when no component uses runtime mode. Never inferred by core - an
- * extension supplies it (`StylingExtension.runtime`).
+ * the per-element {@link ClassRuntimeCall} entries supply the call
+ * expressions. Absent when no component uses runtime mode. Never inferred by
+ * core - an extension supplies it (`StylingExtension.runtime`).
  */
-export interface BemRuntimeBinding {
-  /** The component's single BEM block, e.g. `'AcmeBadge'`. */
+export interface ClassRuntimeBinding {
+  /** The component's single block, e.g. `'AcmeBadge'`. */
   block: string;
   /** The element separator the helper must be configured with. */
   elementSeparator: string;
@@ -54,22 +49,32 @@ export interface BemRuntimeBinding {
   modifierSeparator: string;
   /** The package the helper is imported from, e.g. `'use-bem'`. */
   importSource: string;
+  /**
+   * The names the helper goes by, when the extension declares them
+   * (`StylingRuntime.helper`). Read through `classRuntimeHelperOf`.
+   */
+  helper?: ClassRuntimeHelper;
 }
 
 /**
- * One element's BEM runtime call, for scripted targets in runtime mode. The
+ * @deprecated Use {@link ClassRuntimeBinding} instead; removed in 3.0.0.
+ */
+export type BemRuntimeBinding = ClassRuntimeBinding;
+
+/**
+ * One element's runtime class call, for scripted targets in runtime mode. The
  * statically-determinable literal classes stay on the element's `class`
  * attribute (so the html target and stylesheet targeting are unaffected); a
  * target renderer instead suppresses {@link contributedClasses} from its
- * static class output and emits {@link expression} in their place.
+ * static class output and emits the helper call in their place.
  */
-export interface BemRuntimeCall {
+export interface ClassRuntimeCall {
   /** The effective block this call binds to (declared or inherited). */
   block: string;
   /** Whether this element declares the block (vs. inheriting it). */
   declaresBlock: boolean;
   /**
-   * The BEM element name passed as the call's first argument, or `undefined`
+   * The element name passed as the call's first argument, or `undefined`
    * for a block-level call.
    */
   elementName?: string;
@@ -80,13 +85,13 @@ export interface BemRuntimeCall {
    * conditions are authored expression text: a target renderer rewrites
    * any named-slot reference inside each one to its own presence form
    * (`!icon` -> `!$$slots.icon`) before formatting the call with
-   * {@link formatBemCall}. Building the call in the target renderer - rather
-   * than baking a single cross-target string here - is what lets each target
-   * resolve slot references differently.
+   * `formatClassRuntimeCall`. Building the call in the target renderer -
+   * rather than baking a single cross-target string here - is what lets each
+   * target resolve slot references differently.
    */
-  conditionalModifiers: readonly BemConditionalModifier[];
+  conditionalModifiers: readonly ConditionalModifier[];
   /**
-   * The literal BEM classes this call replaces - a target renderer drops
+   * The literal classes this call replaces - a target renderer drops
    * these from its static class output (they remain on `class` for HTML and
    * stylesheet targeting).
    */
@@ -96,7 +101,19 @@ export interface BemRuntimeCall {
    * a target renderer omits these from its conditional class output.
    */
   foldedConditionalClasses: readonly string[];
+  /**
+   * Literal classes of the element that follow the call's classes in its
+   * class list, such as its state classes. A target renderer drops them from
+   * its static class output and joins them after the call's result, so the
+   * rendered order matches the element's `class`.
+   */
+  trailingClasses?: readonly string[];
 }
+
+/**
+ * @deprecated Use {@link ClassRuntimeCall} instead; removed in 3.0.0.
+ */
+export type BemRuntimeCall = ClassRuntimeCall;
 
 /**
  * A template reduced to a uniform component shape: the root component
@@ -118,12 +135,12 @@ export interface NormalizedTypeParameter {
  * @returns The declaration list, angle brackets included.
  */
 export function typeParameterDeclarations(
-  parameters: readonly NormalizedTypeParameter[] = []
+  parameters: readonly NormalizedTypeParameter[] = [],
 ): string {
   if (parameters.length === 0) {
-    return '';
+    return "";
   }
-  return `<${parameters.map(typeParameterDeclaration).join(', ')}>`;
+  return `<${parameters.map(typeParameterDeclaration).join(", ")}>`;
 }
 
 /**
@@ -134,9 +151,9 @@ export function typeParameterDeclarations(
  * @returns The comma-separated declarations, or `''`.
  */
 export function typeParameterAttribute(
-  parameters: readonly NormalizedTypeParameter[] = []
+  parameters: readonly NormalizedTypeParameter[] = [],
 ): string {
-  return parameters.map(typeParameterDeclaration).join(', ');
+  return parameters.map(typeParameterDeclaration).join(", ");
 }
 
 /**
@@ -147,12 +164,12 @@ export function typeParameterAttribute(
  * @returns The argument list, angle brackets included.
  */
 export function typeParameterArguments(
-  parameters: readonly NormalizedTypeParameter[] = []
+  parameters: readonly NormalizedTypeParameter[] = [],
 ): string {
   if (parameters.length === 0) {
-    return '';
+    return "";
   }
-  return `<${parameters.map((parameter) => parameter.name).join(', ')}>`;
+  return `<${parameters.map((parameter) => parameter.name).join(", ")}>`;
 }
 
 /**
@@ -166,11 +183,11 @@ export function typeParameterArguments(
  */
 export function typeParameterScriptAttribute(
   name: string,
-  parameters: readonly NormalizedTypeParameter[] = []
+  parameters: readonly NormalizedTypeParameter[] = [],
 ): string {
   const value = typeParameterAttribute(parameters);
-  if (value === '') {
-    return '';
+  if (value === "") {
+    return "";
   }
   const quote = value.includes('"') ? "'" : '"';
   return ` ${name}=${quote}${value}${quote}`;
@@ -180,10 +197,10 @@ function typeParameterDeclaration(parameter: NormalizedTypeParameter): string {
   return [
     parameter.name,
     parameter.constraint === undefined
-      ? ''
+      ? ""
       : ` extends ${parameter.constraint}`,
-    parameter.default === undefined ? '' : ` = ${parameter.default}`,
-  ].join('');
+    parameter.default === undefined ? "" : ` = ${parameter.default}`,
+  ].join("");
 }
 
 export interface NormalizedComponent {
@@ -229,12 +246,50 @@ export interface NormalizedComponent {
    */
   selectorClasses?: ReadonlyMap<ElementNode, readonly string[]>;
   /**
-   * Per-element collapsible BEM vocabularies, present once styling
-   * extensions have been applied. The stylesheet serializers consult it to
-   * collapse self-compound BEM modifier selectors; an element absent from
-   * the map (or an empty entry) collapses nothing.
+   * The selector of a conditional entry's rule, for each entry whose style
+   * is the rule of something other than its first class: a variant arm that
+   * turns on a class other nodes share (a state's) has the compound of the
+   * element's selector and that class, written so it weighs one class
+   * (`:where(.Button).is-open`). An entry without one is the rule of its
+   * first class. Present once styling extensions have been applied. The
+   * map holds selectors and says nothing of why an entry has one: anything
+   * that writes or reads the component's stylesheet takes each entry's
+   * selector from here.
+   */
+  conditionalRuleSelectors?: ReadonlyMap<ConditionalAttributes, string>;
+  /**
+   * Per element, the readers of the build's styling extensions
+   * (`StylingExtension.selfCompoundClassReader`), in extension order: what
+   * each makes of a class a key of the element's style compounds with `&`,
+   * the node's own class, written alone, a class it never carries, whose
+   * rule is dropped, or neither. Present once styling extensions have been
+   * applied; an element absent from the map has every such key written as
+   * the compound it is.
+   */
+  selfCompoundClasses?: ReadonlyMap<
+    ElementNode,
+    readonly SelfCompoundClassReader[]
+  >;
+  /**
+   * @deprecated The vocabularies styling extensions declare through
+   * `collapseVocabulary`, for names joined by separators;
+   * {@link selfCompoundClasses} answers for every extension. Removed in
+   * 3.0.0.
    */
   collapseVocabulary?: ReadonlyMap<ElementNode, readonly CollapseVocabulary[]>;
+  /**
+   * Whether the build's target has its framework scope the component's
+   * stylesheet and read `:global(...)` in it (the target's
+   * `scopesStylesheet`); present once `process()` has asked the target.
+   */
+  stylesheetScoped?: boolean;
+  /**
+   * The at-rule names, without the `@`, that the build's extensions
+   * resolve; present once `process()` has read the build's at-rule claims.
+   * A stylesheet writer leaves a key under one of them out unless it passes
+   * the name through.
+   */
+  resolvedAtRules?: readonly string[];
   /**
    * CSS styling extensions add once to the component's stylesheet
    * (`StylingExtension.contributeComponentCss`), present once styling
@@ -243,18 +298,48 @@ export interface NormalizedComponent {
    */
   contributedCss?: string;
   /**
-   * Component-level BEM runtime binding, present once styling extensions have
-   * been applied and a styling extension is in runtime mode with at least one
-   * BEM-bearing element. Scripted targets emit the helper import and setup
-   * line from it; the html target ignores it and renders the literal classes.
+   * The authored style of each element whose style a styling extension
+   * converted to classes (`StylingExtension.convertStyleToClasses`), present
+   * once styling extensions have been applied and one converted any. The
+   * shared-selector check reads it, since the same template built as a
+   * stylesheet shares the rules.
    */
-  bemRuntime?: BemRuntimeBinding;
+  stylesBeforeConversion?: ReadonlyMap<ElementNode, NestedStyleObject>;
   /**
-   * Per-element BEM runtime calls, present alongside {@link bemRuntime}. A
-   * target renderer consults it to emit `bem(...)` calls; an element absent
-   * from the map renders its classes literally.
+   * Component-level runtime class binding, present once styling extensions
+   * have been applied and a styling extension is in runtime mode with at
+   * least one named element. Scripted targets emit the helper import and
+   * setup line from it; the html target ignores it and renders the literal
+   * classes.
    */
-  bemRuntimeCalls?: ReadonlyMap<ElementNode, BemRuntimeCall>;
+  classRuntime?: ClassRuntimeBinding;
+  /**
+   * @deprecated Use {@link classRuntime} instead; removed in 3.0.0. Holds the
+   * same binding without its `helper`.
+   */
+  bemRuntime?: ClassRuntimeBinding;
+  /**
+   * Per-element runtime class calls, present alongside {@link classRuntime}.
+   * A target renderer consults it to emit the helper calls; an element
+   * absent from the map renders its classes literally.
+   */
+  classRuntimeCalls?: ReadonlyMap<ElementNode, ClassRuntimeCall>;
+  /**
+   * @deprecated Use {@link classRuntimeCalls} instead, which holds the same
+   * map; removed in 3.0.0.
+   */
+  bemRuntimeCalls?: ReadonlyMap<ElementNode, ClassRuntimeCall>;
+  /**
+   * The elements whose class a scripted target may write through a class
+   * list function, each with the function and the classes that are its
+   * arguments: the ones the declaring styling extension
+   * (`StylingExtension.classListFunction`) gives the element and nothing
+   * else does. Present once styling extensions have been applied and one
+   * declares a function and contributes such a class. A target writes the
+   * call where it has a run-time argument too
+   * (`classListFunctionCallFor`); the html target ignores the map.
+   */
+  classListFunctions?: ReadonlyMap<ElementNode, ClassListFunctionBinding>;
 }
 
 /**
@@ -263,7 +348,7 @@ export interface NormalizedComponent {
  */
 export function normalizeTemplate(
   template: Template,
-  componentName: string
+  componentName: string,
 ): NormalizedComponent {
   if (Array.isArray(template)) {
     return {
@@ -296,7 +381,7 @@ export function normalizeTemplate(
     ...(template.typeParameters !== undefined
       ? {
           typeParameters: template.typeParameters.map((parameter) =>
-            typeof parameter === 'string' ? { name: parameter } : parameter
+            typeof parameter === "string" ? { name: parameter } : parameter,
           ),
         }
       : {}),
@@ -311,7 +396,7 @@ export function normalizeTemplate(
  * collects the expression entries.
  */
 export function normalizeClassList(
-  value: Attributes['class'] | undefined
+  value: Attributes["class"] | undefined,
 ): string[] {
   if (value === undefined || isExpressionBinding(value)) {
     return [];
@@ -321,8 +406,8 @@ export function normalizeClassList(
   const normalized: string[] = [];
   for (const className of classes) {
     if (
-      typeof className === 'string' &&
-      className !== '' &&
+      typeof className === "string" &&
+      className !== "" &&
       !seen.has(className)
     ) {
       seen.add(className);
@@ -339,9 +424,9 @@ export function normalizeClassList(
  * every other class source and are never deduplicated at codegen time.
  */
 export function classExpressions(
-  value: Attributes['class'] | undefined
+  value: Attributes["class"] | undefined,
 ): string[] {
-  if (value === undefined || typeof value === 'string') {
+  if (value === undefined || typeof value === "string") {
     return [];
   }
   if (isExpressionBinding(value)) {

@@ -1,6 +1,6 @@
 {
   "name": "js-template-engine",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "Command-line interface for the JS Template Engine: render data-defined component templates to HTML, React, Vue, or Svelte",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -24,15 +24,23 @@
     "clean": "rimraf dist",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit -p tsconfig.type-check.json"
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
   },
   "dependencies": {
     "@js-template-engine/core": "workspace:^",
     "@js-template-engine/extension-bem": "workspace:^",
+    "@js-template-engine/extension-css-modules": "workspace:^",
+    "@js-template-engine/extension-less": "workspace:^",
     "@js-template-engine/extension-react": "workspace:^",
+    "@js-template-engine/extension-sass": "workspace:^",
+    "@js-template-engine/extension-suit": "workspace:^",
     "@js-template-engine/extension-svelte": "workspace:^",
     "@js-template-engine/extension-tailwind": "workspace:^",
+    "@js-template-engine/extension-vanilla-extract": "workspace:^",
     "@js-template-engine/extension-vue": "workspace:^",
+    "@js-template-engine/html-importer": "workspace:^",
+    "@js-template-engine/stylesheet-loader": "workspace:^",
     "@js-template-engine/types": "workspace:^",
     "commander": "^12.1.0",
     "jiti": "^2.4.2"

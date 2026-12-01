@@ -1,6 +1,6 @@
-import type { Attributes } from './attributes';
-import type { EventDefinition } from './events';
-import type { PropDefinition } from './props';
+import type { Attributes } from "./attributes";
+import type { EventDefinition } from "./events";
+import type { PropDefinition } from "./props";
 
 /**
  * Per-extension node overrides.
@@ -13,7 +13,10 @@ import type { PropDefinition } from './props';
  *
  * Resolution priority: extension-specific override → generic concept →
  * nothing. Overrides for extensions not present in
- * `ProcessingOptions.extensions` are inert, not errors.
+ * `ProcessingOptions.extensions` are inert, not errors. One block is read
+ * without its extension: a naming convention's, by another naming
+ * convention that is given its key map as a source, which reads the names
+ * written there as the node's name.
  *
  * @example
  * declare module '@js-template-engine/types' {
@@ -23,6 +26,27 @@ import type { PropDefinition } from './props';
  * }
  */
 export interface ExtensionOverrides {
+  [extensionKey: string]: unknown;
+}
+
+/**
+ * Per styling extension contributions of one variant arm, carried under the
+ * arm's `extensions.<key>`, where `key` is a styling extension's declared
+ * name. The shape is defined by each styling extension that reads one from
+ * an arm and typed via module augmentation of this interface, as
+ * {@link ExtensionOverrides} is. A block of an extension outside the build
+ * is inert, unless it is a naming convention's whose key map another naming
+ * convention is given as a source; a block of an extension in the build that reads nothing from an
+ * arm, or a key it does not read, is a validation error.
+ *
+ * @example
+ * declare module '@js-template-engine/types' {
+ *   interface VariantExtensionOverrides {
+ *     utilities?: { classes?: string | string[] };
+ *   }
+ * }
+ */
+export interface VariantExtensionOverrides {
   [extensionKey: string]: unknown;
 }
 
@@ -74,7 +98,7 @@ export interface FragmentExtensionOverrides {
  * `merge` semantics: imports = concat + dedupe; script/style = base then
  * override appended; props = object spread (override wins per key).
  */
-export type OverrideStrategy = 'replace' | 'merge';
+export type OverrideStrategy = "replace" | "merge";
 
 /**
  * Component-level overrides keyed by extension name.

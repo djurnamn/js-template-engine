@@ -1,7 +1,7 @@
 import {
   readExpressionIdentifiers,
   tokenizeExpression,
-} from '@js-template-engine/core/emitter';
+} from "@js-template-engine/core/emitter";
 
 /**
  * The browser and JavaScript globals a Vue template reads through a setup
@@ -18,22 +18,22 @@ import {
  */
 const STABLE_GLOBALS: ReadonlySet<string> = new Set([
   // The window and its objects.
-  'window',
-  'self',
-  'document',
-  'navigator',
-  'location',
-  'history',
-  'screen',
-  'localStorage',
-  'sessionStorage',
-  'performance',
-  'crypto',
-  'customElements',
-  'visualViewport',
-  'indexedDB',
-  'caches',
-  'CSS',
+  "window",
+  "self",
+  "document",
+  "navigator",
+  "location",
+  "history",
+  "screen",
+  "localStorage",
+  "sessionStorage",
+  "performance",
+  "crypto",
+  "customElements",
+  "visualViewport",
+  "indexedDB",
+  "caches",
+  "CSS",
 ]);
 
 /**
@@ -44,92 +44,92 @@ const STABLE_GLOBALS: ReadonlySet<string> = new Set([
  * does not exist: `const setTimeout = globalThis.setTimeout?.bind(globalThis);`.
  */
 const WINDOW_FUNCTIONS: ReadonlySet<string> = new Set([
-  'setTimeout',
-  'clearTimeout',
-  'setInterval',
-  'clearInterval',
-  'requestAnimationFrame',
-  'cancelAnimationFrame',
-  'requestIdleCallback',
-  'cancelIdleCallback',
-  'queueMicrotask',
-  'structuredClone',
-  'fetch',
-  'alert',
-  'confirm',
-  'prompt',
-  'getComputedStyle',
-  'getSelection',
-  'matchMedia',
-  'scrollTo',
-  'scrollBy',
-  'atob',
-  'btoa',
-  'reportError',
-  'print',
-  'postMessage',
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "requestIdleCallback",
+  "cancelIdleCallback",
+  "queueMicrotask",
+  "structuredClone",
+  "fetch",
+  "alert",
+  "confirm",
+  "prompt",
+  "getComputedStyle",
+  "getSelection",
+  "matchMedia",
+  "scrollTo",
+  "scrollBy",
+  "atob",
+  "btoa",
+  "reportError",
+  "print",
+  "postMessage",
 ]);
 
 /** Built-in objects the template reads by their own name. */
 const BUILT_IN_GLOBALS: ReadonlySet<string> = new Set([
   // Built-in constructors and namespaces outside Vue's list.
-  'Promise',
-  'WeakMap',
-  'WeakSet',
-  'WeakRef',
-  'Proxy',
-  'Reflect',
-  'ArrayBuffer',
-  'DataView',
-  'Int8Array',
-  'Uint8Array',
-  'Uint8ClampedArray',
-  'Int16Array',
-  'Uint16Array',
-  'Int32Array',
-  'Uint32Array',
-  'Float32Array',
-  'Float64Array',
-  'BigInt64Array',
-  'BigUint64Array',
-  'TypeError',
-  'RangeError',
-  'SyntaxError',
-  'ReferenceError',
-  'AggregateError',
-  'URL',
-  'URLSearchParams',
-  'FormData',
-  'Headers',
-  'Request',
-  'Response',
-  'AbortController',
-  'AbortSignal',
-  'Blob',
-  'File',
-  'FileReader',
-  'TextEncoder',
-  'TextDecoder',
-  'DOMParser',
-  'DOMRect',
-  'Event',
-  'EventTarget',
-  'Node',
-  'Element',
-  'IntersectionObserver',
-  'ResizeObserver',
-  'MutationObserver',
-  'BroadcastChannel',
-  'Document',
-  'Window',
-  'ShadowRoot',
-  'DocumentFragment',
-  'Text',
-  'Range',
-  'Image',
-  'WebSocket',
-  'Worker',
-  'Notification',
+  "Promise",
+  "WeakMap",
+  "WeakSet",
+  "WeakRef",
+  "Proxy",
+  "Reflect",
+  "ArrayBuffer",
+  "DataView",
+  "Int8Array",
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Int16Array",
+  "Uint16Array",
+  "Int32Array",
+  "Uint32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "AggregateError",
+  "URL",
+  "URLSearchParams",
+  "FormData",
+  "Headers",
+  "Request",
+  "Response",
+  "AbortController",
+  "AbortSignal",
+  "Blob",
+  "File",
+  "FileReader",
+  "TextEncoder",
+  "TextDecoder",
+  "DOMParser",
+  "DOMRect",
+  "Event",
+  "EventTarget",
+  "Node",
+  "Element",
+  "IntersectionObserver",
+  "ResizeObserver",
+  "MutationObserver",
+  "BroadcastChannel",
+  "Document",
+  "Window",
+  "ShadowRoot",
+  "DocumentFragment",
+  "Text",
+  "Range",
+  "Image",
+  "WebSocket",
+  "Worker",
+  "Notification",
 ]);
 
 /**
@@ -148,22 +148,22 @@ const STABLE_GLOBAL_PATTERN =
  * `window.scrollY`.
  */
 const LIVE_GLOBALS: ReadonlySet<string> = new Set([
-  'globalThis',
-  'innerWidth',
-  'innerHeight',
-  'outerWidth',
-  'outerHeight',
-  'scrollX',
-  'scrollY',
-  'pageXOffset',
-  'pageYOffset',
-  'screenX',
-  'screenY',
-  'screenLeft',
-  'screenTop',
-  'devicePixelRatio',
-  'isSecureContext',
-  'crossOriginIsolated',
+  "globalThis",
+  "innerWidth",
+  "innerHeight",
+  "outerWidth",
+  "outerHeight",
+  "scrollX",
+  "scrollY",
+  "pageXOffset",
+  "pageYOffset",
+  "screenX",
+  "screenY",
+  "screenLeft",
+  "screenTop",
+  "devicePixelRatio",
+  "isSecureContext",
+  "crossOriginIsolated",
 ]);
 
 /** The browser globals a Vue template reads, by how the output handles them. */
@@ -196,12 +196,12 @@ export function templateGlobals(
   expressions: ReadonlyArray<
     string | { expression: string; locals: ReadonlySet<string> }
   >,
-  bound: ReadonlySet<string>
+  bound: ReadonlySet<string>,
 ): TemplateGlobals {
   const read = new Set<string>();
   for (const entry of expressions) {
     const { expression, locals } =
-      typeof entry === 'string'
+      typeof entry === "string"
         ? { expression: entry, locals: new Set() }
         : entry;
     for (const name of freeNames(expression)) {
@@ -217,7 +217,7 @@ export function templateGlobals(
         STABLE_GLOBALS.has(name) ||
         WINDOW_FUNCTIONS.has(name) ||
         BUILT_IN_GLOBALS.has(name) ||
-        STABLE_GLOBAL_PATTERN.test(name)
+        STABLE_GLOBAL_PATTERN.test(name),
     ),
     reported: globals.filter((name) => LIVE_GLOBALS.has(name)),
   };
@@ -238,17 +238,17 @@ export function globalDeclaration(name: string): string {
 
 /** The tokens that end a type written after `as` or `satisfies`, at its own depth. */
 const TYPE_ENDINGS = new Set([
-  ')',
-  ']',
-  '}',
-  ',',
-  ';',
-  '=',
-  '&&',
-  '||',
-  '??',
-  '?',
-  ':',
+  ")",
+  "]",
+  "}",
+  ",",
+  ";",
+  "=",
+  "&&",
+  "||",
+  "??",
+  "?",
+  ":",
 ]);
 
 /**
@@ -264,15 +264,15 @@ function freeNames(expression: string): string[] {
   const names: string[] = [];
   let typeDepth: number | undefined;
   tokens.forEach((token, index) => {
-    if (token.kind === 'space') {
+    if (token.kind === "space") {
       return;
     }
     if (typeDepth !== undefined) {
-      if (['(', '[', '{', '<'].includes(token.text)) {
+      if (["(", "[", "{", "<"].includes(token.text)) {
         typeDepth += 1;
         return;
       }
-      if (typeDepth > 0 && [')', ']', '}', '>'].includes(token.text)) {
+      if (typeDepth > 0 && [")", "]", "}", ">"].includes(token.text)) {
         typeDepth -= 1;
         return;
       }
@@ -281,14 +281,14 @@ function freeNames(expression: string): string[] {
       }
       typeDepth = undefined;
     }
-    if (token.text === 'as' || token.text === 'satisfies') {
+    if (token.text === "as" || token.text === "satisfies") {
       typeDepth = 0;
       return;
     }
     if (readings.get(index)?.free === true) {
       names.push(token.text);
     }
-    if (token.kind === 'string' && token.text.startsWith('`')) {
+    if (token.kind === "string" && token.text.startsWith("`")) {
       for (const placeholder of templatePlaceholders(token.text)) {
         names.push(...freeNames(placeholder));
       }
@@ -302,17 +302,17 @@ function templatePlaceholders(literal: string): string[] {
   const placeholders: string[] = [];
   let index = 0;
   while (index < literal.length) {
-    if (literal[index] === '\\') {
+    if (literal[index] === "\\") {
       index += 2;
       continue;
     }
-    if (literal.startsWith('${', index)) {
+    if (literal.startsWith("${", index)) {
       let depth = 1;
       const start = index + 2;
       let end = start;
       for (; end < literal.length && depth > 0; end += 1) {
-        if (literal[end] === '{') depth += 1;
-        if (literal[end] === '}') depth -= 1;
+        if (literal[end] === "{") depth += 1;
+        if (literal[end] === "}") depth -= 1;
       }
       placeholders.push(literal.slice(start, end - 1));
       index = end;

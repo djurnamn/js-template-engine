@@ -40,7 +40,7 @@ export interface RoutedExposeMerge {
  */
 export function mergeRoutedExpose(
   script: string,
-  element: string
+  element: string,
 ): RoutedExposeMerge | undefined {
   const call = defineExposeCall(script);
   if (call === undefined) {
@@ -63,10 +63,10 @@ export function mergeRoutedExpose(
   const leading = `...{ ${typed} }`;
   let merged: string;
   let authoredElement = false;
-  if (argument === '') {
+  if (argument === "") {
     merged = `{ ${exposed}, ${typed} }`;
   } else if (
-    argument.startsWith('{') &&
+    argument.startsWith("{") &&
     closingIndex(argument, 0) === argument.length - 1
   ) {
     const body = argument.slice(1, -1);
@@ -78,13 +78,13 @@ export function mergeRoutedExpose(
     } else {
       // The merged entries go right after the last authored one, in place
       // of a trailing comma, so a comment after it stays a comment.
-      const kept = body.slice(0, body[last] === ',' ? last : last + 1);
+      const kept = body.slice(0, body[last] === "," ? last : last + 1);
       const rest = body.slice(last + 1);
-      const spread = entries.some((entry) => entry.startsWith('...'));
-      const lead = !authoredElement && spread ? ` ${leading},` : '';
+      const spread = entries.some((entry) => entry.startsWith("..."));
+      const lead = !authoredElement && spread ? ` ${leading},` : "";
       const added =
         authoredElement || spread ? exposed : `${exposed}, ${typed}`;
-      merged = `{${lead}${kept}, ${added}${rest.trim() === '' ? ' ' : rest}}`;
+      merged = `{${lead}${kept}, ${added}${rest.trim() === "" ? " " : rest}}`;
     }
   } else {
     merged = `{ ${leading}, ...${argument}, ${exposed} }`;
@@ -94,7 +94,7 @@ export function mergeRoutedExpose(
   const head =
     typeArgument === undefined
       ? script.slice(0, start)
-      : `${script.slice(0, typeArgument.start)}<(${script.slice(typeArgument.start + 1, typeArgument.end).trim()}) & { $el: typeof ${element}${authoredElement ? '' : `; element: typeof ${element}`} }>${script.slice(typeArgument.end + 1, start)}`;
+      : `${script.slice(0, typeArgument.start)}<(${script.slice(typeArgument.start + 1, typeArgument.end).trim()}) & { $el: typeof ${element}${authoredElement ? "" : `; element: typeof ${element}`} }>${script.slice(typeArgument.end + 1, start)}`;
   return {
     script: `${head}${merged}${script.slice(argumentStart + argument.length)}`,
     authoredElement,
@@ -107,7 +107,7 @@ export function mergeRoutedExpose(
  * strings, template literals and comments, or `undefined` when it makes none.
  */
 function defineExposeCall(
-  script: string
+  script: string,
 ): { open: number; typeArgument?: { start: number; end: number } } | undefined {
   for (let index = 0; index < script.length; index++) {
     const skipped = skipIgnored(script, index);
@@ -116,30 +116,30 @@ function defineExposeCall(
       continue;
     }
     if (
-      !script.startsWith('defineExpose', index) ||
-      /[\w$.]/.test(script[index - 1] ?? '')
+      !script.startsWith("defineExpose", index) ||
+      /[\w$.]/.test(script[index - 1] ?? "")
     ) {
       continue;
     }
-    let cursor = index + 'defineExpose'.length;
-    while (/\s/.test(script[cursor] ?? '')) cursor++;
+    let cursor = index + "defineExpose".length;
+    while (/\s/.test(script[cursor] ?? "")) cursor++;
     let typeArgument: { start: number; end: number } | undefined;
-    if (script[cursor] === '<') {
+    if (script[cursor] === "<") {
       const typeStart = cursor;
       let depth = 0;
       for (; cursor < script.length; cursor++) {
         const character = script[cursor];
-        if (character === '<') depth++;
-        else if (character === '>' && script[cursor - 1] !== '=') {
+        if (character === "<") depth++;
+        else if (character === ">" && script[cursor - 1] !== "=") {
           depth--;
           if (depth === 0) break;
         }
       }
       typeArgument = { start: typeStart, end: cursor };
       cursor++;
-      while (/\s/.test(script[cursor] ?? '')) cursor++;
+      while (/\s/.test(script[cursor] ?? "")) cursor++;
     }
-    if (script[cursor] === '(') {
+    if (script[cursor] === "(") {
       return { open: cursor, typeArgument };
     }
   }
@@ -153,18 +153,18 @@ function defineExposeCall(
  */
 function skipIgnored(source: string, index: number): number {
   const character = source[index];
-  if (character === '"' || character === "'" || character === '`') {
+  if (character === '"' || character === "'" || character === "`") {
     return stringEnd(source, index);
   }
-  if (character === '/' && source[index + 1] === '/') {
-    const lineEnd = source.indexOf('\n', index);
+  if (character === "/" && source[index + 1] === "/") {
+    const lineEnd = source.indexOf("\n", index);
     return lineEnd === -1 ? source.length : lineEnd;
   }
-  if (character === '/' && source[index + 1] === '*') {
-    const commentEnd = source.indexOf('*/', index + 2);
+  if (character === "/" && source[index + 1] === "*") {
+    const commentEnd = source.indexOf("*/", index + 2);
     return commentEnd === -1 ? source.length : commentEnd + 1;
   }
-  if (character === '/' && startsRegularExpression(source, index)) {
+  if (character === "/" && startsRegularExpression(source, index)) {
     return regularExpressionEnd(source, index);
   }
   return index;
@@ -177,7 +177,7 @@ function skipIgnored(source: string, index: number): number {
  */
 function startsRegularExpression(source: string, index: number): boolean {
   const before = source.slice(0, index).trimEnd();
-  return before === '' || /[(,=:[!&|?{};]$|(?<![\w$])return$/.test(before);
+  return before === "" || /[(,=:[!&|?{};]$|(?<![\w$])return$/.test(before);
 }
 
 /**
@@ -189,17 +189,17 @@ function regularExpressionEnd(source: string, start: number): number {
   let inClass = false;
   for (let index = start + 1; index < source.length; index++) {
     const character = source[index];
-    if (character === '\\') {
+    if (character === "\\") {
       index++;
-    } else if (character === '\n') {
+    } else if (character === "\n") {
       return start;
-    } else if (character === '[') {
+    } else if (character === "[") {
       inClass = true;
-    } else if (character === ']') {
+    } else if (character === "]") {
       inClass = false;
-    } else if (character === '/' && !inClass) {
+    } else if (character === "/" && !inClass) {
       let end = index;
-      while (/[a-z]/i.test(source[end + 1] ?? '')) end++;
+      while (/[a-z]/i.test(source[end + 1] ?? "")) end++;
       return end;
     }
   }
@@ -234,7 +234,7 @@ function lastSignificantIndex(source: string): number {
  */
 function namesElement(entry: string): boolean {
   return /^(?:(?:get|set|async)\s+)?\*?\s*(?:(['"]?)element\1|\[\s*(['"])element\2\s*\])\s*(?:[:(]|$)/.test(
-    entry
+    entry,
   );
 }
 
@@ -244,7 +244,7 @@ function namesElement(entry: string): boolean {
  */
 function topLevelEntries(body: string): string[] {
   const entries: string[] = [];
-  let current = '';
+  let current = "";
   let depth = 0;
   for (let index = 0; index < body.length; index++) {
     const character = body[index];
@@ -258,23 +258,23 @@ function topLevelEntries(body: string): string[] {
     }
     if (character in CLOSING) {
       depth++;
-    } else if (character === ')' || character === ']' || character === '}') {
+    } else if (character === ")" || character === "]" || character === "}") {
       depth--;
-    } else if (character === ',' && depth === 0) {
+    } else if (character === "," && depth === 0) {
       entries.push(current.trim());
-      current = '';
+      current = "";
       continue;
     }
     current += character;
   }
   entries.push(current.trim());
-  return entries.filter((entry) => entry !== '');
+  return entries.filter((entry) => entry !== "");
 }
 
 const CLOSING: Readonly<Record<string, string>> = {
-  '(': ')',
-  '[': ']',
-  '{': '}',
+  "(": ")",
+  "[": "]",
+  "{": "}",
 };
 
 /**
@@ -306,7 +306,7 @@ function closingIndex(source: string, open: number): number | undefined {
 function stringEnd(source: string, start: number): number {
   const quote = source[start];
   for (let index = start + 1; index < source.length; index++) {
-    if (source[index] === '\\') {
+    if (source[index] === "\\") {
       index++;
     } else if (source[index] === quote) {
       return index;

@@ -9,54 +9,54 @@ import type {
   Template,
   TemplateNode,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import { isPropertyOnlyName } from '../boolean-attributes';
-import { quoteClassAttributeValue } from '../class-list';
-import { declaredIdsOf, RestIdCounter } from '../declared-ids';
-import { derivedValuesOf } from '../derived-values';
-import { isDynamicTag, staticTagOf } from '../dynamic-tag';
+import { isPropertyOnlyName } from "../boolean-attributes";
+import { quoteClassAttributeValue } from "../class-list";
+import { declaredIdsOf, RestIdCounter } from "../declared-ids";
+import { derivedValuesOf } from "../derived-values";
+import { isDynamicTag, staticTagOf } from "../dynamic-tag";
 import {
   isExpressionBinding,
   nodeSpreads,
   wholeStyleExpression,
-} from '../expression-binding';
+} from "../expression-binding";
 import {
   flattenTemplateLiterals,
   readExpressionIdentifiers,
   tokenizeExpression,
-} from '../expression-scope';
-import { classExpressions, normalizeClassList } from '../normalize';
-import { normalizeTemplate, type NormalizedComponent } from '../normalize';
+} from "../expression-scope";
+import { classExpressions, normalizeClassList } from "../normalize";
+import { normalizeTemplate, type NormalizedComponent } from "../normalize";
 import {
   isRoutedAttribute,
   isTokenListAttribute,
   joinTokenLists,
   routedElementOf,
   type RoutedElement,
-} from '../passthrough-routing';
+} from "../passthrough-routing";
 import {
   collectNamedSlotNames,
   normalizeExposes,
   normalizeNamedSlots,
-} from '../slots';
-import { applyStylingExtensions } from '../styling-extensions';
+} from "../slots";
+import { applyStylingExtensions } from "../styling-extensions";
 import {
   holdsOnlyFunctions,
   relayedBindingsOf,
   twoWayBindingsOf,
-} from '../two-way-bindings';
-import { validateTemplate } from '../validate';
-import { escapeAttributeValue, escapeText } from './escape';
-import { isComponentReference } from './markup';
-import { evaluateModuleDeclarations, type ModuleScope } from './module-scope';
-import { printNodes, type OutputNode } from './serialize';
-import { toKebabCaseProperty } from './styles';
+} from "../two-way-bindings";
+import { validateTemplate } from "../validate";
+import { escapeAttributeValue, escapeText } from "./escape";
+import { isComponentReference } from "./markup";
+import { evaluateModuleDeclarations, type ModuleScope } from "./module-scope";
+import { printNodes, type OutputNode } from "./serialize";
+import { toKebabCaseProperty } from "./styles";
 import {
   GENERATED_NODE_ATTRIBUTE,
   planTargets,
   type TargetPlan,
-} from './targeting';
+} from "./targeting";
 
 /**
  * Content for one slot of a rendered instance: markup, inserted as given, or
@@ -80,7 +80,7 @@ type ProjectedContent = string | TemplateNode[];
  * one comment around it says its behavior is not included.
  */
 export interface HandWrittenComponent {
-  rendersAs: 'content' | Template;
+  rendersAs: "content" | Template;
   /**
    * The component's own props. One the template it renders does not declare
    * is dropped, rather than passed on as an attribute.
@@ -114,7 +114,7 @@ export interface RenderInstanceOptions {
    * left out and listed in the result's `unresolved`.
    */
   resolveComponent?: (
-    tag: string
+    tag: string,
   ) => Template | HandWrittenComponent | undefined;
   /**
    * Values every expression can read, under their names - the helpers a
@@ -197,7 +197,7 @@ class Unresolved {
    */
   constructor(
     readonly expression: string,
-    readonly atRest = false
+    readonly atRest = false,
   ) {}
 }
 
@@ -285,7 +285,7 @@ const INERT: unknown = new Proxy(Object.create(null), {
  */
 export function renderInstance(
   template: Template,
-  options: RenderInstanceOptions = {}
+  options: RenderInstanceOptions = {},
 ): InstanceResult {
   const state: RenderState = {
     options,
@@ -299,7 +299,7 @@ export function renderInstance(
   const projections = new Map<string | undefined, Projection>();
   const outside: Scope = new Map(Object.entries(options.scope ?? {}));
   const project = (name: string | undefined, given: InstanceSlotContent) => {
-    const scoped = typeof given === 'object' && !Array.isArray(given);
+    const scoped = typeof given === "object" && !Array.isArray(given);
     projections.set(name, {
       content: scoped ? given.content : given,
       scope: outside,
@@ -315,11 +315,11 @@ export function renderInstance(
   }
   const output = renderComponent(
     template,
-    options.componentName ?? 'Component',
+    options.componentName ?? "Component",
     options.props ?? {},
     projections,
     0,
-    state
+    state,
   );
   return {
     markup: printNodes(output),
@@ -335,19 +335,19 @@ function renderComponent(
   projections: ReadonlyMap<string | undefined, Projection>,
   depth: number,
   state: RenderState,
-  withheld: ReadonlySet<string> = new Set()
+  withheld: ReadonlySet<string> = new Set(),
 ): OutputNode[] {
   validateTemplate(template, { extensions: state.options.extensions });
   const styled = applyStylingExtensions(
     normalizeTemplate(template, componentName),
-    state.options.extensions ?? []
+    state.options.extensions ?? [],
   );
   state.warnings.push(...styled.warnings);
   const component = styled.component;
 
   const declared = declaredProps(component);
   const scope = new Map<string, unknown>(
-    Object.entries(state.options.scope ?? {})
+    Object.entries(state.options.scope ?? {}),
   );
   // The declarations on the imports lines, which every instance shares.
   const moduleScope = moduleScopeOf(component.imports, state);
@@ -357,7 +357,7 @@ function renderComponent(
   for (const [name, reason] of moduleScope.failures) {
     scope.set(
       name,
-      new Unevaluated(`${name} on an imports line could not run: ${reason}`)
+      new Unevaluated(`${name} on an imports line could not run: ${reason}`),
     );
   }
   const props: Record<string, unknown> = {};
@@ -403,7 +403,7 @@ function renderComponent(
       binding.current,
       current === undefined
         ? (unevaluated.get(binding.prop) ?? current)
-        : current
+        : current,
     );
     scope.set(binding.setter, () => undefined);
   }
@@ -412,28 +412,28 @@ function renderComponent(
   for (const binding of relayedBindingsOf(component.props)) {
     scope.set(
       binding.given,
-      unevaluated.get(binding.prop) ?? props[binding.prop]
+      unevaluated.get(binding.prop) ?? props[binding.prop],
     );
     scope.set(binding.report, () => undefined);
   }
-  scope.set('props', props);
+  scope.set("props", props);
   for (const name of collectNamedSlotNames(component.children)) {
     if (!(name in declared)) {
       scope.set(name, projections.has(name));
     }
   }
   if (component.rest !== undefined) {
-    scope.set('rest', extras);
+    scope.set("rest", extras);
   }
 
   const frame: Frame = {
     component,
     plan: planTargets(
       component.children,
-      state.options.placement ?? 'in-file',
+      state.options.placement ?? "in-file",
       undefined,
       component.selectorClasses,
-      component.name
+      component.name,
     ),
     projections,
     extras,
@@ -447,7 +447,7 @@ function renderComponent(
     const given = id.prop === undefined ? undefined : props[id.prop];
     scope.set(
       id.name,
-      typeof given === 'string' ? given : state.ids.next(id.prefix)
+      typeof given === "string" ? given : state.ids.next(id.prefix),
     );
   }
   // Each derived value at rest, in order, so a later one reads an earlier
@@ -466,14 +466,14 @@ function renderComponent(
 /** The module scope of a component's imports lines, worked out once per render. */
 function moduleScopeOf(
   lines: readonly string[],
-  state: RenderState
+  state: RenderState,
 ): ModuleScope {
-  const key = lines.join('\n');
+  const key = lines.join("\n");
   let moduleScope = state.modules.get(key);
   if (moduleScope === undefined) {
     moduleScope = evaluateModuleDeclarations(
       lines,
-      new Map(Object.entries(state.options.scope ?? {}))
+      new Map(Object.entries(state.options.scope ?? {})),
     );
     state.modules.set(key, moduleScope);
   }
@@ -482,11 +482,11 @@ function moduleScopeOf(
 
 /** The component's props, a discriminated root's branch props included. */
 function declaredProps(
-  component: NormalizedComponent
+  component: NormalizedComponent,
 ): Record<string, PropDefinition> {
   const declared: Record<string, PropDefinition> = { ...component.props };
   for (const node of component.children) {
-    if (node.type !== 'conditional') {
+    if (node.type !== "conditional") {
       continue;
     }
     for (const branch of node.conditions) {
@@ -504,7 +504,7 @@ function renderNodes(
   nodes: readonly TemplateNode[],
   scope: Scope,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   return nodes.flatMap((node) => renderNode(node, scope, frame, state));
 }
@@ -513,30 +513,30 @@ function renderNode(
   node: TemplateNode,
   scope: Scope,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   switch (node.type) {
-    case 'element':
+    case "element":
       return isComponentReference(node)
         ? renderReference(node, scope, frame, state)
         : renderElement(node, scope, frame, state);
-    case 'text':
+    case "text":
       if (node.content !== undefined) {
-        return [{ kind: 'text', text: escapeText(node.content) }];
+        return [{ kind: "text", text: escapeText(node.content) }];
       }
       return attempt(state, frame, () => {
         const text = textOf(evaluate(String(node.expression), scope, state));
-        return text === '' ? [] : [{ kind: 'text', text: escapeText(text) }];
+        return text === "" ? [] : [{ kind: "text", text: escapeText(text) }];
       });
-    case 'comment':
-      return [{ kind: 'comment', text: node.content }];
-    case 'fragment':
+    case "comment":
+      return [{ kind: "comment", text: node.content }];
+    case "fragment":
       return renderNodes(node.children, scope, frame, state);
-    case 'slot':
+    case "slot":
       return renderSlot(node, scope, frame, state);
-    case 'conditional':
+    case "conditional":
       for (const branch of node.conditions) {
-        if (branch.statement === 'else') {
+        if (branch.statement === "else") {
           return renderNodes(branch.children, scope, frame, state);
         }
         const condition = String(branch.condition);
@@ -551,7 +551,7 @@ function renderNode(
         }
       }
       return [];
-    case 'iteration':
+    case "iteration":
       return attempt(state, frame, () => {
         const items = evaluate(node.items, scope, state);
         if (items === undefined || items === null) {
@@ -581,16 +581,16 @@ function renderSlot(
   node: SlotNode,
   scope: Scope,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   const projection = frame.projections.get(node.name);
   if (projection === undefined) {
     return renderNodes(node.fallback ?? [], scope, frame, state);
   }
-  if (typeof projection.content === 'string') {
-    return projection.content === ''
+  if (typeof projection.content === "string") {
+    return projection.content === ""
       ? []
-      : [{ kind: 'markup', markup: projection.content }];
+      : [{ kind: "markup", markup: projection.content }];
   }
   const inner = new Map(projection.scope);
   // A name the content takes that the slot does not expose reads as nothing.
@@ -612,7 +612,7 @@ function renderSlot(
           warn(error, frame, state);
           return INERT;
         }
-      })
+      }),
     );
   }
   if (projection.frame === undefined) {
@@ -629,9 +629,9 @@ function renderLoose(
   nodes: TemplateNode[],
   scope: Scope,
   depth: number,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
-  const component = normalizeTemplate(nodes, 'Content');
+  const component = normalizeTemplate(nodes, "Content");
   const frame: Frame = {
     component,
     plan: new Map(),
@@ -654,7 +654,7 @@ function renderReference(
   node: ElementNode,
   scope: Scope,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   const tag = staticTagOf(node.tag);
   const resolved = state.options.resolveComponent?.(tag);
@@ -684,12 +684,12 @@ function renderReference(
     leaveOut(
       tag,
       `<${tag}> is nested more than ${MAXIMUM_DEPTH} components deep and is not rendered`,
-      state
+      state,
     );
     return [];
   }
   const handWritten = isHandWritten(resolved) ? resolved : undefined;
-  if (handWritten?.rendersAs === 'content') {
+  if (handWritten?.rendersAs === "content") {
     return [behaviorBlock(tag, renderAtRest(projections, frame, state))];
   }
   const template = handWritten?.rendersAs ?? (resolved as Template);
@@ -717,16 +717,16 @@ function renderReference(
     }
   }
   for (const [name, value] of Object.entries(node.attributes ?? {})) {
-    if (name === '$spread' || value === undefined) {
+    if (name === "$spread" || value === undefined) {
       continue;
     }
-    if (name === 'class') {
+    if (name === "class") {
       props.class = classTokens(
-        value as Attributes['class'],
+        value as Attributes["class"],
         [],
         scope,
-        state
-      ).join(' ');
+        state,
+      ).join(" ");
       continue;
     }
     if (isExpressionBinding(value)) {
@@ -752,6 +752,12 @@ function renderReference(
     }
     props[name] = value;
   }
+  // The reference's own marker reaches the component as the consumer's, as
+  // in every scripted target, for its passthrough root to join.
+  const marker = frame.plan.get(node)?.generatedNodeValue;
+  if (marker !== undefined) {
+    props[GENERATED_NODE_ATTRIBUTE] = marker;
+  }
   output.push(
     ...renderComponent(
       template,
@@ -760,8 +766,8 @@ function renderReference(
       projections,
       frame.depth + 1,
       state,
-      new Set(handWritten?.props)
-    )
+      new Set(handWritten?.props),
+    ),
   );
   return handWritten === undefined ? output : [behaviorBlock(tag, output)];
 }
@@ -769,9 +775,9 @@ function renderReference(
 /** Moves each projection to the template slot a hand-written component fills. */
 function routeSlots(
   projections: Map<string | undefined, Projection>,
-  slots: Readonly<Record<string, string>>
+  slots: Readonly<Record<string, string>>,
 ): void {
-  const slotName = (name: string) => (name === 'default' ? undefined : name);
+  const slotName = (name: string) => (name === "default" ? undefined : name);
   const moved = new Map<string | undefined, Projection>();
   for (const [from, to] of Object.entries(slots)) {
     const projection = projections.get(slotName(from));
@@ -787,17 +793,17 @@ function routeSlots(
 }
 
 function isHandWritten(
-  resolved: Template | HandWrittenComponent
+  resolved: Template | HandWrittenComponent,
 ): resolved is HandWrittenComponent {
-  return !Array.isArray(resolved) && 'rendersAs' in resolved;
+  return !Array.isArray(resolved) && "rendersAs" in resolved;
 }
 
 /** The one comment a component written by hand leaves, around its markup. */
 function behaviorBlock(tag: string, children: OutputNode[]): OutputNode {
   return {
-    kind: 'block',
+    kind: "block",
     open: `component: ${tag} (behavior not included)`,
-    close: children.length === 0 ? undefined : '/component',
+    close: children.length === 0 ? undefined : "/component",
     children,
   };
 }
@@ -809,7 +815,7 @@ function behaviorBlock(tag: string, children: OutputNode[]): OutputNode {
 function renderAtRest(
   projections: ReadonlyMap<string | undefined, Projection>,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   const output: OutputNode[] = [];
   for (const [name, projection] of projections) {
@@ -821,8 +827,8 @@ function renderAtRest(
       scope.set(binding, INERT);
     }
     const content =
-      typeof projection.content === 'string'
-        ? [{ kind: 'markup', markup: projection.content } as OutputNode]
+      typeof projection.content === "string"
+        ? [{ kind: "markup", markup: projection.content } as OutputNode]
         : renderNodes(projection.content, scope, frame, state);
     if (name === undefined) {
       output.unshift(...content);
@@ -839,7 +845,7 @@ function leaveOut(name: string, message: string, state: RenderState): void {
     state.unresolved.push(name);
   }
   if (!state.warnings.some((warning) => warning.message === message)) {
-    state.warnings.push({ message, kind: 'unresolved' });
+    state.warnings.push({ message, kind: "unresolved" });
   }
 }
 
@@ -851,8 +857,8 @@ function extrasShare(frame: Frame, routed: boolean): Record<string, unknown> {
   const entries = frame.routed.entries;
   return Object.fromEntries(
     Object.entries(frame.extras).filter(
-      ([name]) => isRoutedAttribute(entries, name) === routed
-    )
+      ([name]) => isRoutedAttribute(entries, name) === routed,
+    ),
   );
 }
 
@@ -860,21 +866,21 @@ function renderElement(
   node: ElementNode,
   scope: Scope,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   const output: OutputNode[] = [];
   let tag = staticTagOf(node.tag);
   if (isDynamicTag(node.tag)) {
     try {
       const value = evaluate(node.tag.$expression, scope, state);
-      if (typeof value === 'string' && /^[a-z][\w-]*$/.test(value)) {
+      if (typeof value === "string" && /^[a-z][\w-]*$/.test(value)) {
         tag = value;
       } else if (value !== undefined && value !== null) {
         const expression = node.tag.$expression.trim();
         leaveOut(
           expression,
           `${frame.component.name}: the tag ${expression} is a component and is not rendered`,
-          state
+          state,
         );
         return [];
       }
@@ -911,11 +917,11 @@ function renderElement(
   for (const spread of nodeSpreads(node.attributes)) {
     try {
       const spreadAttributes = spreadObject(evaluate(spread, scope, state));
-      if (spread === 'rest' && frame.component.rest !== undefined) {
+      if (spread === "rest" && frame.component.rest !== undefined) {
         const { style: restStyle, ...restAttributes } = spreadAttributes;
         consumerStyle = [inlineStyle(consumerStyle), inlineStyle(restStyle)]
-          .filter((part) => part !== '')
-          .join('; ');
+          .filter((part) => part !== "")
+          .join("; ");
         assignSpread(attributes, restAttributes);
         continue;
       }
@@ -938,9 +944,9 @@ function renderElement(
       continue;
     }
     for (const [name, value] of Object.entries(entry.attributes)) {
-      if (name === 'class') {
+      if (name === "class") {
         conditionalClasses.push(
-          ...normalizeClassList(value as Attributes['class'])
+          ...normalizeClassList(value as Attributes["class"]),
         );
       } else if (isExpressionBinding(value)) {
         try {
@@ -949,8 +955,8 @@ function renderElement(
           output.push(...dropUnresolved(error, frame, state));
         }
       } else if (
-        name !== 'style' &&
-        name !== '$spread' &&
+        name !== "style" &&
+        name !== "$spread" &&
         value !== undefined
       ) {
         attributes.set(name, value);
@@ -958,24 +964,24 @@ function renderElement(
     }
   }
 
-  const spreadClass = attributes.get('class');
-  attributes.delete('class');
-  const spreadStyle = attributes.get('style');
-  attributes.delete('style');
+  const spreadClass = attributes.get("class");
+  attributes.delete("class");
+  const spreadStyle = attributes.get("style");
+  attributes.delete("style");
   let style = inlineStyle(spreadStyle);
   for (const [name, value] of Object.entries(node.attributes ?? {})) {
-    if (name === '$spread' || name === 'class' || value === undefined) {
+    if (name === "$spread" || name === "class" || value === undefined) {
       continue;
     }
-    if (name === 'style') {
+    if (name === "style") {
       const authored = styleDeclarations(
         value as NestedStyleObject,
         scope,
         state,
         frame,
-        output
+        output,
       );
-      style = [style, authored].filter((part) => part !== '').join('; ');
+      style = [style, authored].filter((part) => part !== "").join("; ");
       continue;
     }
     if (isExpressionBinding(value)) {
@@ -1003,11 +1009,11 @@ function renderElement(
       [
         ...Object.entries(node.attributes ?? {}),
         ...(node.conditionalAttributes ?? []).flatMap((entry) =>
-          Object.entries(entry.attributes)
+          Object.entries(entry.attributes),
         ),
       ]
         .filter(([, value]) => value !== undefined)
-        .map(([name]) => name)
+        .map(([name]) => name),
     );
     for (const name of authoredNames) {
       const reaches =
@@ -1026,8 +1032,8 @@ function renderElement(
   }
 
   style = [style, inlineStyle(consumerStyle)]
-    .filter((part) => part !== '')
-    .join('; ');
+    .filter((part) => part !== "")
+    .join("; ");
 
   const classes = classTokens(
     node.attributes?.class,
@@ -1035,10 +1041,27 @@ function renderElement(
     scope,
     state,
     frame,
-    output
+    output,
   );
-  if (typeof spreadClass === 'string' && spreadClass.trim() !== '') {
+  if (typeof spreadClass === "string" && spreadClass.trim() !== "") {
     classes.push(...spreadClass.trim().split(/\s+/));
+  }
+
+  // A surface's marker joins the one a composing component marks its
+  // reference with, the consumer's first, as in every scripted target, so
+  // each component's rule still matches its own token.
+  const target = frame.plan.get(node);
+  const marker =
+    target?.generatedNodeValue === undefined
+      ? undefined
+      : isPassthroughRoot || isRoutedElement
+        ? joinTokenLists(
+            joinedExtras[GENERATED_NODE_ATTRIBUTE],
+            target.generatedNodeValue,
+          )
+        : target.generatedNodeValue;
+  if (marker !== undefined && (isPassthroughRoot || isRoutedElement)) {
+    attributes.delete(GENERATED_NODE_ATTRIBUTE);
   }
 
   const formValue = takeFormValue(tag, attributes);
@@ -1046,7 +1069,7 @@ function renderElement(
   const parts: string[] = [];
   const unique = [...new Set(classes)];
   if (unique.length > 0) {
-    parts.push(`class=${quoteClassAttributeValue(unique.join(' '))}`);
+    parts.push(`class=${quoteClassAttributeValue(unique.join(" "))}`);
   }
   for (const [name, value] of attributes) {
     // A DOM property with no attribute, such as an input's `indeterminate`,
@@ -1059,21 +1082,20 @@ function renderElement(
       parts.push(part);
     }
   }
-  if (style !== '') {
+  if (style !== "") {
     parts.push(`style="${escapeAttributeValue(style)}"`);
   }
-  const target = frame.plan.get(node);
-  if (target?.generatedNodeValue !== undefined) {
-    parts.push(`${GENERATED_NODE_ATTRIBUTE}="${target.generatedNodeValue}"`);
+  if (marker !== undefined) {
+    parts.push(`${GENERATED_NODE_ATTRIBUTE}="${escapeAttributeValue(marker)}"`);
   }
 
   let children = renderNodes(node.children ?? [], scope, frame, state);
-  if (formValue !== undefined && tag === 'select') {
+  if (formValue !== undefined && tag === "select") {
     markSelected(children, selectedValues(formValue));
   } else if (formValue !== undefined && children.length === 0) {
-    children = [{ kind: 'text', text: escapeText(textOf(formValue)) }];
+    children = [{ kind: "text", text: escapeText(textOf(formValue)) }];
   }
-  output.push({ kind: 'element', tag, attributes: parts, children });
+  output.push({ kind: "element", tag, attributes: parts, children });
   return output;
 }
 
@@ -1086,8 +1108,8 @@ function renderElement(
  */
 function takeFormValue(tag: string, attributes: Map<string, unknown>): unknown {
   for (const [property, attribute] of [
-    ['defaultChecked', 'checked'],
-    ['defaultSelected', 'selected'],
+    ["defaultChecked", "checked"],
+    ["defaultSelected", "selected"],
   ]) {
     if (attributes.has(property)) {
       if (!attributes.has(attribute)) {
@@ -1096,12 +1118,12 @@ function takeFormValue(tag: string, attributes: Map<string, unknown>): unknown {
       attributes.delete(property);
     }
   }
-  let value = attributes.get('value') ?? attributes.get('defaultValue');
-  attributes.delete('defaultValue');
-  if (tag === 'select' || tag === 'textarea') {
-    attributes.delete('value');
+  let value = attributes.get("value") ?? attributes.get("defaultValue");
+  attributes.delete("defaultValue");
+  if (tag === "select" || tag === "textarea") {
+    attributes.delete("value");
   } else if (value !== undefined && value !== null) {
-    attributes.set('value', value);
+    attributes.set("value", value);
     value = undefined;
   }
   return value === null ? undefined : value;
@@ -1115,28 +1137,28 @@ function selectedValues(value: unknown): Set<string> {
 /** Marks each option whose value is among `values` as `selected`. */
 function markSelected(nodes: OutputNode[], values: Set<string>): void {
   for (const node of nodes) {
-    if (node.kind === 'block') {
+    if (node.kind === "block") {
       markSelected(node.children, values);
     }
-    if (node.kind !== 'element') {
+    if (node.kind !== "element") {
       continue;
     }
-    if (node.tag !== 'option') {
+    if (node.tag !== "option") {
       markSelected(node.children, values);
       continue;
     }
     const attribute = node.attributes.find((part) =>
-      part.startsWith('value="')
+      part.startsWith('value="'),
     );
     const optionValue =
       attribute === undefined
         ? node.children
-            .map((child) => (child.kind === 'text' ? child.text : ''))
-            .join('')
+            .map((child) => (child.kind === "text" ? child.text : ""))
+            .join("")
             .trim()
         : attribute.slice('value="'.length, -1);
-    if (values.has(optionValue) && !node.attributes.includes('selected')) {
-      node.attributes.push('selected');
+    if (values.has(optionValue) && !node.attributes.includes("selected")) {
+      node.attributes.push("selected");
     }
   }
 }
@@ -1147,12 +1169,12 @@ function markSelected(nodes: OutputNode[], values: Set<string>): void {
  * values that fail to evaluate are written as a comment.
  */
 function classTokens(
-  value: Attributes['class'] | undefined,
+  value: Attributes["class"] | undefined,
   conditional: readonly string[],
   scope: Scope,
   state: RenderState,
   frame?: Frame,
-  output?: OutputNode[]
+  output?: OutputNode[],
 ): string[] {
   const tokens = [...normalizeClassList(value), ...conditional];
   for (const expression of classExpressions(value)) {
@@ -1168,13 +1190,13 @@ function classTokens(
 }
 
 function classValueTokens(value: unknown): string[] {
-  if (typeof value === 'string') {
-    return value.trim() === '' ? [] : value.trim().split(/\s+/);
+  if (typeof value === "string") {
+    return value.trim() === "" ? [] : value.trim().split(/\s+/);
   }
   if (Array.isArray(value)) {
     return value.flatMap(classValueTokens);
   }
-  if (typeof value === 'object' && value !== null) {
+  if (typeof value === "object" && value !== null) {
     return Object.entries(value)
       .filter(([, enabled]) => Boolean(enabled))
       .map(([name]) => name);
@@ -1191,14 +1213,14 @@ function styleDeclarations(
   scope: Scope,
   state: RenderState,
   frame: Frame,
-  output: OutputNode[]
+  output: OutputNode[],
 ): string {
   const declarations: string[] = [];
   const whole = wholeStyleExpression(style);
   if (whole !== undefined) {
     try {
       const value = inlineStyle(evaluate(whole, scope, state));
-      if (value !== '') {
+      if (value !== "") {
         declarations.push(value);
       }
     } catch (error) {
@@ -1206,56 +1228,56 @@ function styleDeclarations(
     }
   }
   for (const [property, value] of Object.entries(style)) {
-    if (property === '$expression' || !isExpressionBinding(value)) {
+    if (property === "$expression" || !isExpressionBinding(value)) {
       continue;
     }
     try {
       const evaluated = evaluate(value.$expression, scope, state);
-      if (evaluated !== undefined && evaluated !== null && evaluated !== '') {
+      if (evaluated !== undefined && evaluated !== null && evaluated !== "") {
         declarations.push(
-          `${toKebabCaseProperty(property)}: ${String(evaluated)}`
+          `${toKebabCaseProperty(property)}: ${String(evaluated)}`,
         );
       }
     } catch (error) {
       output.push(...dropUnresolved(error, frame, state));
     }
   }
-  return declarations.join('; ');
+  return declarations.join("; ");
 }
 
 /** A style value from a spread or expression - an object or a string - as declarations. */
 function inlineStyle(value: unknown): string {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return value.trim();
   }
-  if (typeof value !== 'object' || value === null) {
-    return '';
+  if (typeof value !== "object" || value === null) {
+    return "";
   }
   return Object.entries(value)
     .filter(
-      ([, entry]) => entry !== undefined && entry !== null && entry !== ''
+      ([, entry]) => entry !== undefined && entry !== null && entry !== "",
     )
     .map(
       ([property, entry]) =>
-        `${toKebabCaseProperty(property)}: ${String(entry)}`
+        `${toKebabCaseProperty(property)}: ${String(entry)}`,
     )
-    .join('; ');
+    .join("; ");
 }
 
 /** Copies a spread object's attributes, leaving out handlers and handles. */
 function assignSpread(
   attributes: Map<string, unknown>,
-  spread: Record<string, unknown>
+  spread: Record<string, unknown>,
 ): void {
   for (const [key, value] of Object.entries(spread)) {
-    if (typeof value === 'function' || /^on[A-Z]/.test(key)) {
+    if (typeof value === "function" || /^on[A-Z]/.test(key)) {
       continue;
     }
-    if (key === 'ref' || key === 'children' || key === 'key') {
+    if (key === "ref" || key === "children" || key === "key") {
       continue;
     }
     const name =
-      key === 'className' ? 'class' : key === 'htmlFor' ? 'for' : key;
+      key === "className" ? "class" : key === "htmlFor" ? "for" : key;
     if (value === undefined) {
       continue;
     }
@@ -1264,7 +1286,7 @@ function assignSpread(
 }
 
 function spreadObject(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null
+  return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
     : {};
 }
@@ -1282,23 +1304,23 @@ function attributePart(name: string, value: unknown): string | undefined {
   if (value === true && !textual) {
     return name;
   }
-  if (typeof value === 'object' || typeof value === 'function') {
+  if (typeof value === "object" || typeof value === "function") {
     return undefined;
   }
   return `${name}="${escapeAttributeValue(String(value))}"`;
 }
 
 function textOf(value: unknown): string {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return value;
   }
-  if (typeof value === 'number' || typeof value === 'bigint') {
+  if (typeof value === "number" || typeof value === "bigint") {
     return String(value);
   }
   if (Array.isArray(value)) {
-    return value.map(textOf).join('');
+    return value.map(textOf).join("");
   }
-  return '';
+  return "";
 }
 
 /**
@@ -1308,12 +1330,12 @@ function textOf(value: unknown): string {
 function evaluate(
   expression: string,
   scope: Scope,
-  state: RenderState
+  state: RenderState,
 ): unknown {
   const names = [...scope.keys()].filter((name) => IDENTIFIER.test(name));
   const mentions = (name: string): boolean =>
-    new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(
-      expression
+    new RegExp(`(^|[^\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(
+      expression,
     );
   // A name with no value at rest fails an expression that reads it free:
   // not one in a string, an object key, a member tail or a parameter.
@@ -1335,18 +1357,18 @@ function evaluate(
   };
   // `as const` - the one piece of TypeScript expressions use, to type a
   // dynamic tag - is dropped; any other TypeScript fails to parse.
-  const source = expression.replace(/\s+as\s+const\b/g, '');
-  const key = `${names.join(',')}\n${source}`;
+  const source = expression.replace(/\s+as\s+const\b/g, "");
+  const key = `${names.join(",")}\n${source}`;
   let compiled = state.compiled.get(key);
   if (compiled === undefined) {
     try {
       compiled = new Function(
         ...names,
-        `"use strict";\nreturn (${source}\n);`
+        `"use strict";\nreturn (${source}\n);`,
       ) as (...values: unknown[]) => unknown;
     } catch (error) {
       throw new Unresolved(
-        `${expression.trim()} (${error instanceof Error ? error.message : String(error)})`
+        `${expression.trim()} (${error instanceof Error ? error.message : String(error)})`,
       );
     }
     state.compiled.set(key, compiled);
@@ -1356,7 +1378,7 @@ function evaluate(
   } catch (error) {
     throw new Unresolved(
       `${expression.trim()} (${error instanceof Error ? error.message : String(error)})`,
-      readsAtRestValue(expression, scope, state)
+      readsAtRestValue(expression, scope, state),
     );
   }
 }
@@ -1368,7 +1390,7 @@ function evaluate(
 function readsAtRestValue(
   expression: string,
   scope: Scope,
-  state: RenderState
+  state: RenderState,
 ): boolean {
   for (const name of freeNamesOf(expression, state)) {
     const value = scope.get(name);
@@ -1398,7 +1420,7 @@ function freeNamesOf(expression: string, state: RenderState): Set<string> {
 function attempt(
   state: RenderState,
   frame: Frame,
-  render: () => OutputNode[]
+  render: () => OutputNode[],
 ): OutputNode[] {
   try {
     return render();
@@ -1414,7 +1436,7 @@ function attempt(
 function dropUnresolved(
   error: unknown,
   frame: Frame,
-  state: RenderState
+  state: RenderState,
 ): OutputNode[] {
   warn(error, frame, state);
   return [];
@@ -1429,6 +1451,6 @@ function warn(error: unknown, frame: Frame, state: RenderState): void {
   }
   const message = `${frame.component.name}: could not evaluate ${error.expression}`;
   if (!state.warnings.some((warning) => warning.message === message)) {
-    state.warnings.push({ message, kind: 'unevaluated' });
+    state.warnings.push({ message, kind: "unevaluated" });
   }
 }

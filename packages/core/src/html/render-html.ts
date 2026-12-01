@@ -2,27 +2,27 @@ import type {
   OutputFile,
   ProcessResult,
   Warning,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
-import type { ResolvedProcessingOptions } from '../extension';
-import type { NormalizedComponent } from '../normalize';
+import type { ResolvedProcessingOptions } from "../extension";
+import type { NormalizedComponent } from "../normalize";
 import {
   discriminatedSurfaceOf,
   flattenDiscriminatedProps,
-} from '../passthrough';
-import { routedElementOf } from '../passthrough-routing';
-import { declaredIdsOf, idComment, RestIdCounter } from '../declared-ids';
-import { derivedComment, derivedValuesOf } from '../derived-values';
+} from "../passthrough";
+import { routedElementOf } from "../passthrough-routing";
+import { declaredIdsOf, idComment, RestIdCounter } from "../declared-ids";
+import { derivedComment, derivedValuesOf } from "../derived-values";
 import {
   relayedBindingsOf,
   relayedComment,
   twoWayBindingsOf,
   twoWayComment,
-} from '../two-way-bindings';
-import { renderMarkup } from './markup';
-import { printNodes } from './serialize';
-import { collectCss, stylesheetFiles } from './styles';
-import { planTargets } from './targeting';
+} from "../two-way-bindings";
+import { renderMarkup } from "./markup";
+import { printNodes } from "./serialize";
+import { collectCss, stylesheetFiles } from "./styles";
+import { planTargets } from "./targeting";
 
 /**
  * Renders a component to an annotated HTML reference and its CSS.
@@ -40,18 +40,20 @@ import { planTargets } from './targeting';
  *
  * With the default `in-file` stylesheet placement the result is a single
  * `.html` file containing a `<style>` block and the markup. The
- * `separate-file` placement moves styles into a `.css` file (`.scss` under
- * the `scss` styling language) linked from the markup - `styling.
+ * `separate-file` placement moves styles into a `.css` file (or the file
+ * of the build's stylesheet language) linked from the markup - `styling.
  * stylesheetLink: 'none'` emits the stylesheet without the `<link>`; the
  * `inline` placement renders styles as `style` attributes where possible
- * (nested style selectors still require a `<style>` block).
+ * (nested style selectors still require a `<style>` block). The
+ * stylesheets `styling.precedingStylesheets` lists are linked first, in
+ * order, under every placement.
  */
 export function renderHtml(
   component: NormalizedComponent,
-  options: ResolvedProcessingOptions
+  options: ResolvedProcessingOptions,
 ): ProcessResult {
   const placement = options.styling.placement;
-  const styleExtension = options.styling.language === 'scss' ? 'scss' : 'css';
+  const { fileExtension } = options.styling.writer;
   const warnings: Warning[] = [];
 
   const plan = planTargets(
@@ -59,15 +61,9 @@ export function renderHtml(
     placement,
     undefined,
     component.selectorClasses,
-    component.name
+    component.name,
   );
-  const css = collectCss(
-    component,
-    plan,
-    placement,
-    options.styling.language,
-    options.styling.layer
-  );
+  const css = collectCss(component, plan, placement, options.styling);
   // Each declared id takes its first value at rest, `prefix-1`, so the
   // markup's id wiring works as written.
   const counter = new RestIdCounter();
@@ -78,7 +74,7 @@ export function renderHtml(
   const surface = discriminatedSurfaceOf(component.children);
   const markup = renderMarkup(component.children, {
     plan,
-    stylingInline: placement === 'inline',
+    stylingInline: placement === "inline",
     warnings,
     routed: routedElementOf(component.children),
     declaredNames: new Set(
@@ -87,9 +83,9 @@ export function renderHtml(
           ? component.props
           : flattenDiscriminatedProps(
               component.props,
-              surface.branches.map((entry) => entry.branch.props ?? {})
-            )
-      )
+              surface.branches.map((entry) => entry.branch.props ?? {}),
+            ),
+      ),
     ),
     ids: new Map(ids.map(({ id, value }) => [id.name, value])),
   });
@@ -97,18 +93,27 @@ export function renderHtml(
   const sections: string[] = [];
   const files: OutputFile[] = [];
 
-  if (css !== '') {
-    if (placement === 'separate-file') {
-      // Under `stylesheetLink: 'none'` the stylesheet is still emitted below;
-      // the document just does not link it, leaving that to the consumer.
-      if (options.styling.stylesheetLink === 'component') {
-        sections.push(
-          `<link rel="stylesheet" href="${component.name}.${styleExtension}">`
-        );
-      }
-    } else {
-      sections.push(`<style>\n${css}\n</style>`);
-    }
+  // The stylesheets the page links ahead of its own open it, one run of
+  // links with its own last.
+  const links = (options.styling.precedingStylesheets ?? []).map(
+    (href) => `<link rel="stylesheet" href="${href}">`,
+  );
+  // Under `stylesheetLink: 'none'` the stylesheet is still emitted below;
+  // the document just does not link it, leaving that to the consumer.
+  if (
+    css !== "" &&
+    placement === "separate-file" &&
+    options.styling.stylesheetLink === "component"
+  ) {
+    links.push(
+      `<link rel="stylesheet" href="${component.name}.${fileExtension}">`,
+    );
+  }
+  if (links.length > 0) {
+    sections.push(links.join("\n"));
+  }
+  if (css !== "" && placement !== "separate-file") {
+    sections.push(`<style>\n${css}\n</style>`);
   }
 
   // A two-way prop's value is read under a name the markup cannot declare;
@@ -118,38 +123,38 @@ export function renderHtml(
     ...twoWayBindingsOf(component.props).map((binding) =>
       printNodes([
         {
-          kind: 'comment',
+          kind: "comment",
           text: twoWayComment(binding, (value) =>
-            typeof value === 'string'
+            typeof value === "string"
               ? `'${value.replace(/'/g, "\\'")}'`
-              : JSON.stringify(value)
+              : JSON.stringify(value),
           ),
         },
-      ])
+      ]),
     ),
     ...relayedBindingsOf(component.props).map((binding) =>
-      printNodes([{ kind: 'comment', text: relayedComment(binding) }])
+      printNodes([{ kind: "comment", text: relayedComment(binding) }]),
     ),
   ];
   // A derived value is read by its name too; its comment says what it is
   // computed from.
   const derivedComments = derivedValuesOf(component).map((value) =>
-    printNodes([{ kind: 'comment', text: derivedComment(value) }])
+    printNodes([{ kind: "comment", text: derivedComment(value) }]),
   );
   // A declared id is read by its name; its comment gives the value it takes
   // here, which the markup writes wherever an expression reads only ids.
   const idComments = ids.map(({ id, value }) =>
-    printNodes([{ kind: 'comment', text: idComment(id, value) }])
+    printNodes([{ kind: "comment", text: idComment(id, value) }]),
   );
   sections.push(
-    [...bindingComments, ...idComments, ...derivedComments, markup].join('\n')
+    [...bindingComments, ...idComments, ...derivedComments, markup].join("\n"),
   );
 
   files.push({
     path: `${component.name}.html`,
-    content: `${sections.join('\n\n')}\n`,
+    content: `${sections.join("\n\n")}\n`,
   });
-  if (css !== '' && placement === 'separate-file') {
+  if (css !== "" && placement === "separate-file") {
     files.push(...stylesheetFiles(component.name, css, options.styling));
   }
 

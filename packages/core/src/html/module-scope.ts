@@ -1,5 +1,5 @@
-import { topLevelDeclarations, tokenizeExpression } from '../expression-scope';
-import { partitionImports } from '../import-statements';
+import { topLevelDeclarations, tokenizeExpression } from "../expression-scope";
+import { partitionImports } from "../import-statements";
 
 /**
  * The module-scope values a component's `imports` lines declare, worked out
@@ -20,7 +20,7 @@ interface TypeScriptCompiler {
       compilerOptions: Record<string, unknown>;
       fileName?: string;
       reportDiagnostics?: boolean;
-    }
+    },
   ): {
     outputText: string;
     diagnostics?: ReadonlyArray<{
@@ -55,15 +55,15 @@ function loadTypeScript(): TypeScriptCompiler | null {
   }
   typeScript = null;
   try {
-    if (typeof process === 'undefined') {
+    if (typeof process === "undefined") {
       return typeScript;
     }
     const nodeProcess = process as unknown as NodeProcess;
     // Node's module API, through `process` where Node.js offers it, else
     // through the CommonJS module's own `require`.
-    const moduleApi = (nodeProcess.getBuiltinModule?.('node:module') ??
-      (typeof module !== 'undefined' && typeof module.require === 'function'
-        ? module.require('node:module')
+    const moduleApi = (nodeProcess.getBuiltinModule?.("node:module") ??
+      (typeof module !== "undefined" && typeof module.require === "function"
+        ? module.require("node:module")
         : undefined)) as
       | { createRequire(path: string): (id: string) => unknown }
       | undefined;
@@ -71,16 +71,16 @@ function loadTypeScript(): TypeScriptCompiler | null {
       return typeScript;
     }
     const bases = [
-      typeof __filename === 'string' ? __filename : undefined,
+      typeof __filename === "string" ? __filename : undefined,
       `${nodeProcess.cwd()}/package.json`,
     ];
     for (const base of bases) {
       if (base === undefined) continue;
       try {
         const loaded = moduleApi.createRequire(base)(
-          'typescript'
+          "typescript",
         ) as TypeScriptCompiler;
-        if (typeof loaded?.transpileModule === 'function') {
+        if (typeof loaded?.transpileModule === "function") {
           typeScript = loaded;
           break;
         }
@@ -103,33 +103,33 @@ function withoutExports(chunk: string): string | undefined {
   const tokens = tokenizeExpression(chunk);
   const significant = (from: number, step: number): number => {
     let index = from + step;
-    while (tokens[index]?.kind === 'space') {
+    while (tokens[index]?.kind === "space") {
       index += step;
     }
     return index;
   };
-  let text = '';
+  let text = "";
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     const before = tokens[significant(index, -1)];
     const startsStatement =
       before === undefined ||
-      before.text === ';' ||
-      before.text === '}' ||
+      before.text === ";" ||
+      before.text === "}" ||
       /\n/.test(
         tokens
           .slice(significant(index, -1) + 1, index)
           .map((each) => each.text)
-          .join('')
+          .join(""),
       );
-    if (token.text === 'export' && startsStatement) {
+    if (token.text === "export" && startsStatement) {
       const next = tokens[significant(index, 1)];
-      if (next?.text === '{' || next?.text === '*' || next?.text === 'type') {
+      if (next?.text === "{" || next?.text === "*" || next?.text === "type") {
         const after = tokens[significant(significant(index, 1), 1)];
         if (
-          next.text !== 'type' ||
-          after?.text === '{' ||
-          after?.text === '*'
+          next.text !== "type" ||
+          after?.text === "{" ||
+          after?.text === "*"
         ) {
           return undefined;
         }
@@ -138,7 +138,7 @@ function withoutExports(chunk: string): string | undefined {
       // function or class.
       index = significant(index, 1) - 1;
       const following = tokens[index + 1];
-      if (following?.text === 'default') {
+      if (following?.text === "default") {
         index = significant(index + 1, 1) - 1;
       }
       continue;
@@ -182,18 +182,18 @@ export function importsEntryParseFailure(entry: string): string | undefined {
       },
       reportDiagnostics: true,
     }).diagnostics?.[0];
-  const failure = diagnose('imports-entry.ts');
-  if (failure === undefined || diagnose('imports-entry.tsx') === undefined) {
+  const failure = diagnose("imports-entry.ts");
+  if (failure === undefined || diagnose("imports-entry.tsx") === undefined) {
     return undefined;
   }
   const message = (
-    typeof failure.messageText === 'string'
+    typeof failure.messageText === "string"
       ? failure.messageText
       : failure.messageText.messageText
-  ).replace(/\.$/, '');
+  ).replace(/\.$/, "");
   const line = entry
     .slice(0, Math.min(failure.start ?? 0, entry.length))
-    .split('\n').length;
+    .split("\n").length;
   return `${message} (line ${line})`;
 }
 
@@ -253,11 +253,11 @@ function convert(chunk: string): { source: string } | { reason: string } {
   if (diagnostics !== undefined && diagnostics.length > 0) {
     const message = diagnostics[0].messageText;
     return {
-      reason: `it does not parse (${typeof message === 'string' ? message : message.messageText})`,
+      reason: `it does not parse (${typeof message === "string" ? message : message.messageText})`,
     };
   }
   // An emptied module keeps a marker export, which binds nothing.
-  const source = outputText.replace(/^\s*export\s*\{\s*\};?\s*$/gm, '');
+  const source = outputText.replace(/^\s*export\s*\{\s*\};?\s*$/gm, "");
   const failure = parses(source);
   return failure === undefined
     ? { source }
@@ -283,8 +283,8 @@ interface Unit {
  * wins.
  */
 function runUnit(unit: Unit, environment: Record<string, unknown>): unknown[] {
-  const body = `with (environment) {\nreturn (function () {\n"use strict";\n${unit.source}\n;\nreturn [${unit.names.join(', ')}];\n})();\n}`;
-  return new Function('environment', body)(environment) as unknown[];
+  const body = `with (environment) {\nreturn (function () {\n"use strict";\n${unit.source}\n;\nreturn [${unit.names.join(", ")}];\n})();\n}`;
+  return new Function("environment", body)(environment) as unknown[];
 }
 
 /**
@@ -316,17 +316,17 @@ function runUnit(unit: Unit, environment: Record<string, unknown>): unknown[] {
  */
 export function evaluateModuleDeclarations(
   lines: readonly string[],
-  outside: ReadonlyMap<string, unknown>
+  outside: ReadonlyMap<string, unknown>,
 ): ModuleScope {
   const failures = new Map<string, string>();
   const units: Unit[] = [];
   for (const chunk of partitionImports(lines).declarations) {
     const declaration = withoutExports(chunk);
-    if (declaration === undefined || declaration.trim() === '') {
+    if (declaration === undefined || declaration.trim() === "") {
       continue;
     }
     const javaScript = toJavaScript(declaration);
-    if ('reason' in javaScript) {
+    if ("reason" in javaScript) {
       for (const name of topLevelDeclarations(declaration)) {
         failures.set(name, javaScript.reason);
       }

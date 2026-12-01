@@ -1,7 +1,7 @@
 import {
   type RelayedBinding,
   type TwoWayBinding,
-} from '@js-template-engine/core';
+} from "@js-template-engine/core";
 import {
   flattenTemplateLiterals,
   latestValueName,
@@ -13,14 +13,14 @@ import {
   twoWaySeed,
   twoWaySetterLines,
   type ExpressionToken,
-} from '@js-template-engine/core/emitter';
-import type { PropDefinition } from '@js-template-engine/types';
+} from "@js-template-engine/core/emitter";
+import type { PropDefinition } from "@js-template-engine/types";
 
-import { serializeJavaScriptValue } from './literals';
-import { vuePropKey } from './props';
+import { serializeJavaScriptValue } from "./literals";
+import { vuePropKey } from "./props";
 
 /** The prop a bare `v-model` binds, standing in for the named two-way prop. */
-export const MODEL_VALUE = 'modelValue';
+export const MODEL_VALUE = "modelValue";
 
 /**
  * The props a Vue component declares with a bare `v-model` binding: the
@@ -35,7 +35,7 @@ export const MODEL_VALUE = 'modelValue';
  */
 export function withModelValue(
   props: Readonly<Record<string, PropDefinition>>,
-  model: string | undefined
+  model: string | undefined,
 ): Record<string, PropDefinition> {
   if (model === undefined || !(model in props)) {
     return { ...props };
@@ -83,7 +83,7 @@ export function twoWayStatements(
   props: Readonly<Record<string, PropDefinition>>,
   local: (name: string) => string,
   model: string | undefined,
-  relays: readonly RelayedBinding[] = []
+  relays: readonly RelayedBinding[] = [],
 ): string[][] {
   if (bindings.length === 0 && relays.length === 0) {
     return [];
@@ -91,14 +91,14 @@ export function twoWayStatements(
   // Both forms in prop order.
   const order = Object.keys(props);
   const ordered: Array<
-    | { kind: 'copy'; binding: TwoWayBinding }
-    | { kind: 'relay'; binding: RelayedBinding }
+    | { kind: "copy"; binding: TwoWayBinding }
+    | { kind: "relay"; binding: RelayedBinding }
   > = [
-    ...bindings.map((binding) => ({ kind: 'copy' as const, binding })),
-    ...relays.map((binding) => ({ kind: 'relay' as const, binding })),
+    ...bindings.map((binding) => ({ kind: "copy" as const, binding })),
+    ...relays.map((binding) => ({ kind: "relay" as const, binding })),
   ].sort(
     (first, second) =>
-      order.indexOf(first.binding.prop) - order.indexOf(second.binding.prop)
+      order.indexOf(first.binding.prop) - order.indexOf(second.binding.prop),
   );
   const events: string[] = [];
   for (const entry of ordered) {
@@ -106,7 +106,7 @@ export function twoWayStatements(
     const label = local(binding.prop);
     // A relay emits what its report takes; a copy emits its own value.
     const type =
-      entry.kind === 'relay'
+      entry.kind === "relay"
         ? entry.binding.reportType
         : binding.definition.type;
     events.push(`'update:${vuePropKey(binding.prop)}': [${label}: ${type}]`);
@@ -118,14 +118,14 @@ export function twoWayStatements(
     events.length === 1
       ? [`const emit = defineEmits<{ ${events[0]} }>();`]
       : [
-          'const emit = defineEmits<{',
+          "const emit = defineEmits<{",
           ...events.map((event) => `  ${event};`),
-          '}>();',
+          "}>();",
         ];
   return [
     emits,
     ...ordered.map(({ kind, binding }) => {
-      if (kind === 'relay') {
+      if (kind === "relay") {
         return relayedStatements(binding, props, local, model);
       }
       const seed = twoWaySeed(binding, props, local, serializeJavaScriptValue);
@@ -152,7 +152,7 @@ export function twoWayStatements(
           currentType,
           currentRead: `${latest} !== undefined ? ${latest}.value : ${binding.current}.value`,
           keep: (value) => [
-            `${latest} = { ${value === 'value' ? 'value' : `value: ${value}`} };`,
+            `${latest} = { ${value === "value" ? "value" : `value: ${value}`} };`,
             `queueMicrotask(() => (${latest} = undefined));`,
             `if (${absent}) ${own}.value = ${value};`,
           ],
@@ -169,7 +169,7 @@ export function twoWayStatements(
             name,
             own,
             latest,
-            'emit',
+            "emit",
             ...(isModel ? [MODEL_VALUE] : []),
             ...(binding.changeProp === undefined
               ? []
@@ -190,7 +190,7 @@ function relayedStatements(
   binding: RelayedBinding,
   props: Readonly<Record<string, PropDefinition>>,
   local: (name: string) => string,
-  model: string | undefined
+  model: string | undefined,
 ): string[] {
   const name = local(binding.prop);
   const isModel = binding.prop === model;
@@ -211,7 +211,7 @@ function relayedStatements(
       declared: Object.keys(props).map(local),
       reads: [
         name,
-        'emit',
+        "emit",
         ...(isModel ? [MODEL_VALUE] : []),
         ...(changeCall === undefined ? [] : [changeCall]),
       ],
@@ -247,7 +247,7 @@ function relayedStatements(
  */
 export function readTwoWayValues(
   script: string | undefined,
-  names: ReadonlySet<string>
+  names: ReadonlySet<string>,
 ): string | undefined {
   if (script === undefined || names.size === 0) {
     return script;
@@ -257,7 +257,7 @@ export function readTwoWayValues(
   const types = typePositions(tokens);
   const previous = (index: number): number => {
     let cursor = index - 1;
-    while (cursor >= 0 && tokens[cursor].kind === 'space') {
+    while (cursor >= 0 && tokens[cursor].kind === "space") {
       cursor -= 1;
     }
     return cursor;
@@ -269,7 +269,7 @@ export function readTwoWayValues(
         reading === undefined ||
         !reading.free ||
         !names.has(token.text) ||
-        (types.has(index) && tokens[previous(index)]?.text !== 'typeof')
+        (types.has(index) && tokens[previous(index)]?.text !== "typeof")
       ) {
         return token.text;
       }
@@ -277,25 +277,25 @@ export function readTwoWayValues(
         ? `${token.text}: ${token.text}.value`
         : `${token.text}.value`;
     })
-    .join('');
+    .join("");
 }
 
 /** The tokens that let a type alias continue past a line break. */
-const TYPE_CONTINUATIONS = new Set(['|', '&', '=', ',', ':', '?', '=>', '<']);
+const TYPE_CONTINUATIONS = new Set(["|", "&", "=", ",", ":", "?", "=>", "<"]);
 
 /** The tokens that end a type written after `as` or `satisfies`, at its own depth. */
 const TYPE_ENDINGS = new Set([
-  ')',
-  ']',
-  '}',
-  ',',
-  ';',
-  '=',
-  '&&',
-  '||',
-  '??',
-  '?',
-  ':',
+  ")",
+  "]",
+  "}",
+  ",",
+  ";",
+  "=",
+  "&&",
+  "||",
+  "??",
+  "?",
+  ":",
 ]);
 
 /**
@@ -307,15 +307,15 @@ function typePositions(tokens: readonly ExpressionToken[]): Set<number> {
   const positions = new Set<number>();
   const significant: number[] = [];
   tokens.forEach((token, index) => {
-    if (token.kind !== 'space') {
+    if (token.kind !== "space") {
       significant.push(index);
     }
   });
   const text = (cursor: number): string =>
     cursor >= 0 && cursor < significant.length
       ? tokens[significant[cursor]].text
-      : '';
-  const kind = (cursor: number): ExpressionToken['kind'] | undefined =>
+      : "";
+  const kind = (cursor: number): ExpressionToken["kind"] | undefined =>
     tokens[significant[cursor]]?.kind;
   const lineBreakBefore = (cursor: number): boolean => {
     for (
@@ -323,42 +323,42 @@ function typePositions(tokens: readonly ExpressionToken[]): Set<number> {
       index < significant[cursor];
       index += 1
     ) {
-      if (tokens[index].text.includes('\n')) {
+      if (tokens[index].text.includes("\n")) {
         return true;
       }
     }
     return false;
   };
   const isOpening = (value: string): boolean =>
-    value === '(' || value === '[' || value === '{' || value === '<';
+    value === "(" || value === "[" || value === "{" || value === "<";
   const isClosing = (value: string): boolean =>
-    value === ')' || value === ']' || value === '}' || value === '>';
+    value === ")" || value === "]" || value === "}" || value === ">";
 
   let cursor = 0;
   while (cursor < significant.length) {
     const word = text(cursor);
     const declaresType =
-      kind(cursor) === 'identifier' &&
-      text(cursor - 1) !== '.' &&
-      text(cursor - 1) !== '?.' &&
-      kind(cursor + 1) === 'identifier' &&
-      ((word === 'interface' && text(cursor + 1) !== 'extends') ||
-        (word === 'type' &&
-          (text(cursor + 2) === '=' || text(cursor + 2) === '<')));
+      kind(cursor) === "identifier" &&
+      text(cursor - 1) !== "." &&
+      text(cursor - 1) !== "?." &&
+      kind(cursor + 1) === "identifier" &&
+      ((word === "interface" && text(cursor + 1) !== "extends") ||
+        (word === "type" &&
+          (text(cursor + 2) === "=" || text(cursor + 2) === "<")));
     if (declaresType) {
       let depth = 0;
       let end = cursor + 1;
       for (; end < significant.length; end += 1) {
         const value = text(end);
-        if (kind(end) === 'punctuator' && isOpening(value)) {
+        if (kind(end) === "punctuator" && isOpening(value)) {
           depth += 1;
-        } else if (kind(end) === 'punctuator' && isClosing(value)) {
+        } else if (kind(end) === "punctuator" && isClosing(value)) {
           depth -= 1;
-          if (depth === 0 && word === 'interface' && value === '}') {
+          if (depth === 0 && word === "interface" && value === "}") {
             break;
           }
-        } else if (depth === 0 && word === 'type') {
-          if (value === ';') {
+        } else if (depth === 0 && word === "type") {
+          if (value === ";") {
             break;
           }
           if (
@@ -382,8 +382,8 @@ function typePositions(tokens: readonly ExpressionToken[]): Set<number> {
       continue;
     }
     if (
-      kind(cursor) === 'identifier' &&
-      (word === 'as' || word === 'satisfies')
+      kind(cursor) === "identifier" &&
+      (word === "as" || word === "satisfies")
     ) {
       let depth = 0;
       let end = cursor + 1;
@@ -397,7 +397,7 @@ function typePositions(tokens: readonly ExpressionToken[]): Set<number> {
         ) {
           break;
         }
-        if (kind(end) !== 'punctuator') {
+        if (kind(end) !== "punctuator") {
           continue;
         }
         if (isOpening(value)) {

@@ -1,12 +1,12 @@
-import { isIdentifier } from '@js-template-engine/core/emitter';
-import type { JsonValue } from '@js-template-engine/types';
+import { isIdentifier } from "@js-template-engine/core/emitter";
+import type { JsonValue } from "@js-template-engine/types";
 
 /** Serializes text as a single-quoted JavaScript string literal. */
 export function quoteSingle(text: string): string {
   const escaped = text
-    .replace(/\\/g, '\\\\')
+    .replace(/\\/g, "\\\\")
     .replace(/'/g, "\\'")
-    .replace(/\n/g, '\\n');
+    .replace(/\n/g, "\\n");
   return `'${escaped}'`;
 }
 
@@ -15,26 +15,26 @@ export function quoteSingle(text: string): string {
  * single-quoted string literals. Used for `export let` prop defaults.
  */
 export function serializeJavaScriptValue(value: JsonValue): string {
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return quoteSingle(value);
   }
   if (
     value === null ||
-    typeof value === 'number' ||
-    typeof value === 'boolean'
+    typeof value === "number" ||
+    typeof value === "boolean"
   ) {
     return String(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map(serializeJavaScriptValue).join(', ')}]`;
+    return `[${value.map(serializeJavaScriptValue).join(", ")}]`;
   }
   const entries = Object.entries(value)
     .filter((entry): entry is [string, JsonValue] => entry[1] !== undefined)
     .map(
       ([key, entryValue]) =>
-        `${objectKey(key)}: ${serializeJavaScriptValue(entryValue)}`
+        `${objectKey(key)}: ${serializeJavaScriptValue(entryValue)}`,
     );
-  return entries.length === 0 ? '{}' : `{ ${entries.join(', ')} }`;
+  return entries.length === 0 ? "{}" : `{ ${entries.join(", ")} }`;
 }
 
 /** A property name as code: bare when it is an identifier, quoted otherwise
@@ -50,10 +50,10 @@ export function objectKey(key: string): string {
  */
 export function escapeText(text: string): string {
   return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\{/g, '&#123;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\{/g, "&#123;");
 }
 
 /**
@@ -63,9 +63,9 @@ export function escapeText(text: string): string {
  */
 export function escapeAttributeValue(text: string): string {
   return text
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/\{/g, '&#123;');
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/\{/g, "&#123;");
 }
 
 /**

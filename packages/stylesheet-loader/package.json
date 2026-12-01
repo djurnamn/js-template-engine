@@ -1,0 +1,65 @@
+{
+  "name": "@js-template-engine/stylesheet-loader",
+  "version": "2.4.0",
+  "description": "Stylesheet loader for the JS Template Engine: reads a CSS, SCSS or Less stylesheet into the style objects of a data-defined component template, matched to its nodes by their classes",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "clean": "rimraf dist",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.type-check.json",
+    "lint": "eslint --max-warnings 0 ."
+  },
+  "dependencies": {
+    "@js-template-engine/core": "workspace:^",
+    "@js-template-engine/types": "workspace:^",
+    "postcss": "^8.5.15",
+    "postcss-selector-parser": "^7.1.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/djurnamn/js-template-engine.git",
+    "directory": "packages/stylesheet-loader"
+  },
+  "keywords": [
+    "js-template-engine",
+    "css",
+    "scss",
+    "less",
+    "stylesheet",
+    "loader"
+  ],
+  "author": "Björn Djurnamn <bjorn@djurnamn.co>",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/djurnamn/js-template-engine/issues"
+  },
+  "homepage": "https://github.com/djurnamn/js-template-engine/tree/main/packages/stylesheet-loader",
+  "devDependencies": {
+    "@js-template-engine/extension-bem": "workspace:^",
+    "@js-template-engine/extension-css-modules": "workspace:^",
+    "@js-template-engine/extension-less": "workspace:^",
+    "@js-template-engine/extension-react": "workspace:^",
+    "@js-template-engine/extension-sass": "workspace:^",
+    "@js-template-engine/extension-suit": "workspace:^",
+    "@types/node": "^20.0.0",
+    "happy-dom": "^20.14.5",
+    "rimraf": "^5.0.5",
+    "typescript": "^5.3.3",
+    "vitest": "^1.6.1"
+  }
+}

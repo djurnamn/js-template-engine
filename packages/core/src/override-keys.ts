@@ -1,8 +1,8 @@
-import type { Extension, Warning } from '@js-template-engine/types';
+import type { Extension, Warning } from "@js-template-engine/types";
 
-import { isTargetExtension } from './extension';
-import type { NormalizedComponent } from './normalize';
-import { visitNodes } from './traverse';
+import { isTargetExtension } from "./extension";
+import type { NormalizedComponent } from "./normalize";
+import { visitNodes } from "./traverse";
 
 /**
  * The keys of the component-level override every target extension reads
@@ -10,14 +10,14 @@ import { visitNodes } from './traverse';
  * style and props, and how each combines with the base value.
  */
 export const COMPONENT_OVERRIDE_KEYS: readonly string[] = Object.freeze([
-  'script',
-  'scriptStrategy',
-  'imports',
-  'importsStrategy',
-  'style',
-  'styleStrategy',
-  'props',
-  'propsStrategy',
+  "script",
+  "scriptStrategy",
+  "imports",
+  "importsStrategy",
+  "style",
+  "styleStrategy",
+  "props",
+  "propsStrategy",
 ]);
 
 /**
@@ -27,9 +27,9 @@ export const COMPONENT_OVERRIDE_KEYS: readonly string[] = Object.freeze([
  * the target renders around its children.
  */
 export const TARGET_NODE_OVERRIDE_KEYS: readonly string[] = Object.freeze([
-  'tag',
-  'attributes',
-  'events',
+  "tag",
+  "attributes",
+  "events",
 ]);
 
 /**
@@ -53,7 +53,7 @@ export const TARGET_NODE_OVERRIDE_KEYS: readonly string[] = Object.freeze([
 export function collectOverrideKeyWarnings(
   component: NormalizedComponent,
   extensions: readonly Extension[],
-  rootPath: string
+  rootPath: string,
 ): Warning[] {
   const warnings: Warning[] = [];
   for (const extension of extensions) {
@@ -67,9 +67,9 @@ export function collectOverrideKeyWarnings(
           component.extensions[extension.key],
           extension.key,
           keys.component,
-          'extensions',
-          'on a component'
-        )
+          "extensions",
+          "on a component",
+        ),
       );
     }
     const nodeKeys = keys.node;
@@ -82,16 +82,16 @@ export function collectOverrideKeyWarnings(
       visitNodes(component.children, rootPath, (node, path) => {
         const overrides = (node as { extensions?: Record<string, unknown> })
           .extensions;
-        const fragment = node.type === 'fragment';
+        const fragment = node.type === "fragment";
         warnings.push(
           ...unreadKeys(
             overrides?.[extension.key],
             extension.key,
             fragment ? fragmentKeys : nodeKeys,
             `${path}.extensions`,
-            fragment ? 'on a fragment' : 'on an element',
-            !fragment && isTargetExtension(extension)
-          )
+            fragment ? "on a fragment" : "on an element",
+            !fragment && isTargetExtension(extension),
+          ),
         );
       });
     }
@@ -106,10 +106,10 @@ function unreadKeys(
   known: readonly string[],
   path: string,
   place: string,
-  namesWrapperReplacement = false
+  namesWrapperReplacement = false,
 ): Warning[] {
   if (
-    typeof override !== 'object' ||
+    typeof override !== "object" ||
     override === null ||
     Array.isArray(override)
   ) {
@@ -119,13 +119,13 @@ function unreadKeys(
     .filter((key) => !known.includes(key))
     .map((key) => ({
       message:
-        namesWrapperReplacement && key === 'unwrap'
+        namesWrapperReplacement && key === "unwrap"
           ? `The ${extensionKey} override has no 'unwrap' key, so it has no effect. ` +
             `For a wrapper only some targets render, make the node a fragment and give those targets its tag: ` +
             `{ type: 'fragment', extensions: { ${extensionKey}: { tag: 'div' } }, children: [...] }; ` +
             `every other target renders the children alone`
           : `The ${extensionKey} override has no '${key}' key, so it has no effect; ` +
-            `${place} the ${extensionKey} extension reads ${known.length === 0 ? 'nothing' : known.join(', ')}`,
+            `${place} the ${extensionKey} extension reads ${known.length === 0 ? "nothing" : known.join(", ")}`,
       nodePath: `${path}.${extensionKey}.${key}`,
     }));
 }

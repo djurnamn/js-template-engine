@@ -7,51 +7,51 @@
  */
 export const BOOLEAN_ATTRIBUTES: ReadonlyMap<
   string,
-  'global' | ReadonlySet<string>
-> = new Map<string, 'global' | ReadonlySet<string>>([
-  ['autofocus', 'global'],
-  ['hidden', 'global'],
-  ['inert', 'global'],
-  ['itemscope', 'global'],
-  ['allowfullscreen', new Set(['iframe'])],
-  ['alpha', new Set(['input'])],
-  ['async', new Set(['script'])],
-  ['autoplay', new Set(['audio', 'video'])],
-  ['checked', new Set(['input'])],
-  ['controls', new Set(['audio', 'video'])],
-  ['default', new Set(['track'])],
-  ['defer', new Set(['script'])],
+  "global" | ReadonlySet<string>
+> = new Map<string, "global" | ReadonlySet<string>>([
+  ["autofocus", "global"],
+  ["hidden", "global"],
+  ["inert", "global"],
+  ["itemscope", "global"],
+  ["allowfullscreen", new Set(["iframe"])],
+  ["alpha", new Set(["input"])],
+  ["async", new Set(["script"])],
+  ["autoplay", new Set(["audio", "video"])],
+  ["checked", new Set(["input"])],
+  ["controls", new Set(["audio", "video"])],
+  ["default", new Set(["track"])],
+  ["defer", new Set(["script"])],
   [
-    'disabled',
+    "disabled",
     new Set([
-      'button',
-      'fieldset',
-      'input',
-      'link',
-      'optgroup',
-      'option',
-      'select',
-      'textarea',
+      "button",
+      "fieldset",
+      "input",
+      "link",
+      "optgroup",
+      "option",
+      "select",
+      "textarea",
     ]),
   ],
-  ['disablepictureinpicture', new Set(['video'])],
-  ['disableremoteplayback', new Set(['audio', 'video'])],
-  ['formnovalidate', new Set(['button', 'input'])],
-  ['ismap', new Set(['img'])],
-  ['loop', new Set(['audio', 'video'])],
-  ['multiple', new Set(['input', 'select'])],
-  ['muted', new Set(['audio', 'video'])],
-  ['nomodule', new Set(['script'])],
-  ['novalidate', new Set(['form'])],
-  ['open', new Set(['details', 'dialog'])],
-  ['playsinline', new Set(['video'])],
-  ['readonly', new Set(['input', 'textarea'])],
-  ['required', new Set(['input', 'select', 'textarea'])],
-  ['reversed', new Set(['ol'])],
-  ['selected', new Set(['option'])],
-  ['shadowrootclonable', new Set(['template'])],
-  ['shadowrootdelegatesfocus', new Set(['template'])],
-  ['shadowrootserializable', new Set(['template'])],
+  ["disablepictureinpicture", new Set(["video"])],
+  ["disableremoteplayback", new Set(["audio", "video"])],
+  ["formnovalidate", new Set(["button", "input"])],
+  ["ismap", new Set(["img"])],
+  ["loop", new Set(["audio", "video"])],
+  ["multiple", new Set(["input", "select"])],
+  ["muted", new Set(["audio", "video"])],
+  ["nomodule", new Set(["script"])],
+  ["novalidate", new Set(["form"])],
+  ["open", new Set(["details", "dialog"])],
+  ["playsinline", new Set(["video"])],
+  ["readonly", new Set(["input", "textarea"])],
+  ["required", new Set(["input", "select", "textarea"])],
+  ["reversed", new Set(["ol"])],
+  ["selected", new Set(["option"])],
+  ["shadowrootclonable", new Set(["template"])],
+  ["shadowrootdelegatesfocus", new Set(["template"])],
+  ["shadowrootserializable", new Set(["template"])],
 ]);
 
 /**
@@ -66,12 +66,12 @@ export const BOOLEAN_ATTRIBUTES: ReadonlyMap<
  *   `disabled` on a button.
  */
 export function isBooleanAttribute(name: string, tag: string): boolean {
-  if (tag.includes('-')) {
+  if (tag.includes("-")) {
     return false;
   }
   const elements = BOOLEAN_ATTRIBUTES.get(name.toLowerCase());
   return (
-    elements === 'global' ||
+    elements === "global" ||
     (elements !== undefined && elements.has(tag.toLowerCase()))
   );
 }
@@ -85,7 +85,7 @@ export function isBooleanAttribute(name: string, tag: string): boolean {
 export const PROPERTY_ONLY_NAMES: ReadonlyMap<
   string,
   ReadonlySet<string>
-> = new Map([['indeterminate', new Set(['input'])]]);
+> = new Map([["indeterminate", new Set(["input"])]]);
 
 /**
  * Whether a name is a DOM property with no HTML attribute on the given
@@ -97,7 +97,7 @@ export const PROPERTY_ONLY_NAMES: ReadonlyMap<
  * @returns `true` for `indeterminate` on an input.
  */
 export function isPropertyOnlyName(name: string, tag: string): boolean {
-  if (tag.includes('-')) {
+  if (tag.includes("-")) {
     return false;
   }
   return (

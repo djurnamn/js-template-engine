@@ -1,0 +1,42 @@
+# Documents are written by hand: tables, list markers and line breaks are
+# deliberate, and reformatting them churns every line for no reader.
+*.md
+*.mdx
+
+# Generated or built: every package's build, the schema the types package
+# writes on each build, the preview's generated sources and static build, and
+# the scratch kits and reports the test suites write.
+pnpm-lock.yaml
+dist/
+coverage/
+test-results/
+playwright-report/
+packages/types/schema/template.schema.json
+.preview-generated/
+.preview-static/
+packages/integration-tests/.*/
+packages/integration-tests/browser/.build/
+packages/scaffold-ui-kit/.test-build-*/
+packages/*/tests/.compiled/
+packages/*/tests/browser/.kit*/
+
+# Golden fixtures' expected output is the engine's own output, compared byte
+# for byte with what it renders.
+packages/integration-tests/fixtures/**/expected/
+
+# The page the charcell shell hands the host as written here, stylesheet
+# included, which the host page carries verbatim.
+packages/preview/application/shells/charcell/page-loading.html
+
+# Example kits are their own projects, with their own setup.
+examples/
+
+# Agent worktrees, which are full copies of the repository.
+.claude/
+
+# Stylesheets: a custom property's value ships verbatim, line breaks included,
+# so a reflow would change the compiled CSS, and the fixtures' stylesheets are
+# input the loader reads as written.
+*.scss
+*.css
+*.less

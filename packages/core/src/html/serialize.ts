@@ -1,5 +1,5 @@
-import { VOID_ELEMENTS } from '../void-elements';
-import { escapeComment } from './escape';
+import { VOID_ELEMENTS } from "../void-elements";
+import { escapeComment } from "./escape";
 import {
   childSiblingLayout,
   DOCUMENT_SIBLING_LAYOUT,
@@ -8,7 +8,7 @@ import {
   textLines,
   type SiblingLayout,
   type SiblingLines,
-} from '../sibling-lines';
+} from "../sibling-lines";
 
 /**
  * One node of rendered HTML, before it is printed. Both HTML renderers - the
@@ -17,17 +17,17 @@ import {
  */
 export type OutputNode =
   | OutputElement
-  | { kind: 'text'; text: string }
-  | { kind: 'comment'; text: string }
+  | { kind: "text"; text: string }
+  | { kind: "comment"; text: string }
   | OutputBlock
-  | { kind: 'markup'; markup: string };
+  | { kind: "markup"; markup: string };
 
 /**
  * An element. `attributes` are rendered `name="value"` parts, already
  * escaped, in order.
  */
 export interface OutputElement {
-  kind: 'element';
+  kind: "element";
   tag: string;
   attributes: string[];
   children: OutputNode[];
@@ -39,16 +39,16 @@ export interface OutputElement {
  * opening comment stands alone and `children` is empty.
  */
 export interface OutputBlock {
-  kind: 'block';
+  kind: "block";
   open: string;
   close?: string;
   children: OutputNode[];
 }
 
-const INDENTATION = '  ';
+const INDENTATION = "  ";
 
 /** The elements whose content keeps its whitespace when rendered. */
-const WHITESPACE_PRESERVING_TAGS = new Set(['pre', 'textarea']);
+const WHITESPACE_PRESERVING_TAGS = new Set(["pre", "textarea"]);
 
 /**
  * Prints output nodes as indented HTML, one node per line.
@@ -67,18 +67,18 @@ const WHITESPACE_PRESERVING_TAGS = new Set(['pre', 'textarea']);
  * attribute values are printed as given.
  */
 export function printNodes(nodes: OutputNode[]): string {
-  return printLines(nodes, 0, false, DOCUMENT_SIBLING_LAYOUT).lines.join('\n');
+  return printLines(nodes, 0, false, DOCUMENT_SIBLING_LAYOUT).lines.join("\n");
 }
 
 function printLines(
   nodes: OutputNode[],
   indent: number,
   preserving: boolean,
-  layout: SiblingLayout
+  layout: SiblingLayout,
 ): SiblingLines {
   return joinSiblingLines(
     nodes.map((node) => printNode(node, indent, preserving, layout)),
-    layout.placement
+    layout.placement,
   );
 }
 
@@ -86,27 +86,27 @@ function printNode(
   node: OutputNode,
   indent: number,
   preserving: boolean,
-  layout: SiblingLayout
+  layout: SiblingLayout,
 ): SiblingLines {
-  const indentation = preserving ? '' : INDENTATION.repeat(indent);
+  const indentation = preserving ? "" : INDENTATION.repeat(indent);
   switch (node.kind) {
-    case 'text':
+    case "text":
       return textLines(indentation, node.text);
-    case 'comment':
+    case "comment":
       return tagLines([commentLine(indentation, node.text)]);
-    case 'markup': {
+    case "markup": {
       // Markup passed in whole may begin or end with text.
       const markup = node.markup.trim();
       return {
         lines: node.markup
-          .split('\n')
-          .map((line) => (line === '' ? line : `${indentation}${line}`)),
+          .split("\n")
+          .map((line) => (line === "" ? line : `${indentation}${line}`)),
         indentation,
-        leadingText: markup !== '' && !markup.startsWith('<'),
-        trailingText: markup !== '' && !markup.endsWith('>'),
+        leadingText: markup !== "" && !markup.startsWith("<"),
+        trailingText: markup !== "" && !markup.endsWith(">"),
       };
     }
-    case 'block':
+    case "block":
       if (node.close === undefined) {
         return tagLines([commentLine(indentation, node.open)]);
       }
@@ -116,11 +116,11 @@ function printNode(
           printLines(node.children, indent + 1, preserving, layout),
           tagLines([commentLine(indentation, node.close)]),
         ],
-        layout.placement
+        layout.placement,
       );
-    case 'element':
+    case "element":
       return tagLines(
-        printElement(node, indentation, indent, preserving, layout)
+        printElement(node, indentation, indent, preserving, layout),
       );
   }
 }
@@ -128,8 +128,8 @@ function printNode(
 /** Text, and markup on a single line, print inline with their siblings. */
 function isInline(node: OutputNode): boolean {
   return (
-    node.kind === 'text' ||
-    (node.kind === 'markup' && !node.markup.includes('\n'))
+    node.kind === "text" ||
+    (node.kind === "markup" && !node.markup.includes("\n"))
   );
 }
 
@@ -142,10 +142,10 @@ function printElement(
   indentation: string,
   indent: number,
   preserving: boolean,
-  layout: SiblingLayout
+  layout: SiblingLayout,
 ): string[] {
   const attributes =
-    node.attributes.length > 0 ? ` ${node.attributes.join(' ')}` : '';
+    node.attributes.length > 0 ? ` ${node.attributes.join(" ")}` : "";
   const openTag = `<${node.tag}${attributes}>`;
   if (VOID_ELEMENTS.has(node.tag)) {
     return [`${indentation}${openTag}`];
@@ -157,13 +157,13 @@ function printElement(
   if (node.children.every(isInline)) {
     const text = node.children
       .map((child) =>
-        child.kind === 'text'
+        child.kind === "text"
           ? child.text
-          : child.kind === 'markup'
+          : child.kind === "markup"
             ? child.markup
-            : ''
+            : "",
       )
-      .join('');
+      .join("");
     return [
       `${indentation}${openTag}${leadingLineBreak(node, text)}${text}${closeTag}`,
     ];
@@ -171,7 +171,7 @@ function printElement(
   if (preserving || WHITESPACE_PRESERVING_TAGS.has(node.tag)) {
     const content = node.children
       .flatMap((child) => printNode(child, 0, true, layout).lines)
-      .join('');
+      .join("");
     return [
       `${indentation}${openTag}${leadingLineBreak(node, content)}${content}${closeTag}`,
     ];
@@ -183,7 +183,7 @@ function printElement(
       printLines(node.children, indent + 1, false, children),
       tagLines([`${indentation}${closeTag}`]),
     ],
-    children.placement
+    children.placement,
   ).lines;
 }
 
@@ -194,7 +194,7 @@ function printElement(
  */
 function leadingLineBreak(node: OutputElement, content: string): string {
   return WHITESPACE_PRESERVING_TAGS.has(node.tag) &&
-    (content.startsWith('\n') || content.startsWith('\r\n'))
-    ? '\n'
-    : '';
+    (content.startsWith("\n") || content.startsWith("\r\n"))
+    ? "\n"
+    : "";
 }

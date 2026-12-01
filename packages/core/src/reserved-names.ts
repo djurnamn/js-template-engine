@@ -2,7 +2,7 @@ import type {
   Extension,
   ReservedName,
   ReservedNameContext,
-} from '@js-template-engine/types';
+} from "@js-template-engine/types";
 
 /**
  * The names the engine's own generated code declares in a component's scope:
@@ -13,30 +13,34 @@ import type {
  * ({@link Extension.reservedNames}).
  */
 const ENGINE_RESERVED_NAMES: readonly ReservedName[] = [
-  { name: 'bem', description: 'the BEM runtime the scripted targets set up' },
+  { name: "bem", description: "the BEM runtime the scripted targets set up" },
   {
-    name: 'RootTag',
-    description: 'the local a dynamic root tag renders through',
+    name: "RootTag",
+    description: "the local a dynamic root tag renders through",
   },
-  { name: 'Tag', description: 'the local a dynamic tag renders through' },
+  { name: "Tag", description: "the local a dynamic tag renders through" },
   {
-    name: 'authoredOrConsumer',
+    name: "authoredOrConsumer",
     description: "the surface's attribute helper",
   },
   {
-    name: 'authoredAndConsumer',
+    name: "authoredAndConsumer",
     description: "the routed element's id-list helper",
   },
   {
-    name: 'composeEventHandlers',
+    name: "consumerAndAuthored",
+    description: "the passthrough root's node-marker helper",
+  },
+  {
+    name: "composeEventHandlers",
     description: "the surface's event helper",
   },
   {
-    name: 'consumerAttributes',
+    name: "consumerAttributes",
     description: "the surface's routing helper",
   },
   {
-    name: 'invokeHandler',
+    name: "invokeHandler",
     description: "the generated event wrappers' handler helper",
   },
 ];
@@ -46,7 +50,7 @@ const NUMBERED_TAG = /^Tag\d+$/;
 
 /** The engine's own reserved names, as a set. */
 const ENGINE_NAMES: ReadonlySet<string> = new Set(
-  ENGINE_RESERVED_NAMES.map(({ name }) => name)
+  ENGINE_RESERVED_NAMES.map(({ name }) => name),
 );
 
 /**
@@ -64,17 +68,33 @@ const ENGINE_NAMES: ReadonlySet<string> = new Set(
  */
 export function resolveReservedNames(
   extensions: readonly Extension[],
-  context: ReservedNameContext
+  context: ReservedNameContext,
 ): ReservedName[] {
   const names: ReservedName[] = [...ENGINE_RESERVED_NAMES];
   for (const extension of extensions) {
-    const declared = extension.reservedNames;
-    if (declared === undefined) continue;
-    names.push(
-      ...(typeof declared === 'function' ? declared(context) : declared)
-    );
+    names.push(...extensionReservedNames(extension, context));
   }
   return names;
+}
+
+/**
+ * The names one extension reserves in a component, without the engine's
+ * own; a function-valued declaration is called with the context.
+ *
+ * @param extension - The extension.
+ * @param context - The component and its two-way props.
+ * @returns The extension's reserved names; empty when it declares none.
+ * @example
+ * extensionReservedNames(vue(), { template, twoWayProps: [] });
+ * // [{ name: 'createBem', ... }, ..., { name: 'useAttrs', ... }, ...]
+ */
+export function extensionReservedNames(
+  extension: Extension,
+  context: ReservedNameContext,
+): readonly ReservedName[] {
+  const declared = extension.reservedNames;
+  if (declared === undefined) return [];
+  return typeof declared === "function" ? declared(context) : declared;
 }
 
 /**
@@ -95,15 +115,15 @@ export function resolveReservedNames(
 export function reservedBindingOf(
   names: readonly ReservedName[],
   name: string,
-  eventModifiers: ReadonlySet<string> = new Set()
+  eventModifiers: ReadonlySet<string> = new Set(),
 ): string | undefined {
-  const lookup = NUMBERED_TAG.test(name) ? 'Tag' : name;
+  const lookup = NUMBERED_TAG.test(name) ? "Tag" : name;
   for (const entry of names) {
     if (entry.name !== lookup) continue;
     const when = entry.when;
     if (when === undefined) return entry.description;
     if (
-      typeof when === 'object' &&
+      typeof when === "object" &&
       when.eventModifiers.some((modifier) => eventModifiers.has(modifier))
     ) {
       return entry.description;
@@ -120,12 +140,12 @@ export function reservedBindingOf(
  * @returns The names.
  */
 export function reservedBindingNames(
-  names: readonly ReservedName[]
+  names: readonly ReservedName[],
 ): Set<string> {
   return new Set(
     names
-      .filter(({ when }) => when === undefined || typeof when === 'object')
-      .map(({ name }) => name)
+      .filter(({ when }) => when === undefined || typeof when === "object")
+      .map(({ name }) => name),
   );
 }
 
@@ -142,4 +162,32 @@ export function reservedBindingNames(
  */
 export function isEngineReservedName(name: string): boolean {
   return ENGINE_NAMES.has(name) || NUMBERED_TAG.test(name);
+}
+
+/** The extensions processing makes to reserve a build's own names. */
+const PROCESSING_RESERVATIONS = new WeakSet<Extension>();
+
+/**
+ * Marks an extension processing makes to reserve a name of the build (a
+ * class scope's binding, a class list function), whose clash with the
+ * component's own code processing checks itself, as each target renders
+ * the component.
+ *
+ * @param extension - The extension.
+ * @returns The extension.
+ */
+export function asProcessingReservation(extension: Extension): Extension {
+  PROCESSING_RESERVATIONS.add(extension);
+  return extension;
+}
+
+/**
+ * Whether processing made the extension to reserve a name of the build
+ * ({@link asProcessingReservation}).
+ *
+ * @param extension - The extension.
+ * @returns `true` for such an extension.
+ */
+export function isProcessingReservation(extension: Extension): boolean {
+  return PROCESSING_RESERVATIONS.has(extension);
 }
