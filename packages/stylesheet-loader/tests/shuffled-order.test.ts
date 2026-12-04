@@ -146,10 +146,10 @@ describe("a stylesheet in any rule order", () => {
 
   it("keeps the stylesheet in the order the build writes", () => {
     const css = [
-      rules[9],
-      rules[10],
       rules[15],
       rules[0],
+      rules[9],
+      rules[10],
       rules[12],
       rules[5],
       rules[1],

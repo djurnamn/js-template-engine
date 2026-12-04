@@ -1648,3 +1648,135 @@ describe("the conversion's shorthand table against core's property families", ()
     expect(missed).toEqual([]);
   });
 });
+
+describe("naming tokens under convertStyles", () => {
+  const converted = (
+    node: Partial<ElementNode>,
+    ...before: StylingExtension[]
+  ) => html(component(node), ...before, tailwind({ convertStyles: true }));
+  const CANNOT_CONVERT = (key: string): string =>
+    `Cannot convert style selector '${key}' to a Tailwind variant: it has no utility-variant equivalent and is outside the supported conversion subset`;
+
+  it("converts a modifier or state token on the condition of the arm that turns the name on", () => {
+    expect(
+      converted({
+        attributes: {
+          style: {
+            height: "2rem",
+            color: "#fff",
+            "&:--modifier(large)": {
+              height: "3rem",
+              ":hover": { color: "#000" },
+            },
+            "&:--state(busy)": { opacity: "0.5" },
+          },
+        },
+        variants: [
+          { prop: "size", values: { small: {}, large: {} } },
+          { condition: "busy", state: "busy" },
+        ],
+      }),
+    ).toBe(
+      "<!-- if size === 'small': class=\"h-8\" -->" +
+        "<!-- if size === 'large': class=\"h-12 hover:text-black\" -->" +
+        '<!-- if busy: class="opacity-[0.5]" -->' +
+        '<div class="text-white"></div>\n',
+    );
+  });
+
+  it("converts the same with a naming extension in the build", () => {
+    expect(
+      converted(
+        {
+          attributes: {
+            style: {
+              height: "2rem",
+              "&:--modifier(large)": { height: "3rem" },
+            },
+          },
+          variants: [{ prop: "size", values: { small: {}, large: {} } }],
+        },
+        naming,
+      ),
+    ).toBe(
+      "<!-- if size === 'small': class=\"probe--small h-8\" -->" +
+        "<!-- if size === 'large': class=\"probe--large h-12\" -->" +
+        '<div class="probe"></div>\n',
+    );
+  });
+
+  it("converts a token of a name the node always carries with its own style", () => {
+    expect(
+      converted({
+        naming: { component: "probe", modifiers: ["dense"] },
+        attributes: {
+          style: { height: "2rem", "&:--modifier(dense)": { width: "1rem" } },
+        },
+      }),
+    ).toBe('<div class="h-8 w-4"></div>\n');
+  });
+
+  it("keeps the cannot-convert error for any other token key", () => {
+    expect(
+      errorsOf(() =>
+        converted({
+          attributes: {
+            style: {
+              "& > :--part(icon)": { height: "1rem" },
+              "&:has(:--part(icon))": { height: "2rem" },
+              ":--part(icon)": { height: "3rem" },
+              "&:--modifier(large):hover": { height: "4rem" },
+              ":hover": { "&:--modifier(large)": { height: "5rem" } },
+            },
+          },
+          variants: [{ prop: "size", values: { small: {}, large: {} } }],
+          children: [
+            { type: "element", tag: "i", naming: { part: "icon" } },
+          ] as never,
+        }),
+      ),
+    ).toEqual([
+      CANNOT_CONVERT("& > :--part(icon)"),
+      CANNOT_CONVERT("&:has(:--part(icon))"),
+      CANNOT_CONVERT(":--part(icon)"),
+      CANNOT_CONVERT("&:--modifier(large):hover"),
+      "Cannot convert style selector '&:--modifier(large)' under ':hover' to a Tailwind variant: it has no utility-variant equivalent and is outside the supported conversion subset",
+    ]);
+  });
+
+  it("keeps the error under keep-style where no naming extension writes the token", () => {
+    const kept = (...before: StylingExtension[]) =>
+      html(
+        component({
+          attributes: {
+            style: { height: "2rem", "& > :--part(icon)": { height: "1rem" } },
+          },
+          children: [
+            { type: "element", tag: "i", naming: { part: "icon" } },
+          ] as never,
+        }),
+        ...before,
+        tailwind({ convertStyles: true, unconvertedStyles: "keep-style" }),
+      );
+    expect(errorsOf(() => kept())).toEqual([
+      CANNOT_CONVERT("& > :--part(icon)"),
+    ]);
+    expect(kept(naming)).toContain(".probe > .probe__icon {\n  height: 1rem;");
+  });
+
+  it("refuses a token in a build that neither converts styles nor names", () => {
+    expect(
+      errorsOf(() =>
+        html(
+          component({
+            attributes: { style: { "&:--modifier(large)": { gap: "0" } } },
+            variants: [{ prop: "size", values: { small: {}, large: {} } }],
+          }),
+          tailwind(),
+        ),
+      ),
+    ).toEqual([
+      "The style selector '&:--modifier(large)' holds a naming token, and the build has no naming extension to write it as a class; add a naming extension, or write the class itself",
+    ]);
+  });
+});

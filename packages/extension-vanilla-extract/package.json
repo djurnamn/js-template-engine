@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-vanilla-extract",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "vanilla-extract extension for the JS Template Engine: writes a component's stylesheet as a vanilla-extract module, each class an export its React, Vue or Svelte component reads",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

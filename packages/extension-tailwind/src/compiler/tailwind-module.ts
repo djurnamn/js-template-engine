@@ -26,7 +26,14 @@ export interface TailwindDesignSystem {
   getClassOrder(classes: string[]): Array<[string, bigint | null]>;
   /** Each class's rules, empty when it is no utility. */
   candidatesToAst(classes: string[]): TailwindAstNode[][];
-  theme: { getKeyframes(): TailwindAstNode[] };
+  theme: {
+    getKeyframes(): TailwindAstNode[];
+    /**
+     * Each theme variable with its value and its options, a bit set:
+     * `1` inline, `4` default.
+     */
+    entries?(): Iterable<[string, { value: string; options: number }]>;
+  };
 }
 
 /** What Tailwind's stylesheet loading asks of its host. */

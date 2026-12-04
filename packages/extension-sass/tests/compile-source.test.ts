@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,6 +47,20 @@ describe("sassSourceCompilers", () => {
         loadPaths: [],
       }),
     ).toContain("padding: 3rem");
+  });
+
+  it("resolves a file's imports beside it, whatever characters its path holds", () => {
+    const beside = join(directory, "a #1 50%");
+    mkdirSync(beside);
+    writeFileSync(join(beside, "_local.scss"), "$gap: 4rem;\n");
+    expect(
+      sassSourceCompilers().scss({
+        text: "@use 'local' as *;\n.card { padding: $gap; }\n",
+        language: "scss",
+        filePath: join(beside, "card.styles.scss"),
+        loadPaths: [],
+      }),
+    ).toContain("padding: 4rem");
   });
 
   it("throws what Sass reports for a source that does not compile", () => {

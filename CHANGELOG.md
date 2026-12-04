@@ -5,6 +5,114 @@ All notable changes to JS Template Engine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-04
+
+A template that rendered on 2.4.0 renders on 2.5.0 unless one of these
+names it; each changes output or newly rejects a template, and each has its
+entry under Changed or Fixed. Read them before upgrading:
+
+- An attribute value that is an object but not an `{ $expression }` binding
+  is a validation error, where it rendered `[object Object]`. This holds in
+  `attributes`, `conditionalAttributes`, a fragment wrapper's attributes and
+  a per-target override's `attributes`. In an array, only `class` and
+  `$spread` take a binding as an entry.
+- In a component where no element has `naming`, a root whose variant arms
+  turn on a modifier or a state, or carry a style, is named as the component
+  under `bem()` and `suit()`, where its arms fell back to generated
+  `data-jte-<component>-<n>` markers. Its output moves from markers to
+  classes, and two prop variants with styles that share a value key on such
+  a root now fail with the existing "turned on by two variants" error.
+- Tailwind's `convertStyles` writes a theme variable as the token's named
+  utility (`var(--color-zinc-900)` gives `bg-zinc-900`, where it wrote
+  `bg-[var(--color-zinc-900)]`), and reads `compiler` under every output.
+  A named utility can sort in another place in Tailwind's order than its
+  arbitrary form did.
+- A `.styles.scss` source in a build that writes SCSS is read as SCSS, so
+  its `@include` and `@use` lines reach the delivered SCSS where they were
+  expanded. A rule in a stylesheet source that reaches a node's children
+  (`.list > :first-child`) is written with that node's rules, where it was
+  written ahead of them.
+- A stylesheet source's nested layer name is one layer:
+  `@layer kit.components {}` adds `kit.components` to the layer order, where
+  it added `kit` and `kit.components`, and a source written that way under
+  `layered` is no longer refused.
+- `bem()` refuses a separator or `statePrefix` that is not a word of
+  letters, digits, hyphens and underscores.
+
+### Added
+
+- **Naming tokens.** `:--part(name)`, `:--modifier(name)` and
+  `:--state(name)` name a component's own classes in a style key or a
+  stylesheet source, so the key holds under any naming convention:
+  `'&:not(:--modifier(bare)):has(:--part(input):focus-visible)'` writes
+  `.switch:not(.switch--bare):has(.switch__input:focus-visible)` under
+  `bem()` and the SUIT classes under `suit()`. A leading `:--part(tab)` key
+  is the tab part's own rule. A name the component does not declare is a
+  validation error. Under Tailwind, `&:--modifier(x)` and `&:--state(x)`
+  convert on the variant arm that turns the name on.
+- **Names set elsewhere.** `naming.setElsewhere` lists the names a
+  template's style keys use that another template or a script puts in the
+  markup, such as a part each component of a compound renders, or a
+  modifier a script toggles. Tokens naming them are checked like any
+  other, and the list writes no class:
+  `naming: { setElsewhere: { parts: { place: { modifiers: ['target'] } } } }`
+  lets the key `':--part(place):--modifier(target)'` through. A variant
+  arm's `modifier` or `state` on an element without a name now warns,
+  since it gives no class.
+- **Stylesheet sources kept as SCSS.** Under SCSS output a `.styles.scss`
+  source keeps its includes, `@use` lines and variables, and an error in it
+  names the source line. It loads its modules through the load paths, as
+  the delivered SCSS does, and an error names each `@use` that resolves
+  only beside the source. A `.sass` source is compiled first, with a
+  warning.
+
+- **`tailwind({ themeShared })`.** With a `compiler`, a variable of the
+  kit's own theme converts to its utility only when `themeShared` is `true`,
+  meaning the theme reaches the consumer's Tailwind build; otherwise it stays
+  arbitrary, since the utility would have no rule there. It defaults to
+  `false`. The CLI takes `--tailwind-theme-shared`, together with
+  `--tailwind-theme` and `--tailwind-convert-styles`.
+
+### Changed
+
+- **A root whose variants need a class is named under a naming
+  convention.** In a component with no `naming` object, a root element is
+  named as the component, as `naming: {}` would name it, when one of its
+  variant arms has a `modifier` or `state` key, or a `style`. An arm carrying
+  only a style names the root only where nothing in the component is written
+  in a convention block the build reads, so a template written with
+  `extensions.bem` keys builds as it did. A Button with a styled `size`
+  variant and a `disabled` state gives `button`, `button--small` and
+  `button--disabled` under `bem()`, and `Button` and
+  `:where(.Button).is-disabled` under `suit()`. Arms with only classes or
+  Tailwind utilities leave the root as before, and an element above the
+  root, `naming: false` or a component reference still leaves it unnamed.
+- **`convertStyles` writes theme variables as their utilities.** A
+  declaration whose value is a theme variable converts to the token's
+  utility where that utility declares exactly the declaration:
+  `var(--radius-md)` gives `rounded-md`, `calc(var(--spacing) * 4)` gives
+  `p-4`. Variables whose utility declares more than the one property
+  (`--text-*`, shadows, blurs), a `var()` with a fallback and a variable the
+  theme lacks stay arbitrary. With a `compiler`, `@theme inline` tokens
+  convert by their inlined value (`var(--primary)` gives `bg-primary`), and
+  a default-theme candidate is checked against the compiler, so a kit theme
+  that changes what a utility reads leaves the declaration arbitrary.
+- **`convertStyles` reads the compiler under every output.** It was ignored
+  outside `output: "styles"`. The CLI accepts `--tailwind-compiler` and
+  `--tailwind-theme` with `--tailwind-convert-styles`.
+
+### Fixed
+
+- **An object attribute value that is not an expression binding is
+  refused.** `attributes: { disabled: { expression: "disabled" } }` rendered
+  `disabled="[object Object]"` in React, Vue and Svelte, inside a
+  `conditionalAttributes` entry React emitted JSX that did not compile, and
+  `title: ["a", { $expression: "x" }]` rendered `title="a,[object Object]"`.
+  Validation now refuses such a value with the attribute's path, and points
+  an object with an `expression` key at `{ $expression: "..." }`. In a
+  per-target override, `null` still removes the attribute, and `style` keeps
+  its own form.
+
 ## [2.4.0] - 2026-12-01
 
 A minor release, about one component definition in any supported styling:

@@ -1,6 +1,7 @@
 import type {
   ElementNode,
   Extension,
+  NamingTokenResolver,
   NestedSelectorBlock,
   NestedStyleObject,
   SelfCompoundClassAnswer,
@@ -29,6 +30,7 @@ import {
   type NamingDescription,
   type NamingScope,
 } from "./naming";
+import { namingTokensOf } from "./naming-tokens";
 import { normalizeNamedSlots } from "./slots";
 import { visitElements } from "./traverse";
 import {
@@ -705,6 +707,19 @@ export function applyStylingExtensions(
   }
 
   const children = structuredClone(component.children);
+  // What writes the naming tokens of each element's style keys, read while
+  // the elements still hold their variants.
+  const tokens = namingTokensOf({ ...component, children }, extensions);
+  const namingTokens = new Map<ElementNode, NamingTokenResolver>();
+  if (tokens !== undefined && tokens !== null) {
+    visitElements(children, (element) => {
+      const resolver = tokens.resolverOf(element);
+      if (resolver !== undefined) {
+        namingTokens.set(element, resolver);
+      }
+    });
+  }
+  const componentNamingTokens = tokens?.resolverOf();
   const selectorClasses = new Map<ElementNode, readonly string[]>();
   const selfCompoundClasses = new Map<
     ElementNode,
@@ -1658,6 +1673,8 @@ export function applyStylingExtensions(
     selectorClasses,
     selfCompoundClasses,
     collapseVocabulary,
+    ...(namingTokens.size > 0 ? { namingTokens } : {}),
+    ...(componentNamingTokens === undefined ? {} : { componentNamingTokens }),
     ...(contributedCss.length > 0
       ? { contributedCss: contributedCss.join("\n\n") }
       : {}),

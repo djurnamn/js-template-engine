@@ -131,6 +131,7 @@ export function process(
   validateTemplate(template, {
     extensions: options.extensions,
     reserveNamesOf,
+    wholeBuild: true,
   });
 
   const placement = resolvePlacement(options);

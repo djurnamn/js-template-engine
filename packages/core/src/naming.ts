@@ -5,7 +5,7 @@ import type {
 } from "@js-template-engine/types";
 
 import { visitElements } from "./traverse";
-import type { VariantArm } from "./variants";
+import { variantStylings, type VariantArm } from "./variants";
 
 /**
  * A naming convention's key map: the key its block sits under in a node's
@@ -83,13 +83,21 @@ export interface NamingScope {
   readonly componentName?: string;
   /**
    * Whether the component names at least one node abstractly: some element
-   * of it has a `naming` object. Only then is an element with no element
-   * above it named as the component by itself, and the template's declared
-   * name the component of a node named by a convention's own keys. A
+   * of it has a `naming` object. Then an element with no element above it
+   * is named as the component by itself, and the template's declared name
+   * is the component of a node named by a convention's own keys. A
    * component written with convention keys alone reads under that
    * convention exactly as its keys say.
    */
   readonly namesNodes: boolean;
+  /**
+   * Whether some element of the component, or one of its variant arms, is
+   * written in a convention block the build reads. A root whose arms carry
+   * only styles is then left as its keys say; one whose arms carry an
+   * abstract `modifier` or `state` is named all the same. Absent reads as
+   * `false`.
+   */
+  readonly namesNodesByConventionKeys?: boolean;
   /**
    * The key map of each convention block read in the component, by
    * extension key.
@@ -280,20 +288,108 @@ export function namingScopeOf(
   extensions: readonly Extension[] = [],
 ): NamingScope {
   const keyMaps = namingKeyMapsOf(extensions);
+  let namesNodesByConventionKeys = false;
+  visitElements(component.children, (element) => {
+    namesNodesByConventionKeys =
+      namesNodesByConventionKeys || writtenInKeys(element, keyMaps);
+  });
   return {
     ...(nonEmpty(component.name) === undefined
       ? {}
       : { componentName: component.name }),
     namesNodes: namesAnyNode(component.children),
+    namesNodesByConventionKeys,
     keyMaps,
   };
+}
+
+/**
+ * Whether an element, or one of its variant arms, is written in a
+ * convention block the build reads: the element names itself by one, or an
+ * arm's block holds a non-empty `modifier`, or a `state` where the key map
+ * has states - what a convention reads from an arm.
+ *
+ * @param element - The element node.
+ * @param keyMaps - The key maps of the convention blocks read.
+ * @returns Whether the element or an arm of it is written in convention keys.
+ *
+ * @example
+ * writtenInKeys(
+ *   { type: 'element', tag: 'div', variants: [{ condition: 'a', extensions: { bem: { modifier: 'a' } } }] },
+ *   { bem: bemNamingKeys }
+ * ); // true
+ */
+export function writtenInKeys(
+  element: ElementNode,
+  keyMaps: Readonly<Record<string, NamingKeys>>,
+): boolean {
+  if (!isRecord(element.naming) && namesItself(element, keyMaps)) {
+    return true;
+  }
+  return variantStylings(element).some(({ styling }) =>
+    Object.entries(keyMaps).some(([key, keyMap]) => {
+      const block = (
+        styling.extensions as Record<string, unknown> | undefined
+      )?.[key];
+      return (
+        isRecord(block) &&
+        (nonEmpty(block.modifier) !== undefined ||
+          (keyMap.states !== undefined && nonEmpty(block.state) !== undefined))
+      );
+    }),
+  );
+}
+
+/**
+ * Whether an element's variants need it to carry a class of its own, in a
+ * component with no `naming` object. An arm with an abstract `modifier` or
+ * `state` needs one, unless the element or one of its arms is written in a
+ * convention block the build reads. An arm with a `style` and neither
+ * needs one only where nothing in the component is written in such a
+ * block, so a template written in a convention's keys alone reads exactly
+ * as its keys say. An arm with only classes or utilities needs none.
+ *
+ * @param element - The element node.
+ * @param scope - The component's naming scope.
+ * @returns Whether the element's variants call for its name.
+ *
+ * @example
+ * variantsNeedName(
+ *   { type: 'element', tag: 'button', variants: [{ condition: 'disabled', state: 'disabled' }] },
+ *   { namesNodes: false, keyMaps: {} }
+ * ); // true
+ */
+export function variantsNeedName(
+  element: ElementNode,
+  scope: NamingScope,
+): boolean {
+  if (writtenInKeys(element, scope.keyMaps)) {
+    return false;
+  }
+  const stylings = variantStylings(element).map(({ styling }) => styling);
+  const abstract = stylings.some(
+    (styling) =>
+      nonEmpty(styling.modifier) !== undefined ||
+      nonEmpty(styling.state) !== undefined,
+  );
+  if (abstract) {
+    return true;
+  }
+  return (
+    scope.namesNodesByConventionKeys !== true &&
+    stylings.some(
+      (styling) =>
+        isRecord(styling.style) && Object.keys(styling.style).length > 0,
+    )
+  );
 }
 
 /**
  * Whether an element is named in a build: it names itself, or it has no
  * element above it, does not opt out with `naming: false`, is no reference
  * to another component, and its component has a `naming` object on some
- * element or the convention names every root.
+ * element, the convention names every root, or one of its variant arms
+ * needs a class to carry its rule (see {@link variantsNeedName}).
  *
  * @param element - The element node.
  * @param hasElementAbove - Whether an element is above it in the component,
@@ -315,7 +411,7 @@ export function isNamed(
     !hasElementAbove &&
     element.naming !== false &&
     !isComponentReference(element) &&
-    (scope.namesNodes || root === "always")
+    (scope.namesNodes || root === "always" || variantsNeedName(element, scope))
   );
 }
 
@@ -331,7 +427,8 @@ export function isNamed(
  * A node that does not name itself is named as the component when no
  * element is above it, it does not set `naming: false`, it is no reference
  * to another component, and its component has a `naming` object on some
- * element or the convention names every root.
+ * element, the convention names every root, or one of its variant arms
+ * needs a class to carry its rule (see {@link variantsNeedName}).
  *
  * @param element - The element node.
  * @param ancestorElements - The elements above it, outermost first.

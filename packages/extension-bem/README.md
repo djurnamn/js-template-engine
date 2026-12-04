@@ -61,7 +61,15 @@ one convention, and `bem()` writes them as BEM classes:
   by itself, since its class would be passed into that component; give it
   a `naming` of its own to name it. A component with no `naming` object
   gets no class from this rule, unless the extension is built with
-  `root: 'always'`.
+  `root: 'always'` - or one of the root's variant arms has a `modifier`, a
+  `state` or a `style`, whose rule needs a class: that root is the block,
+  as `naming: {}` would make it. A root or arm written in `extensions.bem`
+  keys, or in another convention's keys the build reads (one whose
+  extension is in the build or whose key map is in `sources`), keeps
+  exactly what its keys say, and an arm with only classes leaves the root
+  unnamed. An arm with only a style names it only where no element or
+  arm of the component is written in such keys, so a template written in
+  keys alone renders as it always did.
 - **A node without `part` is the block**, and a node with one is that
   element of it.
 
@@ -193,19 +201,23 @@ bem({ elementSeparator: '__', modifierSeparator: '--' })
 
 | Option | Default | |
 |---|---|---|
-| `elementSeparator` | `'__'` | Joins block and element. |
-| `modifierSeparator` | `'--'` | Joins base class and modifier. |
+| `elementSeparator` | `'__'` | Joins block and element. A word of letters, digits, hyphens and underscores. |
+| `modifierSeparator` | `'--'` | Joins base class and modifier. A word as above. |
 | `state` | `'modifier'` | How a state is written: `'modifier'` as `base--state`, `'class'` as a class of its own. |
-| `statePrefix` | `'is-'` | Starts a state's class under `state: 'class'`: the state `open` is `is-open`. Not read without `state: 'class'`. |
+| `statePrefix` | `'is-'` | Starts a state's class under `state: 'class'`: the state `open` is `is-open`. A word as above. Not read without `state: 'class'`. |
 | `casing` | kebab case for every part | The casing of `block`, `element`, `modifier` and `state`; see [Casing](#casing). |
 | `namespace` | none | A word in front of every block; see [Namespace](#namespace). |
-| `root` | `'named-components'` | When a component's root is named as the block by itself: in a component where some element has a `naming` object, or `'always'`. |
+| `root` | `'named-components'` | When a component's root is named as the block by itself: in a component where some element has a `naming` object (or, in a component with none, where one of the root's variant arms has a `modifier`, a `state` or a `style`), or `'always'`. |
 | `sources` | none | Key maps of other conventions whose names are read; see [Reading another convention's names](#reading-another-conventions-names). |
 | `mode` | `'literal'` | `'literal'` contributes BEM class strings. `'runtime'` renders them as `bem(...)` calls for the scripted targets (see below). |
 | `importSource` | `'use-bem'` | The package the runtime helper is imported from in `'runtime'` mode. |
 
 `bem()` throws for a value that `casing`, `namespace`, `root` or `state`
-does not take. An option it does not have is not read.
+does not take, and for a separator or `statePrefix` that is not a word of
+letters, digits, hyphens and underscores. An option it does not have is
+not read. The classes are spelled by the BEM convention of
+[`use-bem`](https://www.npmjs.com/package/use-bem), the package the
+runtime mode below calls.
 
 ## Runtime mode
 
@@ -307,9 +319,16 @@ extension writes it (`naming: {}` on the root of a component named `Card`
 is the class `card`); an
 out-of-vocabulary compound (`&.is-open`) is left untouched, and without
 `bem()` in the run the compound emits as written - heavier specificity, not
-a broken selector. Author the IR with the CSS-honest `&.block--modifier`
-spelling (never the Sass-only `&--modifier`, which is invalid in plain CSS
-nesting).
+a broken selector. Write the modifier as `&.block--modifier`, which is CSS
+in every stylesheet language, never as the Sass-only `&--modifier`.
+
+A [naming token](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)
+names the same class without spelling it, so the key holds under SUIT CSS
+too and a misspelled name is a validation error: `'&:--modifier(featured)'`
+is `.card--featured`, `':--part(title)'` the rule of `.card__title`, and
+`'&:not(:--modifier(bare)):has(:--part(input):focus-visible)'` on a
+`switch` is `.switch:not(.switch--bare):has(.switch__input:focus-visible)`.
+A token's class collapses as a spelled one does.
 
 A comma-separated key is a selector list, and each selector in it collapses
 on its own. On a node whose class is `table__cell`,

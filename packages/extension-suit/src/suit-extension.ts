@@ -1,16 +1,24 @@
 import {
-  applyCasing,
   createNamingExtension,
-  resolveCasing,
-  resolveCasings,
   type NameCasing,
   type NameSource,
   type NamingConvention,
   type NamingExtension,
   type NamingKeys,
   type NamingRoot,
-  type ResolvedCasing,
 } from "@js-template-engine/core";
+import type {
+  NameForm,
+  NamingConvention as SpellingConvention,
+} from "use-naming";
+import { suitConvention as spellingConvention } from "use-suit";
+
+/** How much of the convention a name is written with, by where it comes from. */
+const NAME_FORMS = {
+  "own-key": "exact",
+  "other-key": "cased",
+  naming: "namespaced",
+} as const satisfies Record<NameSource, NameForm>;
 
 /**
  * SUIT CSS's key map: its block sits under `extensions.suit`, with
@@ -81,53 +89,37 @@ export interface SuitOptions {
  * `ComponentName-descendantName--modifierName`) and a state `is-stateName`.
  */
 function suitConvention(options: SuitOptions): NamingConvention {
-  const { namespace } = options;
-  if (
-    namespace !== undefined &&
-    (typeof namespace !== "string" || !/^[A-Za-z0-9_-]+$/.test(namespace))
-  ) {
-    throw new Error(
-      `suit(): 'namespace' must be a word of letters, digits, hyphens and underscores, such as 'djui'; got ${JSON.stringify(namespace)}`,
-    );
-  }
   const { root } = options;
   if (root !== undefined && root !== "named-components" && root !== "always") {
     throw new Error(
       `suit(): 'root' must be 'named-components' or 'always'; got ${JSON.stringify(root)}`,
     );
   }
-  let casing: Record<keyof SuitCasing, ResolvedCasing>;
+  let convention: SpellingConvention;
   try {
-    casing = resolveCasings<keyof SuitCasing>(options.casing, {
-      componentName: "pascal",
-      descendantName: "camel",
-      modifier: "camel",
-      state: "camel",
+    convention = spellingConvention({
+      casing: options.casing,
+      namespace: options.namespace,
     });
   } catch (error) {
     // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(`suit(): ${(error as Error).message}`);
   }
-  const namespacePrefix =
-    namespace === undefined
-      ? ""
-      : `${applyCasing(namespace, resolveCasing("camel", "namespace"))}-`;
-  const written = (
-    name: string,
-    source: NameSource,
-    part: keyof SuitCasing,
-  ): string => (source === "own-key" ? name : applyCasing(name, casing[part]));
 
   return {
-    component: (name, source) =>
-      `${source === "naming" ? namespacePrefix : ""}${written(name, source, "componentName")}`,
+    component: (name, source) => convention.component(name, NAME_FORMS[source]),
     part: (componentClass, descendant, source) =>
-      `${componentClass}-${written(descendant, source, "descendantName")}`,
+      convention.part(componentClass, descendant, NAME_FORMS[source]),
     modifier: (baseClass, modifier, source) =>
-      `${baseClass}--${written(modifier, source, "modifier")}`,
-    state: (_baseClass, state, source) =>
-      `is-${written(state, source, "state")}`,
-    separators: { part: "-", modifier: "--" },
+      convention.modifier(baseClass, modifier, NAME_FORMS[source]),
+    state: (baseClass, state, source) =>
+      convention.state(baseClass, state, NAME_FORMS[source]),
+    stateIncludesBase: convention.stateIncludesBase,
+    separators: {
+      part: convention.separators.part,
+      modifier: convention.separators.modifier,
+    },
+    ...(convention.read === undefined ? {} : { read: convention.read }),
   };
 }
 
@@ -151,8 +143,9 @@ export interface SuitExtension extends NamingExtension<"suit"> {
  * in the casing of its part: the component name in pascal case, every
  * other part in camel case, the component name behind the `namespace`. In
  * a component that names at least one node the root element is the
- * component without a `naming` of its own; `root: 'always'` names every
- * component's root.
+ * component without a `naming` of its own, as is, in a component with
+ * none, a root one of whose variant arms has a `modifier`, a `state` or a
+ * `style`; `root: 'always'` names every component's root.
  *
  * A name written under a node's `extensions.suit` block (`componentName`,
  * `descendantName`, `modifiers`, `states`) is written exactly as given,

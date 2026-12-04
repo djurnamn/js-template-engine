@@ -484,10 +484,13 @@ directions, and whatever does not convert is a processing error by default.
 
 `tailwind({ convertStyles: true })` is the inverse of `output: 'styles'`:
 each element's authored `style` object becomes Tailwind utility classes,
-resolved against the same bundled default theme.
+resolved against the same bundled default theme, and with a `compiler`
+against the kit's theme too, with `themeShared` for a theme the
+consumer's Tailwind build imports: `var(--color-primary)` becomes
+`bg-primary`.
 [Converting CSS to utilities](https://github.com/djurnamn/js-template-engine/blob/main/packages/extension-tailwind/documentation/converting-css-to-utilities.md) covers
-named utilities, nested keys that convert, rules that stay CSS and styles
-through variants.
+named utilities, theme variables, nested keys that convert, rules that
+stay CSS and styles through variants.
 
 ## Combining with a target
 

@@ -337,7 +337,10 @@ function renderComponent(
   state: RenderState,
   withheld: ReadonlySet<string> = new Set(),
 ): OutputNode[] {
-  validateTemplate(template, { extensions: state.options.extensions });
+  validateTemplate(template, {
+    extensions: state.options.extensions,
+    wholeBuild: true,
+  });
   const styled = applyStylingExtensions(
     normalizeTemplate(template, componentName),
     state.options.extensions ?? [],

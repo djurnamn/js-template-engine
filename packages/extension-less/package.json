@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-less",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Less extension for the JS Template Engine: writes a component's stylesheet as nested Less blocks that compile to the CSS the css language writes",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

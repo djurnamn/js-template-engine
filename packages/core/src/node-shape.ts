@@ -228,6 +228,7 @@ export const NODE_SHAPES: Record<string, ObjectShape> = {
       part: { kind: "string" },
       modifiers: { kind: "array" },
       states: { kind: "array" },
+      setElsewhere: { kind: "object" },
     },
     hints: {
       block:
@@ -236,6 +237,21 @@ export const NODE_SHAPES: Record<string, ObjectShape> = {
         "the part of the component a node is goes in 'part'; a name written exactly as given goes in a naming convention's own extensions block",
       modifier: "a node's modifiers go in 'modifiers', a list",
       state: "a node's states go in 'states', a list",
+    },
+  },
+  namesSetElsewhere: {
+    label: "a naming's 'setElsewhere'",
+    fields: {
+      modifiers: { kind: "array" },
+      states: { kind: "array" },
+      parts: { kind: "object" },
+    },
+  },
+  partSetElsewhere: {
+    label: "a part listed as set elsewhere",
+    fields: {
+      modifiers: { kind: "array" },
+      states: { kind: "array" },
     },
   },
   conditionVariant: {

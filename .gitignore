@@ -74,6 +74,7 @@ packages/integration-tests/.add-stylings/
 packages/integration-tests/.add-stylings-releases/
 packages/integration-tests/.add-stylings-shared/
 packages/integration-tests/.add-stylesheet-dependencies/
+packages/integration-tests/.add-stylesheet-placement-per-target/
 
 # React compile-check scratch output
 packages/integration-tests/.compile-check/

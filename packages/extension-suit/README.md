@@ -63,7 +63,15 @@ one convention, and `suit()` writes them as SUIT CSS classes:
   never named by itself, since its class would be passed into that
   component; give it a `naming` of its own to name it. A component with
   no `naming` object gets no class from this rule, unless the extension is
-  built with `root: 'always'`.
+  built with `root: 'always'` - or one of the root's variant arms has a
+  `modifier`, a `state` or a `style`, whose rule needs a class: that root
+  is the component, as `naming: {}` would make it. A root or arm written in
+  `extensions.suit` keys, or in another convention's keys the build reads
+  (one whose extension is in the build or whose key map is in `sources`),
+  keeps exactly what its keys say, and an arm with only classes leaves the
+  root unnamed. An arm with only a style names it only where no element
+  or arm of the component is written in such keys, so a template written
+  in keys alone renders as it always did.
 - **A node without `part` is the component**, and a node with one is that
   descendant of it.
 
@@ -111,13 +119,14 @@ suit({
 |---|---|---|
 | `casing` | pascal case for `componentName`, camel case for `descendantName`, `modifier` and `state` | The casing of each part; see [Casing](#casing). |
 | `namespace` | none | A word in front of every component name, in camel case and joined with a hyphen: `djui-Button`. |
-| `root` | `'named-components'` | When a component's root is named as the component by itself: in a component where some element has a `naming` object, or `'always'`. |
+| `root` | `'named-components'` | When a component's root is named as the component by itself: in a component where some element has a `naming` object (or, in a component with none, where one of the root's variant arms has a `modifier`, a `state` or a `style`), or `'always'`. |
 | `sources` | none | Key maps of other conventions whose names are read; see [Reading another convention's names](#reading-another-conventions-names). |
 
 `suit()` throws for a value that `casing`, `namespace` or `root` does not
 take: the namespace is a word of letters, digits, hyphens and underscores.
 An option it does not have is not read. Its classes are always literal
-strings.
+strings, spelled by the SUIT CSS convention of
+[`use-suit`](https://www.npmjs.com/package/use-suit).
 
 ### Casing
 
@@ -197,6 +206,14 @@ modifier: `'&.Button-icon'` on the `Button` node stays the compound
 `.Button.Button-icon`, and `'&.Button-label--large'` on the `Button-icon`
 node, a modifier of another descendant, is dropped.
 
+A [naming token](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)
+names a class of the component without spelling it, so one style object
+holds under SUIT CSS and BEM alike: `'&:--modifier(primary)'` is
+`.Button--primary`, `':--part(iconLabel)'` the rule of
+`.Button-iconLabel`, and `'&:--state(disabled)'`
+`:where(.Button).is-disabled`, weighing one class as a state arm's rule
+does. A name the component does not declare is a validation error.
+
 ## Writing a convention of your own
 
 BEM and SUIT CSS are two ways to write a name. `createNamingExtension`,
@@ -267,6 +284,9 @@ Two optional members tell the engine more:
   modifier classes are then recognized by their prefix, which is what the
   collapse under [Modifier specificity](#modifier-specificity) relies on;
   a convention without separators leaves such selectors as written.
+
+Naming tokens in a style key are written through the same four functions,
+so they work under a convention of your own as under `bem()` and `suit()`.
 
 The third argument takes `{ root: 'always' }` to name every component's
 root, and `{ sources: [bemNamingKeys] }` to read names written in another

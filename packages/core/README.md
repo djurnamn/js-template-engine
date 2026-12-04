@@ -382,7 +382,11 @@ createNamingExtension(
 
 The engine resolves which component a node belongs to (the template's name,
 or the nearest `naming.component` above it), names a component's root
-element, and takes each part from the convention's own key, then `naming`,
+element (in a component where some element has a `naming` object, or,
+in a component with none, a root one of whose variant arms has a
+`modifier`, a `state` or a `style`, unless the root or its arms are
+written in a convention's keys, or, for a style alone, anything in the
+component is), and takes each part from the convention's own key, then `naming`,
 then another convention's key, telling the convention which as each
 function's last argument (`'own-key'`, `'naming'`, `'other-key'`). The
 engine itself knows no convention. Another convention's block is read
@@ -395,6 +399,20 @@ and `applyCasing` split a name into words and write it in kebab, snake,
 camel or pascal case, as the first-party conventions do.
 [`@js-template-engine/extension-suit`](../extension-suit#writing-a-convention-of-your-own)
 walks through a convention of your own.
+
+A style key names a class of its component by what it is with a naming
+token, `:--part(name)`, `:--modifier(name)` or `:--state(name)`. The engine
+writes each token through the build's naming extension, after resolving
+Sass includes, and validation refuses a name the component does not
+declare, a token in a build with two naming extensions or with none (where
+Tailwind's style conversion does not take it), and a token where it cannot
+stand. The
+[styling guide](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)
+has the rules. For a tool that writes tokens outside `process()`,
+`namingTokensOf(component, extensions)` gives a component's tokens under
+the build's convention, with a resolver per element and a check per
+selector, and `resolveStylesheetTokens(css, resolve)` writes the tokens in
+a stylesheet's selectors with that resolver.
 
 ### The emitter toolkit
 

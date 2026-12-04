@@ -128,6 +128,35 @@ the file's own. A source in a language no compiler was passed for is a
 pass both sets of compilers themselves, so `.css`, `.scss`, `.sass` and
 `.less` files are read there with no configuration.
 
+### `attachStylesheetSource(template, source, options?)`
+
+Reads a stylesheet source into a template's styles and resolves to the
+styled template: `attachStylesheet` for a CSS, SCSS, Sass or Less file or
+`{ text, language }`. It takes the options of both functions above, and
+`options.stylesheetLanguage`, the language the build writes the
+component's stylesheet in. Errors give the line a rule was written on in
+the source, and the file, where the source is one, not the line in the
+compiled CSS.
+
+Under `stylesheetLanguage: 'scss'` an SCSS source is read as SCSS; see
+[An SCSS source in a build that writes SCSS](#an-scss-source-in-a-build-that-writes-scss).
+Under any other language a source that is not CSS is compiled first, with
+a source map asked of the compiler so errors can name the source's lines.
+A source in Sass's indented syntax (`.sass`) is compiled first under
+`'scss'` too, with a warning, passed to `options.onWarning` (by default
+`console.warn`). The CLI's `--stylesheet` and a scaffold-ui-kit build call
+it with their stylesheet language, and the build reports the warning as
+its own.
+
+```ts
+const styled = await attachStylesheetSource(template, 'src/card.styles.scss', {
+  extensions: [bem()],
+  stylesheetLanguage: 'scss',
+  loadPaths: ['src/styles'],
+  compilers: { ...sassSourceCompilers() },
+});
+```
+
 ## How a rule finds its place
 
 A selector list is read one selector at a time. In each selector the
@@ -151,7 +180,8 @@ gives that node.
 | `@media`, `@supports`, `@container`, `@layer`, `@starting-style` around a rule | Nested at-rule keys, outermost first, around the rule's own key. |
 | `.card__title, .card__body { ... }` | Each selector on its own node. |
 | A class two nodes carry | Each node. The engine writes a rule several nodes share once. |
-| A subject without a class: `a`, `:root`, `.card > *` | The component-level `style`, as CSS, in stylesheet order. |
+| A subject without a class, after a compound naming a node's class: `.card > *`, `.card__list > :first-child`, `.card :is(.icon)` | That node, as a nested key, in its order among the node's keys: `'& > *'`, `'& > :first-child'`, `'& :is(.icon)'`. |
+| Any other subject without a class: `a`, `:root`, `[data-state] > *` | The component-level `style`, as CSS, in stylesheet order. |
 | `@font-face`, `@keyframes`, `@property`, `@import`, any other at-rule | The component-level `style`, as written. |
 
 When several nodes carry a class of the subject, the nodes carrying the most
@@ -179,7 +209,10 @@ pair survives.
 becomes `{ background: '#eee', '&': { background: 'color-mix(in oklab, white
 90%, black)' } }`. Declarations of a selector that come after the same
 selector inside an at-rule go into a `'&'` block too, so they still follow
-it.
+it, and so do a node's own declarations after a rule of the same
+specificity nested on it: `.card__list > * { margin: 1rem }` then
+`.card__list { margin: 0 }` becomes `{ '& > *': { margin: '1rem' }, '&':
+{ margin: '0' } }`.
 
 ### Order
 
@@ -206,9 +239,10 @@ Two rules could match one element unless that is ruled out. It is ruled out
 when no node of the template carries a class of both subjects, and when the
 only such nodes have the two rules on two arms of one variant, which never
 apply together. A rule kept in the component-level `style` could match any
-element, so it is checked against every node's rules: `.card > * + *`
-written after `.card__title` is refused, since the build would write it
-first.
+element, and so could a rule reaching what a node holds, so each is
+checked against every node's rules: `.card > * + *` written after
+`.card__title` is refused, since the build writes the card's rules, its
+nested keys included, ahead of its title's.
 
 The error names both rules with their lines. Reordering the rules in the
 stylesheet, or giving one a selector of another specificity, resolves it.
@@ -221,12 +255,59 @@ stylesheet, or giving one a selector of another specificity, resolves it.
 - A stylesheet that names more than one cascade layer, or states a layer
   order (`@layer reset, base;`), gets one order statement ahead of its
   rules, naming its layers in the order the stylesheet first names them,
-  so the build's own rule order cannot reorder them. A nested layer is
-  named with its parents (`base.reset`).
+  so the build's own rule order cannot reorder them. A layer block inside
+  another is named with its parents (`base.reset`), and a dotted name is
+  one layer: `@layer kit.components { }` is the layer `kit.components`. A
+  layer block holding only another layer block names that one layer,
+  `@layer kit { @layer components { } }` being `kit.components` too.
 - A build that wraps the component's rules in a layer of its own
   (`styling.layer`) cannot hold such an order statement; pass
-  `layered: true` and the stylesheet is refused. One layer, without an
-  order statement, nests inside the build's.
+  `layered: true` and the stylesheet is refused, with the advice to write
+  it without layers, since the build puts its rules in its own. One layer,
+  without an order statement, nests inside the build's.
+
+## An SCSS source in a build that writes SCSS
+
+A build that writes SCSS delivers SCSS for a consumer to compile against
+their own configuration: their breakpoints, tokens and mixins. Compiling
+the source first would fix those at build time, so under
+`stylesheetLanguage: 'scss'` `attachStylesheetSource` reads an SCSS source
+as it is written:
+
+- A nested rule is resolved as Sass resolves it (`&__title`, `> li`) and
+  attached as above.
+- An `@include` in a rule becomes an `@include` key among the rule's
+  declarations, in its place: `'@include typography(title)': true`, or,
+  with a content block, the block as a style object
+  (`'@include breakpoint(md)': { padding: '2rem' }`). A property or a
+  nested rule written twice in the block goes into a nested `'&'` block
+  after the first, so a fallback pair keeps both values in order.
+- The `@use` and `@forward` lines, and variables set at the top level,
+  become the component's Sass preamble, `extensions.sass.preamble`, ahead
+  of any the template has. The SCSS the build writes starts with them, so
+  what the source loads stays what the stylesheet loads.
+- Sass values (`$gap`, `math.div($a, 2)`, `color.get('primary')`) are kept
+  as the strings they are written as.
+- An `@include` at the top level, as other at-rules there, joins the
+  component-level `style` as written.
+
+A construct a template cannot hold is an error naming its line: a mixin or
+function definition, control flow (`@if`, `@each`, `@for`, `@while`),
+`@extend`, a placeholder selector (`%name`), a variable set inside a rule
+or an at-rule, `@at-root`, `@content`, `@return`, `@debug`, `@warn` and
+`@error`; keep them in a module the source loads with `@use`. So are
+interpolation in a selector (`&__#{$name}`, `#{&}__title`) and nested
+properties (`font: { family: serif }`), which are written out in full
+instead, and a top-level variable set again after rules: the preamble sets
+every variable ahead of the rules, so each rule would read the last value.
+
+The check compiles the source, and the SCSS the build writes from the
+template, with the load paths alone, and compares the two as it compares
+CSS above. The SCSS the build writes is compiled where it is delivered,
+not beside the source file, so a `@use`, `@forward` or `@import` that
+resolves only beside the source is an error naming its line: make what it
+loads reachable through the load paths. A source written for another
+styling (`writtenFor`) is compiled first.
 
 ## A stylesheet written for another styling
 
@@ -258,7 +339,7 @@ round. Every selector is re-spelled, inside at-rules and inside `:is()`,
 stylesheet written for the build. So the rules a convention spells in its
 own classes come out right too: a modifier the node always carries
 (`.card--raised`), a rule reaching a node from another (`.card--large
-.card__title`), a rule of the component as a whole (`.card > * + *`), and a
+.card__title`), a rule reaching a node's children (`.card > * + *`), and a
 node class written after a literal one. A rule keeps its specificity.
 
 A class the stylesheet's styling gives no node of the component stays as
@@ -281,10 +362,11 @@ A styling of utility classes alone, such as `tailwind()` with
 There each rule of a node's own class goes to the node it names in the
 stylesheet's styling: `.card:hover` becomes the `':hover'` key of the
 card's root, written under the node's first literal class where it has
-one (`.surface:hover` for a root with `class: ['surface']`). A rule that needs any other class of the stylesheet's styling,
-a variant arm's (`.card--large`), one on another node (`.card:hover
-.card__body`) or one of the component as a whole (`.card > *`), is an
-error, since the build has no class to write it with.
+one (`.surface:hover` for a root with `class: ['surface']`), and so does a
+rule reaching its children (`.card > *`). A rule that needs any other
+class of the stylesheet's styling, a variant arm's (`.card--large`) or one
+on another node (`.card:hover .card__body`), is an error, since the build
+has no class to write it with.
 
 ## Errors
 
@@ -295,7 +377,8 @@ Every problem found is reported in one `StylesheetError`.
   the selector and lists the component's classes. A rule for content the
   component does not render itself, such as what a slot receives, is
   written with that class inside `:is()`: `.card :is(.icon)`. Its subject
-  then holds no class, and it stays component-level CSS.
+  then holds no class, and it sits on the node it reaches from, as
+  `'& :is(.icon)'`.
 - **Two sources for one node.** A node that the stylesheet styles and that
   has stylesheet styles in the template too: a static declaration or a
   nested block in its `style`, or a `style` on one of its arms or entries.
@@ -317,12 +400,18 @@ Every problem found is reported in one `StylesheetError`.
 - **Layers the build would reorder or cannot hold**, and a layer without a
   name.
 - **A stylesheet that does not parse**, and an at-rule inside a rule other
-  than the five nested at-rules above.
+  than the five nested at-rules above (and `@include`, in an SCSS source
+  read as SCSS).
+- **A construct a template cannot hold**, in an SCSS source read as SCSS.
 - **A class the build cannot write**, with `writtenFor`: a class of the
   stylesheet's styling that the build gives no class for, or that the
   build names apart at the places it stands, such as a SUIT CSS
   stylesheet's `.is-disabled` on two nodes read for BEM. The message names
   the rule with its line, the class, and both stylings.
+
+A rule is named with its line in the source. For a compiled source, the
+line is read back through the compiler's source map, with its file: the
+source, or the module a mixin that wrote the rule is in.
 
 ## Limits
 
@@ -336,11 +425,13 @@ Every problem found is reported in one `StylesheetError`.
   cascade, also where the elements a page really renders would never meet
   both rules.
 - The check compares with the stylesheet the engine writes in the `css`
-  language. The `less` language merges a nested `'&'` block into its parent
+  language, except for an SCSS source read as SCSS, where it compiles both
+  sides. The `less` language merges a nested `'&'` block into its parent
   rule, so the two rules of a fallback pair become one there.
 - Comments are not kept.
 - What a preprocessor resolves is gone after compiling: a mixin or a
-  variable arrives as the CSS it produced.
+  variable arrives as the CSS it produced. Only an SCSS source read as SCSS,
+  in a build that writes SCSS, keeps them.
 
 ## License
 

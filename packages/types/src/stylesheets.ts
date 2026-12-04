@@ -51,6 +51,35 @@ export type SelfCompoundClassReader = (
   className: string,
 ) => SelfCompoundClassAnswer;
 
+/**
+ * Writes the naming tokens of one selector (`:--part(name)`,
+ * `:--modifier(name)`, `:--state(name)`) as the classes the build's naming
+ * convention gives them on one node. A modifier or a state in a compound
+ * holding `&` is the node's own, one in any other compound the component's.
+ * A selector without tokens comes back unchanged.
+ *
+ * Where `&` denotes exactly the node's base class, the node's classes are
+ * written in its place, and an `&` no token is written from stays. So it is
+ * where `&` denotes the class of a part of the node's component, inside
+ * that part's own rule: the tokens are then that part's. Anywhere else `&`
+ * stays and the node's classes stand right after it.
+ *
+ * @param selector - One selector of a style key, or an at-rule's prelude.
+ * @param ampersandSelector - The selector `&` denotes where the selector
+ *   stands. Left out, `&` is taken to denote more than the node.
+ * @returns The selector with every token written as a class.
+ *
+ * @example
+ * resolve('&:--modifier(dense):not(:--modifier(bare)) > :--part(input)', '.switch');
+ * // '.switch--dense:not(.switch--bare) > .switch__input'
+ * resolve('&:--modifier(dense)', '.switch:hover');
+ * // '&.switch--dense'
+ */
+export type NamingTokenResolver = (
+  selector: string,
+  ampersandSelector?: string,
+) => string;
+
 /** One rule of a component's stylesheet: a node's style under its selector. */
 export interface StylesheetRule {
   /** The selector the rule's node is addressed by, `.card`. */
@@ -67,6 +96,12 @@ export interface StylesheetRule {
    * names for the node.
    */
   readonly selfCompoundClasses?: readonly SelfCompoundClassReader[];
+  /**
+   * Writes the naming tokens in the style's keys as the classes of the
+   * build's naming convention, when the build has one. Without it a token
+   * is written as it stands.
+   */
+  readonly namingTokens?: NamingTokenResolver;
 }
 
 /**

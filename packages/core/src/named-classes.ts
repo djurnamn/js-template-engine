@@ -2,7 +2,7 @@ import type { ElementNode, Extension } from "@js-template-engine/types";
 
 import { componentClassesOf } from "./component-classes";
 import { namingScopeOf, resolveNaming } from "./naming";
-import type { NamingExtension } from "./naming-extension";
+import { isNamingExtension } from "./naming-extension";
 import type { NormalizedComponent } from "./normalize";
 import { visitNodes } from "./traverse";
 
@@ -25,14 +25,6 @@ export interface ElementNamedClasses {
   readonly component: string;
   /** The classes of its name: base first, then modifiers, then states. */
   readonly classes: readonly NamedClass[];
-}
-
-function isNamingExtension(extension: Extension): extension is NamingExtension {
-  return (
-    (extension as { kind?: string }).kind === "styling" &&
-    typeof (extension as { naming?: unknown }).naming === "object" &&
-    (extension as { naming?: unknown }).naming !== null
-  );
 }
 
 /**

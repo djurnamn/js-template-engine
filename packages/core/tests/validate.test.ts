@@ -686,6 +686,168 @@ describe("validateTemplate", () => {
     ]);
   });
 
+  it("rejects an attribute value that is an object other than an expression binding", () => {
+    let caught: unknown;
+    try {
+      validateTemplate([
+        {
+          type: "element",
+          tag: "button",
+          attributes: { disabled: { expression: "disabled" } },
+        },
+      ] as unknown as Template);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(TemplateError);
+    expect((caught as TemplateError).nodePath).toBe("[0].attributes.disabled");
+    expect((caught as TemplateError).message).toContain(
+      "{ $expression: 'disabled' }",
+    );
+    expectTemplateError(
+      [{ type: "element", tag: "a", attributes: { href: { url: "/" } } }],
+      "[0].attributes.href",
+    );
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "div",
+          conditionalAttributes: [
+            {
+              condition: "open",
+              attributes: { title: { expression: "label" } },
+            },
+          ],
+        },
+      ],
+      "[0].conditionalAttributes[0].attributes.title",
+    );
+  });
+
+  it("rejects such an object in a per-target override's attributes, and leaves null alone", () => {
+    for (const key of ["react", "vue", "svelte"]) {
+      expectTemplateError(
+        [
+          {
+            type: "element",
+            tag: "div",
+            extensions: {
+              [key]: { attributes: { title: { expression: "x" } } },
+            },
+          },
+        ],
+        `[0].extensions.${key}.attributes.title`,
+      );
+    }
+    validateTemplate([
+      {
+        type: "element",
+        tag: "div",
+        attributes: { title: "a" },
+        extensions: {
+          react: {
+            attributes: { title: null, "aria-label": { $expression: "label" } },
+          },
+        },
+      },
+    ] as unknown as Template);
+  });
+
+  it("rejects an array on an attribute that holds an object other than an expression binding", () => {
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "div",
+          attributes: { title: [{ expression: "x" }] },
+        },
+      ],
+      "[0].attributes.title[0]",
+    );
+  });
+
+  it("rejects an expression binding in an array on any key but class and $spread", () => {
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "div",
+          attributes: { title: ["a", { $expression: "x" }] },
+        },
+      ],
+      "[0].attributes.title[1]",
+    );
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "Icon",
+          extensions: {
+            react: { attributes: { labels: ["a", { $expression: "x" }] } },
+          },
+        },
+      ],
+      "[0].extensions.react.attributes.labels[1]",
+    );
+    validateTemplate([
+      {
+        type: "element",
+        tag: "div",
+        extensions: {
+          react: {
+            attributes: {
+              class: ["a", { $expression: "x" }],
+              $spread: [{ $expression: "rest" }],
+            },
+          },
+        },
+      },
+    ] as unknown as Template);
+  });
+
+  it("rejects a class entry that is an object other than an expression binding", () => {
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "div",
+          attributes: { class: ["card", { expression: "extraClass" }] },
+        },
+      ],
+      "[0].attributes.class[1]",
+    );
+    expectTemplateError(
+      [
+        {
+          type: "element",
+          tag: "div",
+          attributes: { class: { expression: "extraClass" } },
+        },
+      ],
+      "[0].attributes.class",
+    );
+  });
+
+  it("accepts every object form an attribute takes", () => {
+    validateTemplate([
+      {
+        type: "element",
+        tag: "div",
+        attributes: {
+          id: { $expression: "id" },
+          class: ["card", { $expression: "extraClass" }],
+          style: {
+            color: "red",
+            width: { $expression: "width" },
+            ":hover": { color: "blue" },
+          },
+          $spread: { $expression: "rest" },
+        },
+      },
+    ]);
+  });
+
   it("rejects a static $spread value", () => {
     expectTemplateError(
       [

@@ -217,12 +217,40 @@ describe("namesAnyNode and namingScopeOf", () => {
     ).toEqual({
       componentName: "Card",
       namesNodes: true,
+      namesNodesByConventionKeys: false,
       keyMaps: namingKeyMapsOf([third]),
     });
     expect(namingScopeOf({ children: [elementNode()] })).toEqual({
       namesNodes: false,
+      namesNodesByConventionKeys: false,
       keyMaps: {},
     });
+  });
+
+  it("records whether an element or arm is written in a convention block the build reads", () => {
+    const keyed = elementNode({
+      children: [elementNode({ extensions: { bem: { element: "icon" } } })],
+    });
+    expect(
+      namingScopeOf({ children: [keyed] }, [third]).namesNodesByConventionKeys,
+    ).toBe(true);
+    // A block of a convention the build does not read names nothing.
+    expect(
+      namingScopeOf({ children: [keyed] }).namesNodesByConventionKeys,
+    ).toBe(false);
+    const arm = (block: Record<string, unknown>): ElementNode =>
+      elementNode({
+        variants: [{ condition: "open", extensions: { bem: block } }],
+      });
+    expect(
+      namingScopeOf({ children: [arm({ modifier: "open" })] }, [third])
+        .namesNodesByConventionKeys,
+    ).toBe(true);
+    // An empty arm block holds nothing a convention reads.
+    expect(
+      namingScopeOf({ children: [arm({})] }, [third])
+        .namesNodesByConventionKeys,
+    ).toBe(false);
   });
 });
 
@@ -255,6 +283,107 @@ describe("isNamed: the automatic root", () => {
 
   it("names a node that names itself wherever it is", () => {
     expect(isNamed(elementNode({ naming: {} }), true, scope())).toBe(true);
+  });
+});
+
+describe("isNamed: a root whose variants need a class", () => {
+  const withVariants = (
+    variants: ElementNode["variants"],
+    rest: Partial<ElementNode> = {},
+  ): ElementNode => elementNode({ variants, ...rest });
+  const namesNothing = scope({ namesNodes: false });
+  const stated = withVariants([{ condition: "disabled", state: "disabled" }]);
+
+  it("is named as the component for an arm with a modifier, a state or a style", () => {
+    expect(isNamed(stated, false, namesNothing)).toBe(true);
+    expect(
+      isNamed(
+        withVariants([{ condition: "wide", modifier: "wide" }]),
+        false,
+        namesNothing,
+      ),
+    ).toBe(true);
+    expect(
+      isNamed(
+        withVariants([
+          { prop: "size", values: { small: { style: { padding: "2px" } } } },
+        ]),
+        false,
+        namesNothing,
+      ),
+    ).toBe(true);
+    expect(isNamed(elementNode(), false, namesNothing)).toBe(false);
+  });
+
+  it("is left unnamed when its arms carry only classes", () => {
+    expect(
+      isNamed(
+        withVariants([
+          { condition: "disabled", class: "opacity-50" },
+          { prop: "size", values: { default: { class: "h-9" }, sm: {} } },
+        ]),
+        false,
+        namesNothing,
+      ),
+    ).toBe(false);
+  });
+
+  it("leaves an element with an element above it unnamed", () => {
+    expect(isNamed(stated, true, namesNothing)).toBe(false);
+  });
+
+  it("keeps naming: false and a reference to another component unnamed", () => {
+    expect(isNamed({ ...stated, naming: false }, false, namesNothing)).toBe(
+      false,
+    );
+    expect(isNamed({ ...stated, tag: "ActionMenu" }, false, namesNothing)).toBe(
+      false,
+    );
+  });
+
+  it("leaves a root or arm written in a convention block the build reads as its keys say", () => {
+    const keyedArm = withVariants([
+      {
+        condition: "disabled",
+        modifier: "off",
+        extensions: { bem: { modifier: "off" } },
+      },
+    ]);
+    expect(isNamed(keyedArm, false, namesNothing)).toBe(false);
+    // A block the build does not read is inert.
+    expect(
+      isNamed(keyedArm, false, scope({ namesNodes: false, keyMaps: {} })),
+    ).toBe(true);
+  });
+
+  it("does not count an empty convention block on an arm", () => {
+    const withEmptyBlock = withVariants([
+      { condition: "disabled", state: "disabled" },
+      { condition: "open", extensions: { bem: {} } },
+    ]);
+    expect(isNamed(withEmptyBlock, false, namesNothing)).toBe(true);
+  });
+
+  it("names a root with abstract modifier or state keys beside convention keys elsewhere", () => {
+    const keyedElsewhere = scope({
+      namesNodes: false,
+      namesNodesByConventionKeys: true,
+    });
+    expect(isNamed(stated, false, keyedElsewhere)).toBe(true);
+  });
+
+  it("leaves a root whose arms carry only styles as before where convention keys are written elsewhere", () => {
+    const styled = withVariants([
+      { condition: "danger", style: { color: "red" } },
+    ]);
+    expect(isNamed(styled, false, namesNothing)).toBe(true);
+    expect(
+      isNamed(
+        styled,
+        false,
+        scope({ namesNodes: false, namesNodesByConventionKeys: true }),
+      ),
+    ).toBe(false);
   });
 });
 
@@ -722,6 +851,51 @@ describe("createNamingExtension", () => {
     ).toBe('<div><div class="Button@naming"></div></div>\n');
   });
 
+  it("names a root that carries variants in a component that names nothing, as naming: {} would", () => {
+    const root = (rest: Partial<ElementNode> = {}): ElementNode =>
+      elementNode({
+        variants: [
+          { condition: "large", modifier: "large" },
+          { condition: "disabled", state: "disabled" },
+        ],
+        children: [elementNode()],
+        ...rest,
+      });
+    const output = classesOf([root()]);
+    expect(output).toBe(classesOf([root({ naming: {} })]));
+    expect(output).toContain('<div class="Button@naming"><div></div></div>');
+    expect(output).toContain('if large: class="Button@naming+large@naming"');
+    expect(output).toContain('if disabled: class="is-disabled@naming"');
+    expect(output).not.toContain("data-jte");
+  });
+
+  it("names such a root beside a descendant written in convention keys, which keeps its keys", () => {
+    const output = classesOf([
+      elementNode({
+        variants: [{ condition: "large", modifier: "large" }],
+        children: [elementNode({ extensions: { third: { root: "Card" } } })],
+      }),
+    ]);
+    expect(output).toContain('<div class="Button@naming">');
+    expect(output).toContain('if large: class="Button@naming+large@naming"');
+    expect(output).toContain('<div class="Card@own-key">');
+  });
+
+  it("leaves a root whose arms are written in the convention's keys as its keys say", () => {
+    const output = classesOf([
+      elementNode({
+        variants: [
+          {
+            condition: "large",
+            modifier: "large",
+            extensions: { third: { modifier: "lg" } },
+          },
+        ],
+      }),
+    ]);
+    expect(output).not.toContain("class=");
+  });
+
   it("names several elements with no element above them, through every container", () => {
     const output = classesOf([
       {
@@ -900,10 +1074,10 @@ describe("naming validation", () => {
       "children[0].naming.element",
     ]);
     expect(errors[0][1]).toBe(
-      "Unknown key 'block' on an element's naming, which takes component, part, modifiers, states; the component a node belongs to goes in 'component', and is the template's name when left out; a name written exactly as given goes in a naming convention's own extensions block",
+      "Unknown key 'block' on an element's naming, which takes component, part, modifiers, states, setElsewhere; the component a node belongs to goes in 'component', and is the template's name when left out; a name written exactly as given goes in a naming convention's own extensions block",
     );
     expect(errors[1][1]).toBe(
-      "Unknown key 'element' on an element's naming, which takes component, part, modifiers, states; the part of the component a node is goes in 'part'; a name written exactly as given goes in a naming convention's own extensions block",
+      "Unknown key 'element' on an element's naming, which takes component, part, modifiers, states, setElsewhere; the part of the component a node is goes in 'part'; a name written exactly as given goes in a naming convention's own extensions block",
     );
   });
 

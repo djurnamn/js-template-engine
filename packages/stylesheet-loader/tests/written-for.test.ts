@@ -156,7 +156,7 @@ describe("attachStylesheet with writtenFor", () => {
     );
     expect(Object.keys(canonicalCss(builtCss(styled, [suit()])).rules)).toEqual(
       [
-        ".Card > *",
+        ":where(.surface).Card > *",
         ":where(.surface).Card",
         ":where(.surface).Card--raised",
         ".Card--large .Card-title",
@@ -406,14 +406,12 @@ describe("attachStylesheet with writtenFor", () => {
         }),
       );
       expect(errors.map((error) => error.split(" names ")[0])).toEqual([
-        "The rule '.card > * + *' (line 1)",
         "The rule '.card--raised' (line 4)",
         "The rule '.card--large' (line 5)",
         "The rule '.card--disabled' (line 6)",
         "The rule '.card--large .card__title' (line 8)",
         "The rule '.card--disabled .card__body' (line 9)",
         "The rule '.card:hover .card__body' (line 10)",
-        "The rule '.card :is(.icon)' (line 12)",
       ]);
       expect(errors[0]).toContain(
         "this build's styling (utilities) gives no class for",

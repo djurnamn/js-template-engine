@@ -1,7 +1,15 @@
 import { answerSelfCompoundClass } from "@js-template-engine/core";
 
+import type { NamingTokenResolver } from "@js-template-engine/types";
+
 import type { ComponentElement, StyleCarrier } from "./component-classes";
-import type { SimpleSelector, SubjectSelector } from "./selectors";
+import {
+  canonicalSelector,
+  holdsNamingToken,
+  type ReachingSelector,
+  type SimpleSelector,
+  type SubjectSelector,
+} from "./selectors";
 
 /** Where one rule goes on one element. */
 export interface RuleMatch {
@@ -204,4 +212,132 @@ export function matchRule(
       };
     },
   );
+}
+
+/** A nested key with what a rule reaches after its node. */
+function reachingKey(key: string | undefined, reach: string): string {
+  return key === undefined
+    ? `&${reach}`
+    : key.includes("&")
+      ? `${key}${reach}`
+      : `&${key}${reach}`;
+}
+
+/**
+ * Gives a match the nested key that keeps the naming tokens the rule is
+ * written with, where the rule was matched by the classes they stand for.
+ * The key is written from the rule's selector as its source has it: its
+ * context as it stands, and of its subject what the carrier does not name
+ * already. A key is kept only when the build writes it as the selector the
+ * rule resolves to; the match stays as it is otherwise, keyed on the
+ * classes.
+ *
+ * @param match - Where the rule goes, found from its resolved selector.
+ * @param source - The rule's selector with its tokens, split at the
+ *   compound the match was found from.
+ * @param resolved - The rule's selector with its tokens written as classes.
+ * @param resolver - What writes the tokens of a key on the match's element.
+ * @returns The match, keyed with the tokens where that holds.
+ *
+ * @example
+ * keepNamingTokens(match, splitSubject('.card:not(:--modifier(dense))'),
+ *   '.card:not(.card--dense)', resolver).key;
+ * // ':not(:--modifier(dense))'
+ */
+export function keepNamingTokens(
+  match: RuleMatch,
+  source: ReachingSelector,
+  resolved: string,
+  resolver: NamingTokenResolver | undefined,
+): RuleMatch {
+  if (match.key === undefined || resolver === undefined) {
+    return match;
+  }
+  const isToken = (part: SimpleSelector): boolean =>
+    /^:--(?:part|modifier|state)\(/.test(part.text);
+  const forms: SimpleSelector[][] = [];
+  const sourceKeys = new Set(source.subject.map(anchorKey));
+  if (match.carrier.anchor.every((part) => sourceKeys.has(part))) {
+    forms.push(without(source.subject, match.carrier.anchor));
+  }
+  // The class the tokens are written from is the node, and the carrier may
+  // stand for the first of them: an arm for its modifier, a part for its
+  // part token.
+  const classIndex = source.subject.findIndex((part) => part.kind === "class");
+  const rest = source.subject.filter((_, index) => index !== classIndex);
+  const tokens = rest.flatMap((part, index) => (isToken(part) ? [index] : []));
+  for (let dropped = tokens.length; dropped >= 0; dropped -= 1) {
+    const gone = new Set(tokens.slice(0, dropped));
+    forms.push(rest.filter((_, index) => !gone.has(index)));
+  }
+  let wanted: string;
+  try {
+    wanted = canonicalSelector(resolved);
+  } catch {
+    return match;
+  }
+  for (const form of forms) {
+    let { key } = keyFor(source.context, form, "&", "", "");
+    if (source.reach !== "") {
+      key = reachingKey(key, source.reach);
+    }
+    if (key?.startsWith(":--") === true) {
+      key = `&${key}`;
+    }
+    if (key === match.key) {
+      return match;
+    }
+    // A key that opens with a part token is that part's own rule.
+    if (
+      key === undefined ||
+      !holdsNamingToken(key) ||
+      /^&?:--part\(/.test(key)
+    ) {
+      continue;
+    }
+    try {
+      const written = resolver(
+        key.includes("&") ? key : `&${key}`,
+        match.carrier.selector,
+      ).replace(/&/g, match.carrier.selector);
+      if (canonicalSelector(written) === wanted) {
+        return { ...match, key, selector: resolved };
+      }
+    } catch {
+      // The key cannot be written, so it is not the rule's.
+    }
+  }
+  return match;
+}
+
+/**
+ * Finds where a rule reaching past a node goes: a rule whose subject holds
+ * no class, after a combinator from a compound naming a node's class
+ * (`.list > :first-child`), sits on that node as a nested key
+ * (`'& > :first-child'`), as the same key written in the template does.
+ *
+ * @param selector - The rule's selector, split at the compound it reaches
+ *   from.
+ * @param elements - The component's elements.
+ * @returns The matches, each keyed on what the rule reaches; an empty list
+ *   when no node carries the compound's classes.
+ *
+ * @example
+ * matchReachingRule(splitAtReach('.card__list > :first-child'), elements);
+ * // [{ carrier: the list node, key: '& > :first-child', selector: '.card__list > :first-child' }]
+ */
+export function matchReachingRule(
+  selector: ReachingSelector,
+  elements: readonly ComponentElement[],
+): RuleMatch[] {
+  const found = matchRule(selector, elements);
+  if (found === "component") {
+    return [];
+  }
+  const { reach } = selector;
+  return found.map((match) => ({
+    ...match,
+    key: reachingKey(match.key, reach),
+    selector: `${match.selector}${reach}`,
+  }));
 }

@@ -29,8 +29,9 @@ import {
   splitTypeHint,
 } from "./parse";
 import { generatedUtilityDeclarations } from "./named-utilities";
+import { defaultThemeDeclarations } from "./theme-tokens";
 import { unsupportedUtilityName } from "./unsupported-utilities";
-import type { ConversionFail } from "./variants";
+import type { ConversionFail, VariantOptions } from "./variants";
 
 /** CSS declarations produced by one utility, in camelCase property form. */
 export type Declarations = Record<string, string>;
@@ -1710,13 +1711,14 @@ class ReadBackMiss extends Error {}
  * its CSS declarations. Unknown utilities, utilities outside the supported
  * subset, and unsupported values are processing errors. With
  * `options.readBack`, a utility the table does not resolve is read from
- * the tables generated from tailwindcss.
+ * the tables generated from tailwindcss, and a theme variable's utility
+ * from the theme style conversion resolved it with.
  */
 export function resolveBaseUtility(
   base: string,
   candidate: string,
   fail: ConversionFail,
-  options: { readBack?: boolean } = {},
+  options: Pick<VariantOptions, "readBack" | "themeUtilities"> = {},
 ): ResolvedUtility {
   if (options.readBack === true) {
     // What style conversion writes is read through the table first, then
@@ -1730,9 +1732,11 @@ export function resolveBaseUtility(
         throw error;
       }
       const important = base.endsWith("!") || base.startsWith("!");
-      const declarations = generatedUtilityDeclarations(
-        base.replace(/^!|!$/g, ""),
-      );
+      const utility = base.replace(/^!|!$/g, "");
+      const declarations =
+        generatedUtilityDeclarations(utility) ??
+        options.themeUtilities?.declarationsOf(utility) ??
+        defaultThemeDeclarations(utility);
       if (declarations !== undefined) {
         return { declarations, important };
       }

@@ -46,7 +46,7 @@ function styleOf(template: Template): string {
 }
 
 describe("the order the build writes against the stylesheet as a whole", () => {
-  it("refuses a rule for the component as a whole that a node rule would now follow", () => {
+  it("refuses a rule reaching a node's children that a child's rule would now follow", () => {
     const [message, ...rest] = errorsOf(() =>
       attach(
         ".card__title { margin-top: 0 }\n.card > * + * { margin-top: 1rem }",
@@ -56,7 +56,7 @@ describe("the order the build writes against the stylesheet as a whole", () => {
     expect(message).toContain(
       "the rule '.card__title' (line 1) before the rule '.card > * + *' (line 2)",
     );
-    expect(message).toContain("component-level style");
+    expect(message).toContain("in document order");
     // In the build's order it attaches.
     attach(
       ".card > * + * { margin-top: 1rem }\n.card__title { margin-top: 0 }",
@@ -70,15 +70,20 @@ describe("the order the build writes against the stylesheet as a whole", () => {
     expect(errorsOf(() => attach(css))).toHaveLength(1);
   });
 
-  it("refuses two classes of one element in the other order", () => {
+  it("keeps two classes of one element in either order", () => {
     const both: Template = [
       { type: "element", tag: "h2", attributes: { class: "title heading" } },
     ];
-    expect(
-      errorsOf(() =>
-        attach(".heading { color: blue }\n.title { color: red }", both),
-      ),
-    ).toHaveLength(1);
+    // The node's own rule after the other class's goes into an '&' block
+    // written after it.
+    const reversed = attach(
+      ".heading { color: blue }\n.title { color: red }",
+      both,
+    );
+    expect(ruleOrder(builtCss(reversed, []))).toEqual([
+      ":where(.title).heading",
+      ".title",
+    ]);
     attach(".title { color: red }\n.heading { color: blue }", both);
   });
 
@@ -242,10 +247,12 @@ describe("content the component does not render", () => {
     expect(message).toContain("'.card :is(.icon)'");
   });
 
-  it("keeps a rule whose subject is inside :is() with the component", () => {
-    expect(styleOf(attach(".card :is(.icon) { width: 1em }"))).toBe(
-      ".card :is(.icon) {\n  width: 1em;\n}",
-    );
+  it("keeps a rule whose subject is inside :is() on the node it reaches from", () => {
+    const styled = attach(".card :is(.icon) { width: 1em }") as ComponentNode;
+    expect(styleOf(styled)).toBe("");
+    expect((styled.children[0] as ElementNode).attributes?.style).toEqual({
+      "& :is(.icon)": { width: "1em" },
+    });
   });
 });
 

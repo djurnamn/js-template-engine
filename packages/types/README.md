@@ -94,7 +94,12 @@ name unless a node sets `component`, which then holds for the node and its
 descendants. In a component where some element has a `naming` object, an
 element with no element above it is named as the component without a
 `naming` of its own, unless it refers to another component, and
-`naming: false` leaves such an element unnamed. A convention's own block
+`naming: false` leaves such an element unnamed. In a component with no
+`naming` object, such an element is named as the component all the same
+when one of its variant arms has a `modifier`, a `state` or a `style`,
+whose rule needs a class, unless it or its arms are written in a
+convention's own keys - and, where the arm has only a style, unless
+anything in the component is. A convention's own block
 under `extensions` (`extensions.bem`, `extensions.suit`) spells a name in
 that convention's words: its own convention writes it exactly as given,
 and another convention reads it as the node's name where it is given that

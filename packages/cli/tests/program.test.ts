@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -909,11 +910,91 @@ describe("render", () => {
       expect(process.exitCode).toBe(1);
       expect(vi.mocked(console.error).mock.calls).toEqual([
         [
-          `error: ${flags.includes("--tailwind-theme") ? "--tailwind-theme" : "--tailwind-compiler"} converts utilities to styles, so it takes --styling tailwind and --tailwind-output styles`,
+          `error: ${flags.includes("--tailwind-theme") ? "--tailwind-theme" : "--tailwind-compiler"} converts utilities to styles, or styles' theme variables to utilities, so it takes --styling tailwind and --tailwind-output styles or --tailwind-convert-styles`,
         ],
       ]);
       expect(existsSync(outputDirectory)).toBe(false);
     }
+  });
+
+  it("takes --tailwind-theme with --tailwind-convert-styles, writing the theme's variables as their utilities under --tailwind-theme-shared", async () => {
+    const source = writeTemplate("chip.json", {
+      type: "component",
+      name: "Chip",
+      children: [
+        {
+          type: "element",
+          tag: "span",
+          attributes: {
+            class: "chip",
+            style: {
+              backgroundColor: "var(--color-primary)",
+              color: "var(--color-zinc-900)",
+              borderColor: "var(--color-secondary)",
+            },
+          },
+        },
+      ],
+    });
+    const theme = join(directory, "theme.css");
+    writeFileSync(theme, "@theme { --color-primary: #123456; }");
+    const outputDirectory = join(directory, "output");
+    await run(
+      "render",
+      source,
+      "--styling",
+      "tailwind",
+      "--tailwind-convert-styles",
+      "--tailwind-theme",
+      theme,
+      "--output-directory",
+      outputDirectory,
+    );
+    expect(console.error).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(exitCodeBefore);
+    // Without --tailwind-theme-shared the theme's variables stay arbitrary
+    // values; the default theme's convert.
+    expect(readFileSync(join(outputDirectory, "Chip.html"), "utf8")).toContain(
+      'class="chip bg-[var(--color-primary)] text-zinc-900 border-[var(--color-secondary)]"',
+    );
+    rmSync(outputDirectory, { recursive: true, force: true });
+    await run(
+      "render",
+      source,
+      "--styling",
+      "tailwind",
+      "--tailwind-convert-styles",
+      "--tailwind-theme",
+      theme,
+      "--tailwind-theme-shared",
+      "--output-directory",
+      outputDirectory,
+    );
+    expect(console.error).not.toHaveBeenCalled();
+    expect(readFileSync(join(outputDirectory, "Chip.html"), "utf8")).toContain(
+      'class="chip bg-primary text-zinc-900 border-[var(--color-secondary)]"',
+    );
+    // It takes the theme and the conversion of styles.
+    rmSync(outputDirectory, { recursive: true, force: true });
+    await run(
+      "render",
+      source,
+      "--styling",
+      "tailwind",
+      "--tailwind-convert-styles",
+      "--tailwind-theme-shared",
+      "--output-directory",
+      outputDirectory,
+    );
+    expect(process.exitCode).toBe(1);
+    expect(vi.mocked(console.error).mock.calls).toEqual([
+      [
+        "error: --tailwind-theme-shared says the stylesheet of --tailwind-theme reaches the Tailwind build of the output, so its variables convert to their utilities; it takes --tailwind-theme and --tailwind-convert-styles",
+      ],
+    ]);
+    process.exitCode = exitCodeBefore;
+    // The consumer's Tailwind build generates the utilities from the theme.
+    expect(existsSync(join(outputDirectory, "tailwind-theme.css"))).toBe(false);
   });
 
   it("names the class merge flags in their errors, and takes them only with --styling tailwind and classes", async () => {
@@ -1271,6 +1352,43 @@ describe("render", () => {
       expect(readFileSync(join(outputDirectory, "Card.css"), "utf8")).toBe(
         ".card {\n  padding: 1rem;\n}\n\n.card--large {\n  padding: 2rem;\n}\n\n.card__title {\n  margin: 0;\n}\n",
       );
+    });
+
+    it("reads an SCSS stylesheet as SCSS under --styling-language scss", async () => {
+      const source = writeTemplate("card.json", cardTemplate);
+      mkdirSync(join(directory, "styles"));
+      writeFileSync(
+        join(directory, "styles", "_typography.scss"),
+        "@mixin heading { font-weight: 700; }\n",
+      );
+      const stylesheet = join(directory, "card.styles.scss");
+      writeFileSync(
+        stylesheet,
+        '@use "typography" as *;\n.card { padding: 1rem; &__title { @include heading; margin: 0; } }',
+      );
+      const outputDirectory = join(directory, "output");
+
+      await run(
+        "render",
+        source,
+        "--styling",
+        "bem",
+        "--styling-language",
+        "scss",
+        "--load-path",
+        join(directory, "styles"),
+        "--stylesheet",
+        stylesheet,
+        "--stylesheet-placement",
+        "separate-file",
+        "--output-directory",
+        outputDirectory,
+      );
+
+      expect(console.error).not.toHaveBeenCalled();
+      const scss = readFileSync(join(outputDirectory, "Card.scss"), "utf8");
+      expect(scss).toContain('@use "typography" as *;');
+      expect(scss).toContain("@include heading;");
     });
 
     it("reports each rule it cannot attach on its own line and writes nothing", async () => {

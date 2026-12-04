@@ -260,11 +260,11 @@ export function createProgram(): Command {
     )
     .option(
       "--tailwind-compiler",
-      "with --tailwind-output styles, convert utilities through the installed tailwindcss (version 4) in place of the built-in table",
+      "with --tailwind-output styles, convert utilities through the installed tailwindcss (version 4) in place of the built-in table; with --tailwind-convert-styles, check a style's default theme variables against the theme before writing them as their utilities",
     )
     .option(
       "--tailwind-theme <path>",
-      "with --tailwind-output styles, the theme stylesheet the installed tailwindcss compiles utilities against; turns --tailwind-compiler on",
+      "with --tailwind-output styles, the theme stylesheet the installed tailwindcss compiles utilities against, and with --tailwind-convert-styles the theme whose variables become their tokens' utilities (var(--color-primary) as bg-primary) under --tailwind-theme-shared; turns --tailwind-compiler on",
     )
     .option(
       "--tailwind-preflight-reset",
@@ -290,6 +290,10 @@ export function createProgram(): Command {
     .option(
       "--tailwind-convert-styles",
       "convert each element's authored style into Tailwind utility classes",
+    )
+    .option(
+      "--tailwind-theme-shared",
+      "with --tailwind-convert-styles and --tailwind-theme, say the theme stylesheet reaches the Tailwind build of the output, so its variables become their tokens' utilities (var(--color-primary) as bg-primary); without it they stay arbitrary values",
     )
     .option(
       "--tailwind-class-merge-import-source <module>",

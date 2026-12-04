@@ -1,4 +1,5 @@
 import type {
+  NamingTokenResolver,
   NestedStyleObject,
   NestingDialect,
   SelfCompoundClassReader,
@@ -19,6 +20,13 @@ import {
   isSelfKey,
   isStatementKey,
   listMembers,
+  hasAmpersand,
+  hasInterpolatedParent,
+  hasNamingToken,
+  interpolatedParentMessage,
+  readNamingTokens,
+  relativeForm,
+  resolveAtRuleKey,
   resolveKey,
   singleClassOf,
   toKebabCaseProperty,
@@ -98,6 +106,8 @@ type Piece =
  * @param passedThrough - The at-rule names written where they stand, for
  *   the language's own build to expand; a key an extension resolves and
  *   these do not hold is left out.
+ * @param namingTokens - Writes the naming tokens in the style's keys as
+ *   classes; without it a token is written as it stands.
  * @returns The top-level blocks, in order; none for a style with nothing to
  *   write.
  *
@@ -115,12 +125,14 @@ export function serializeNestedRules(
   dialect: NestingDialect,
   resolved: readonly string[] = transitionResolvedAtRules(),
   passedThrough: readonly string[] = [],
+  namingTokens?: NamingTokenResolver,
 ): string[] {
   dialect.checkPrelude?.(selector);
   const readers = selfCompoundClassReadersOf(collapse);
   return blockPieces(selector, style, 0, selector, readers, dialect, {
     resolved,
     passedThrough,
+    namingTokens,
   }).flatMap((piece) =>
     piece.kind === "block"
       ? [piece.text]
@@ -131,6 +143,7 @@ export function serializeNestedRules(
           dialect,
           resolved,
           passedThrough,
+          namingTokens,
         ).map((block) => wrapIn(block, piece.wrappers, dialect)),
   );
 }
@@ -174,9 +187,10 @@ function blockPieces(
   claims: {
     readonly resolved: readonly string[];
     readonly passedThrough: readonly string[];
+    readonly namingTokens: NamingTokenResolver | undefined;
   },
 ): Piece[] {
-  const { resolved, passedThrough } = claims;
+  const { resolved, passedThrough, namingTokens } = claims;
   const outer = "  ".repeat(depth);
   const inner = "  ".repeat(depth + 1);
   const declarations: string[] = [];
@@ -265,20 +279,21 @@ function blockPieces(
       continue;
     }
     if (key.startsWith("@")) {
-      dialect.checkPrelude?.(key);
-      if (!nestsHere || dialect.nestsAtRule?.(key) === false) {
+      const atRule = resolveAtRuleKey(key, ampSelector, namingTokens);
+      dialect.checkPrelude?.(atRule);
+      if (!nestsHere || dialect.nestsAtRule?.(atRule) === false) {
         // Written around this block's selector at the top level, as the
         // flat output writes it.
         items.push({
           kind: "top-level",
-          wrappers: [key],
+          wrappers: [atRule],
           selector: ampSelector,
           style: value,
         });
         continue;
       }
-      const { header, definition } = dialect.atRuleHeader?.(key) ?? {
-        header: key,
+      const { header, definition } = dialect.atRuleHeader?.(atRule) ?? {
+        header: atRule,
       };
       // `&` is unchanged through an at-rule; a rule written at the top level
       // from inside it keeps the at-rule around it.
@@ -296,50 +311,74 @@ function blockPieces(
             ? definition === undefined
               ? piece
               : { kind: "block", text: `${inner}${definition}\n${piece.text}` }
-            : { ...piece, wrappers: [key, ...piece.wrappers] },
+            : { ...piece, wrappers: [atRule, ...piece.wrappers] },
         );
       }
       continue;
     }
     // Each selector of a list (`&.a--x, &.b--y`) nests and collapses on its
-    // own.
-    const members = listMembers(key).filter(
-      (part) => !isDroppedKey(part, ampSelector, readers),
-    );
+    // own, its naming tokens written as classes first.
+    const members = listMembers(key)
+      .map((written) => ({
+        written,
+        ...readNamingTokens(written, ampSelector, namingTokens),
+      }))
+      .filter(
+        (member) =>
+          member.absolute || !isDroppedKey(member.key, ampSelector, readers),
+      );
+    type Member = (typeof members)[number];
     // A class that is the node's own is written as a suffix of `&` where
     // its name continues the selector `&` denotes (`&--featured`), which a
-    // preprocessor resolves to the class alone.
-    const suffixOf = (part: string): string | undefined | "unspellable" => {
-      const single = singleClassOf(part, ampSelector, readers);
+    // preprocessor resolves to the class alone. So is a selector that
+    // stands by itself, such as a part's own rule (`&__title`).
+    const suffixOf = (member: Member): string | undefined | "unspellable" => {
+      if (member.absolute) {
+        return relativeForm(member.key, ampSelector) ?? "unspellable";
+      }
+      const single = singleClassOf(member.key, ampSelector, readers);
       if (single === undefined) {
         return undefined;
       }
       const resolved = `.${single.className}`;
       return resolved.startsWith(ampSelector) &&
         resolved.length > ampSelector.length
-        ? `&${resolved.slice(ampSelector.length)}${part.slice(`&.${single.written}`.length)}`
+        ? `&${resolved.slice(ampSelector.length)}${member.key.slice(`&.${single.written}`.length)}`
         : "unspellable";
     };
     // A list holding a selector the nesting cannot spell is written whole
     // at the top level, so it stays one rule, as in the flat output.
     const topLevel =
       !nestsHere ||
-      members.some((part) => suffixOf(part) === "unspellable") ||
+      members.some((member) => suffixOf(member) === "unspellable") ||
       (dialect.unspellable === "top-level" &&
         members.some(
-          (part) => suffixOf(part) !== undefined || SELECTOR_SUFFIX.test(part),
+          (member) =>
+            suffixOf(member) !== undefined || SELECTOR_SUFFIX.test(member.key),
         ))
         ? members
         : [];
-    const nestedMembers = members.filter((part) => !topLevel.includes(part));
+    // A token key holding `#{&}` that cannot nest as `&<rest>` would be
+    // written at the top level, where `#{&}` is empty: it is refused, as
+    // validation refuses it.
+    if (
+      hasNamingToken(key) &&
+      hasInterpolatedParent(key) &&
+      members.some((member) => suffixOf(member) === "unspellable")
+    ) {
+      throw new Error(interpolatedParentMessage(key));
+    }
+    const nestedMembers = members.filter(
+      (member) => !topLevel.includes(member),
+    );
     const nestedSelector = nestedMembers
-      .map((part) => {
-        const suffix = suffixOf(part);
+      .map((member) => {
+        const suffix = suffixOf(member);
         return suffix !== undefined
           ? suffix // &.card--featured → &--featured
-          : isSelfKey(part)
+          : isSelfKey(member.key)
             ? "&" // `:is(&)` too, so a class compounded inside still reads against the base
-            : nestedSelectorOf(part);
+            : nestedSelectorOf(member.key);
       })
       .join(", ");
     if (nestedSelector !== "") {
@@ -347,9 +386,10 @@ function blockPieces(
       // What `&` resolves to inside the child block: the child's own
       // resolved selector.
       const childAmp = resolveKey(
-        nestedMembers.join(", "),
+        nestedMembers.map((member) => member.written).join(", "),
         ampSelector,
         readers,
+        namingTokens,
       );
       items.push(
         ...blockPieces(
@@ -364,7 +404,12 @@ function blockPieces(
       );
     }
     if (topLevel.length > 0) {
-      const resolved = resolveKey(topLevel.join(", "), ampSelector, readers);
+      const resolved = resolveKey(
+        topLevel.map((member) => member.written).join(", "),
+        ampSelector,
+        readers,
+        namingTokens,
+      );
       if (resolved !== "") {
         items.push({
           kind: "top-level",
@@ -411,7 +456,7 @@ function blockPieces(
  * attaches to the parent (`:hover` → `&:hover`).
  */
 function nestedSelectorOf(key: string): string {
-  if (key.startsWith("@") || key.includes("&")) {
+  if (key.startsWith("@") || hasAmpersand(key)) {
     return key;
   }
   return `&${key}`;

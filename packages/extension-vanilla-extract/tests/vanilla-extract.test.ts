@@ -1426,6 +1426,64 @@ describe("the vanilla-extract language in process()", () => {
       ].join("\n");
       expect(cascadeWinners(reversed, flat)).not.toEqual(cascadeWinners(flat));
     });
+
+    it("writes a naming token as the export of the class it names", () => {
+      const tabs: Template = {
+        type: "component",
+        name: "Tabs",
+        props: { open: { type: "boolean" } },
+        children: [
+          {
+            type: "element",
+            tag: "div",
+            naming: { modifiers: ["solid"] },
+            variants: [{ condition: "open", state: "open" }],
+            attributes: {
+              style: {
+                display: "flex",
+                "&:--modifier(solid)": { gap: "0" },
+                "&:--state(open) > :--part(tab)": { color: "red" },
+                ":--part(tab)": { margin: "0" },
+              },
+            },
+            children: [
+              { type: "element", tag: "button", naming: { part: "tab" } },
+            ],
+          } as never,
+        ],
+      };
+      const file = process(tabs, {
+        extensions: [naming, stylesheetTarget(), vanillaExtract()],
+        styling: { placement: "separate-file" },
+      }).files.find(({ path }) => path === "Tabs.css.ts");
+      WRITTEN.push(file!.content);
+      expect(file!.content).toMatchInlineSnapshot(`
+        "import { globalStyle, style } from '@vanilla-extract/css';
+
+        export const Tabs = style({
+          display: 'flex',
+        });
+
+        export const TabsSolid = style({
+          gap: '0',
+        });
+
+        export const isOpen = style({});
+
+        export const TabsTab = style({
+          selectors: {
+            [\`:where(.\${Tabs}).\${isOpen} > &\`]: {
+              color: 'red',
+            },
+          },
+        });
+
+        globalStyle(\`.\${TabsTab}\`, {
+          margin: '0',
+        });
+        "
+      `);
+    });
   });
 
   it("is not supported by the html target", () => {

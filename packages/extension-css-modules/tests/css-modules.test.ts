@@ -10,7 +10,9 @@ import * as sass from "sass";
 import { describe, expect, it } from "vitest";
 
 import {
+  applyStylingExtensions,
   collectCss,
+  createNamingExtension,
   normalizeTemplate,
   planTargets,
   process as processTemplate,
@@ -935,5 +937,90 @@ describe("class scope warnings", () => {
     expect(result.warnings.map((warning) => warning.message)).toEqual(
       warningsOf(template, { classScope: "module" }),
     );
+  });
+});
+
+describe("naming tokens under the module scope", () => {
+  const naming = createNamingExtension(
+    {
+      key: "naming",
+      component: "component",
+      part: "part",
+      modifiers: "modifiers",
+      states: "states",
+    },
+    {
+      component: (name) => name,
+      part: (componentClass, part) => `${componentClass}-${part}`,
+      modifier: (baseClass, modifier) => `${baseClass}--${modifier}`,
+      state: (_baseClass, state) => `is-${state}`,
+      separators: { part: "-", modifier: "--" },
+    },
+  );
+  const tabs: Template = {
+    type: "component",
+    name: "Tabs",
+    props: { open: { type: "boolean" } },
+    children: [
+      {
+        type: "element",
+        tag: "div",
+        naming: { modifiers: ["solid"] },
+        variants: [{ condition: "open", state: "open" }],
+        attributes: {
+          style: {
+            display: "flex",
+            "&:--modifier(solid)": { gap: "0" },
+            "&:--state(open) > :--part(tab)": { color: "red" },
+            ":--part(tab)": { margin: "0" },
+          },
+        },
+        children: [{ type: "element", tag: "button", naming: { part: "tab" } }],
+      },
+    ],
+  };
+
+  const built = () => {
+    const { component } = applyStylingExtensions(
+      normalizeTemplate(tabs, "Tabs"),
+      [naming],
+    );
+    const resolved = stylingOf({ classScope: "module" });
+    const plan = planTargets(
+      component.children,
+      resolved.placement,
+      undefined,
+      component.selectorClasses,
+      component.name,
+    );
+    return { component, plan, resolved };
+  };
+
+  it("writes the tokens as classes in the module's stylesheet", () => {
+    const { component, plan, resolved } = built();
+    expect(collectCss(component, plan, resolved.placement, resolved)).toBe(
+      [
+        ".Tabs {\n  display: flex;\n}",
+        ".Tabs--solid {\n  gap: 0;\n}",
+        ":where(.Tabs).is-open > .Tabs-tab {\n  color: red;\n}",
+        ".Tabs-tab {\n  margin: 0;\n}",
+      ].join("\n\n"),
+    );
+  });
+
+  it("makes every class a token names one of the module's", () => {
+    const { component, plan, resolved } = built();
+    expect(
+      [...resolveClassScope(component, plan, resolved).scopedClasses].sort(),
+    ).toEqual(["Tabs", "Tabs--solid", "Tabs-tab", "is-open"]);
+  });
+
+  it("builds under the module scope", () => {
+    expect(() =>
+      process(tabs, {
+        extensions: [fakeTarget("one", { module: ["separate-file"] }), naming],
+        styling: { classScope: "module", placement: "separate-file" },
+      }),
+    ).not.toThrow();
   });
 });

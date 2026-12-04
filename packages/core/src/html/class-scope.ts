@@ -24,7 +24,11 @@ import { stylesheetOf } from "./styles";
 import { stylesheetToolsFor } from "./stylesheet-tools";
 import { planTargets, type TargetPlan } from "./targeting";
 import { CSS_WRITER } from "./writers/css";
-import { splitSelectorList } from "./writers/style-keys";
+import {
+  splitSelectorList,
+  hasAmpersand,
+  replaceAmpersands,
+} from "./writers/style-keys";
 import { stylesheetWriterFor } from "./writers/stylesheet-writer";
 
 /** The scope that leaves every class a page-global name. */
@@ -747,8 +751,8 @@ function resolveSelectors(prelude: string, parents: string[]): string[] {
     parents.length === 0
       ? [selector]
       : parents.map((parent) =>
-          selector.includes("&")
-            ? selector.replace(/&/g, parent)
+          hasAmpersand(selector)
+            ? replaceAmpersands(selector, parent)
             : `${parent} ${selector}`,
         ),
   );

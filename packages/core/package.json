@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/core",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Template engine core: processes data-defined component templates into HTML and CSS, and into React, Vue and Svelte through target extensions",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -38,7 +38,8 @@
   },
   "dependencies": {
     "@js-template-engine/extension-sass": "workspace:*",
-    "@js-template-engine/types": "workspace:^"
+    "@js-template-engine/types": "workspace:^",
+    "use-naming": "^2.2.0"
   },
   "peerDependencies": {
     "typescript": ">=5"

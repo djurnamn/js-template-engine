@@ -10,7 +10,7 @@ import {
 import type { Extension, Template } from "@js-template-engine/types";
 import selectorParser from "postcss-selector-parser";
 
-import type { StylesheetRule } from "./parse-stylesheet";
+import { lineSuffix, type StylesheetRule } from "./parse-stylesheet";
 
 /**
  * What a class of the stylesheet's styling is in the build's: the selector
@@ -628,7 +628,9 @@ export function describeStyling(extensions: readonly Extension[]): string {
  * @returns `'.card' in @media (width > 40rem) (line 3)`.
  */
 export function describeRule(rule: StylesheetRule): string {
-  const where = rule.line === undefined ? "" : ` (line ${rule.line})`;
+  const where = lineSuffix(
+    rule.line === undefined ? undefined : { line: rule.line, file: rule.file },
+  );
   return rule.atRules.length === 0
     ? `'${rule.selector}'${where}`
     : `'${rule.selector}' in ${rule.atRules.join(" ")}${where}`;

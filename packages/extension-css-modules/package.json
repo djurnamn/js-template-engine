@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-css-modules",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "CSS Modules extension for the JS Template Engine: names each component stylesheet <Name>.module.<extension> and reads the classes it defines from its exported names",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

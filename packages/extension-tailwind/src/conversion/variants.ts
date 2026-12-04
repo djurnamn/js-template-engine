@@ -1,5 +1,6 @@
 import { BREAKPOINTS, CONTAINER_SCALE } from "./default-theme";
 import { decodeArbitraryValue, splitModifier } from "./parse";
+import type { ThemeUtilities } from "./theme-tokens";
 
 /**
  * Why a candidate cannot convert, where the conversion can tell: a name it
@@ -31,6 +32,12 @@ export interface VariantOptions {
    * variants {@link ownSelectorVariantKey} reads.
    */
   readBack?: boolean;
+  /**
+   * The theme whose variables style conversion writes as their named
+   * utilities (`var(--color-primary)` as `bg-primary`), in place of the
+   * default theme alone; read back with {@link readBack}.
+   */
+  themeUtilities?: ThemeUtilities;
 }
 
 /**

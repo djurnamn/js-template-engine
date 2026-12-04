@@ -41,7 +41,7 @@ js-template-engine render src/components --target svelte --output-directory dist
 | `--styling <names>` | - | comma-separated styling extensions (`bem`, `suit`, `tailwind`), applied in order |
 | `-o, --output-directory <path>` | `./output` | directory generated files are written to |
 | `-n, --component-name <name>` | filename | component name for templates that declare none |
-| `--stylesheet-placement <placement>` | `in-file` | where the styles go: `inline` style attributes, `in-file` in the component, or `separate-file` in a stylesheet of their own |
+| `--stylesheet-placement <placement>` | `in-file` | where the styles go: `inline` style attributes, `in-file` in the component, or `separate-file` in a stylesheet of their own. The default is `in-file` for every target; a scaffold-ui-kit kit's defaults differ by target (React and html `separate-file`) |
 | `--styling-language <language>` | `css` | `css`, or `scss` or `less` for nested output in a `.scss` or `.less` file; the react and html targets require `--stylesheet-placement separate-file` under either. `vanilla-extract` passes the vanilla-extract extension, which writes a `<Name>.css.ts` module with an exported `style()` per class that the component imports and reads its classes from: React, Vue and Svelte only, with `--stylesheet-placement separate-file`; `--styling-class-scope module`, `--styling-nesting native` and `--stylesheet-link none` are errors beside it |
 | `--styling-nesting <nesting>` | `flat` | how `--styling-language css` writes nested styles: `flat` rules, or `native` CSS nesting, which a browser reads with no compile step; `native` beside another language is an error |
 | `--styling-class-scope <scope>` | `global` | whether the stylesheet's classes are `global` names or local to a CSS Modules stylesheet: `module` writes `<Name>.module.css` (or `.module.scss`, `.module.less`) and reads each class the stylesheet defines from it. React and Svelte need `--stylesheet-placement separate-file`, Vue takes `in-file` too; the html target, `inline` and `--stylesheet-link none` are errors beside it |
@@ -58,14 +58,15 @@ js-template-engine render src/components --target svelte --output-directory dist
 | `--bem-mode <mode>` | `literal` | `literal` emits BEM class strings; `runtime` emits `use-bem` `bem(...)` calls for the react, vue and svelte targets (the html target keeps the literal classes) |
 | `--bem-import-source <package>` | `use-bem` | package the `use-bem` helper is imported from under `--bem-mode runtime` |
 | `--naming-namespace <word>` | - | word the naming conventions (`bem`, `suit`) put in front of every component's name: `djui` gives `djui-button` under BEM and `djui-Button` under SUIT CSS |
-| `--naming-root <root>` | `named-components` | when a naming convention names a component's root element without a name of its own: `named-components` in a component where some element has a `naming` object, `always` in every component; a root that refers to another component is never named this way |
+| `--naming-root <root>` | `named-components` | when a naming convention names a component's root element without a name of its own: `named-components` in a component where some element has a `naming` object (or, in a component with none, where one of the root's variant arms has a `modifier`, a `state` or a `style`), `always` in every component; a root that refers to another component is never named this way |
 | `--tailwind-output <output>` | `classes` | `classes` passes utilities through for Tailwind's build; `styles` converts them into the generated CSS; `apply` writes them as `@apply` statements in the rules of the component's own classes, for a Tailwind build of the stylesheet to resolve |
 | `--tailwind-reference <specifier>` | `tailwindcss` | with `--tailwind-output apply` or `--tailwind-unconvertible apply`, the stylesheet the `@apply` statements resolve against, written as `@reference` at the end of the component's stylesheet: a package, or a path as the stylesheet reads it (`../app.css`) |
 | `--no-tailwind-reference` | - | write no `@reference`, for stylesheets a project imports into its Tailwind entry stylesheet |
 | `--tailwind-unconvertible <fallback>` | `error` | with `--tailwind-output styles`, what happens to a utility that cannot be converted: `error` fails the render, `keep-class` leaves it a class, `apply` writes it as an `@apply` statement; each one taken is listed in a warning |
 | `--tailwind-dark-selector <selector>` | - | with `--tailwind-output styles`, the selector `dark:` utilities follow instead of `prefers-color-scheme` (`':root[data-mode="dark"] &'`, `'.dark'`) |
-| `--tailwind-compiler` | off | with `--tailwind-output styles`, convert utilities through the installed `tailwindcss` (version 4) in place of the built-in table |
-| `--tailwind-theme <path>` | - | with `--tailwind-output styles`, the theme stylesheet the installed `tailwindcss` compiles utilities against (`@theme` tokens, `@custom-variant`, `@utility`); turns `--tailwind-compiler` on |
+| `--tailwind-compiler` | off | with `--tailwind-output styles`, convert utilities through the installed `tailwindcss` (version 4) in place of the built-in table; with `--tailwind-convert-styles`, check a style's default theme variables against the theme before writing them as their utilities |
+| `--tailwind-theme <path>` | - | with `--tailwind-output styles`, the theme stylesheet the installed `tailwindcss` compiles utilities against (`@theme` tokens, `@custom-variant`, `@utility`), and with `--tailwind-convert-styles` the theme whose variables become their tokens' utilities (`var(--color-primary)` as `bg-primary`) under `--tailwind-theme-shared`; turns `--tailwind-compiler` on |
+| `--tailwind-theme-shared` | off | with `--tailwind-convert-styles` and `--tailwind-theme`, says the theme stylesheet reaches the Tailwind build of the output, so its variables become their tokens' utilities; without it they stay arbitrary values (`bg-[var(--color-primary)]`), since a build that does not load the theme generates no rule for `bg-primary` |
 | `--tailwind-preflight-reset` | off | with `--tailwind-output styles` and `--tailwind-compiler` or `--tailwind-theme`, give every element of a converted component the part of Tailwind's preflight that applies to it, in the `base.reset` cascade layer, so the page needs no reset |
 | `--tailwind-plain-composition` | off | with `--tailwind-compiler` or `--tailwind-theme`, write shadows, rings, transforms, filters and gradients as plain declarations where the utilities composing them sit in one rule of a node |
 | `--tailwind-class-source` | off | with `--tailwind-compiler` or `--tailwind-theme`, read the utilities written in a node's `class` and in the classes of its `conditionalAttributes` entries as if they were written in `extensions.tailwind.classes`; works under every `--tailwind-output` |
@@ -85,9 +86,12 @@ refer to its variables (`var(--color-primary)`), so the command also writes
 and base rules as plain CSS, with the theme variables the rendered
 templates use. A page loads it once beside the rendered files. Both flags
 are an error without `--styling tailwind --tailwind-output styles`, unless
-`--tailwind-class-source` is set: it asks the compiler which classes are
-utilities under every output, and writes no theme file where nothing is
-converted. With `--tailwind-preflight-reset` the theme file also holds
+`--tailwind-convert-styles` or `--tailwind-class-source` is set: the first
+reads the theme's variables (as their tokens' utilities with
+`--tailwind-theme-shared`),
+the second asks the compiler which classes are utilities, both under every
+output, and no theme file is written where no utility is converted to
+CSS. With `--tailwind-preflight-reset` the theme file also holds
 preflight's rules for the page itself, `html` and `body`, and each
 rendered stylesheet resets its own elements; the flag takes
 `--tailwind-output styles` and is an error under another output. The
@@ -111,7 +115,10 @@ js-template-engine render button.ts --target react --styling bem,tailwind \
 its own. Each rule is attached to the node its selector names, by a class
 the node has: a literal class, or one `--styling bem` writes for its
 `naming`. The other styling flags then apply as they do to styles written
-in the template.
+in the template. An SCSS or Less stylesheet is compiled first, except
+that under `--styling-language scss` an SCSS one is read as SCSS, so the
+SCSS written keeps its `@include`s, `@use` lines and variables (see the
+[styling guide](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#a-stylesheet-beside-the-template)).
 
 ```bash
 js-template-engine render card.json --styling bem --stylesheet card.styles.scss --target vue

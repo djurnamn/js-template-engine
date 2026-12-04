@@ -4,6 +4,7 @@ import type {
   ComponentExtensionOverrides,
   DeclaredId,
   ElementNode,
+  NamingTokenResolver,
   NestedStyleObject,
   PropDefinition,
   RestDefinition,
@@ -270,6 +271,19 @@ export interface NormalizedComponent {
     ElementNode,
     readonly SelfCompoundClassReader[]
   >;
+  /**
+   * Per element, what writes the naming tokens in its style keys
+   * (`:--part()`, `:--modifier()`, `:--state()`) as the classes of the
+   * build's naming convention. Present once styling extensions have been
+   * applied in a build with one naming extension; an element absent from
+   * the map has its tokens written as they stand.
+   */
+  namingTokens?: ReadonlyMap<ElementNode, NamingTokenResolver>;
+  /**
+   * What writes the naming tokens of the component-level style, from the
+   * component's own class. Present where {@link namingTokens} is.
+   */
+  componentNamingTokens?: NamingTokenResolver;
   /**
    * @deprecated The vocabularies styling extensions declare through
    * `collapseVocabulary`, for names joined by separators;

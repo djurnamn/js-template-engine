@@ -79,7 +79,11 @@ utility in `class`, `conditionalAttributes` or a class expression gets the
 same warning; with a compiler the check knows the theme, so `bg-primary`
 there is warned about too. [`classSource`](#utilities-written-in-class) reads
 the utilities written in `class` and in `conditionalAttributes` as well. A
-`compiler` is ignored under `output: 'classes'`, except by `classSource`.
+`compiler` is ignored under `output: 'classes'`, except by `classSource`
+and by `convertStyles`, which checks a style's theme variables against the
+theme and, with `themeShared`, writes the kit's as their tokens' utilities
+(see
+[Theme variables](converting-css-to-utilities.md#theme-variables)).
 
 ## What converts differently
 

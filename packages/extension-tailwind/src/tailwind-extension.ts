@@ -44,13 +44,16 @@ import {
   type StyleDeclaration,
   type StyleSplit,
 } from "./conversion/fallbacks";
+import { holdsNamingToken, selectorMessage } from "./conversion/from-styles";
 import { splitCandidate } from "./conversion/parse";
 import { plausibleProperties } from "./conversion/unsupported-utilities";
 import { registeredPropertyRules } from "./conversion/registered-properties";
+import { themeUtilitiesOf } from "./conversion/theme-tokens";
 import {
   darkSelectorKey,
   isDarkSelector,
   isGroupMarker,
+  type VariantOptions,
 } from "./conversion/variants";
 
 /** Options for the Tailwind styling extension. */
@@ -149,8 +152,13 @@ export interface TailwindOptions {
    * When `true`, the inverse of `output: 'styles'`: each element's authored
    * `style` object is converted into Tailwind utility classes - resolved
    * against the same bundled v4 default theme - and no longer emits as CSS.
-   * Off-scale values become arbitrary values (`p-[3px]`); properties with no
-   * utility family become arbitrary properties (`[mask-type:luminance]`).
+   * A value that is a theme variable becomes the variable's utility where
+   * that utility declares exactly the declaration
+   * (`var(--color-zinc-900)` as `bg-zinc-900`); with a `compiler` and
+   * `themeShared`, the variables of the kit's theme do too
+   * (`var(--color-primary)` as `bg-primary`). Off-scale values become arbitrary values (`p-[3px]`);
+   * properties with no utility family become arbitrary properties
+   * (`[mask-type:luminance]`).
    * Per-property `$expression` values cannot become static utilities and
    * stay on the element's `style`. Defaults to `false`, leaving authored
    * styles untouched. Independent of `output`, except that it cannot be
@@ -173,10 +181,25 @@ export interface TailwindOptions {
    * (`[&>svg]:size-4`) and composed utilities (`space-x-2`, `transition`)
    * included, and the rules come out in the order of Tailwind's stylesheet,
    * inside one rule too. A `darkSelector` goes to `loadTailwindCompiler`;
-   * given here as well, it must be the same one. Ignored under
+   * given here as well, it must be the same one. Under every output,
+   * `convertStyles` reads the theme from it: a default variable converts
+   * only while the theme leaves its utility declaring it, and with
+   * `themeShared` a style's `var(--color-primary)` becomes `bg-primary`.
+   * Otherwise ignored under
    * `output: 'classes'`, except by `classSource`.
    */
   compiler?: TailwindCompiler;
+  /**
+   * Under `convertStyles` with a `compiler`, whether the compiler's theme
+   * stylesheet reaches the Tailwind build that generates the converted
+   * classes, as a stylesheet the consumer's entry imports. Only then does
+   * a variable of that theme convert to its token's utility
+   * (`var(--color-primary)` as `bg-primary`): a build that does not load
+   * the theme generates no rule for it. Defaults to `false`, which converts
+   * the variables of Tailwind's default theme alone and leaves the theme's
+   * own an arbitrary value (`bg-[var(--color-primary)]`).
+   */
+  themeShared?: boolean;
   /**
    * Under `output: 'classes'`, a function the React, Vue and Svelte output
    * passes a node's utilities through, so a later class replaces an earlier
@@ -453,6 +476,21 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       `tailwind({ compiler, darkSelector }) takes the darkSelector the compiler was loaded with; pass darkSelector: ${JSON.stringify(darkSelector)} to loadTailwindCompiler, which received ${JSON.stringify(compiler.darkSelector)}`,
     );
   }
+  // The theme whose variables a converted style writes as their named
+  // utilities: the compiler's, under any output, else the default theme.
+  const themeCompiler = convertStyles ? options.compiler : undefined;
+  const themeUtilities =
+    typeof themeCompiler?.themeUtility === "function"
+      ? themeUtilitiesOf((property, value) =>
+          themeCompiler.themeUtility?.(property, value, {
+            kitTheme: options.themeShared === true,
+          }),
+        )
+      : undefined;
+  const styleOptions = {
+    darkSelector,
+    ...(themeUtilities === undefined ? {} : { themeUtilities }),
+  };
   // The rules each style object converted through the compiler relies on.
   const compiledRules = new WeakMap<NestedStyleObject, readonly string[]>();
   // The contributed style objects that hold an `@apply` statement.
@@ -602,14 +640,62 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       return source === undefined ? undefined : fallbackStyle(source, context);
     },
     convertStyleToClasses(element: ElementNode, context: StylingContext) {
-      if (!convertStyles) {
-        return undefined;
-      }
       const report = (message: string): void =>
         context.error === undefined
           ? context.fail(message)
           : context.error(message);
       const arms = context.variantArms ?? [];
+      // A naming token is written as a class by a naming extension. In a
+      // build without one, a token left in a style would reach the
+      // stylesheet as it stands.
+      const writesNamingTokens =
+        Object.keys(context.namingScope?.keyMaps ?? {}).length > 0;
+      const conditionalStyles = (element.conditionalAttributes ?? []).map(
+        (conditional) => conditional.attributes.style,
+      );
+      if (!convertStyles) {
+        if (!writesNamingTokens) {
+          for (const { key } of namingTokenKeysOf([
+            element.attributes?.style,
+            ...arms.map((arm) => arm.style),
+            ...conditionalStyles,
+          ])) {
+            report(
+              `The style selector '${key}' holds a naming token, and the build has no naming extension to write it as a class; add a naming extension, or write the class itself`,
+            );
+          }
+        }
+        return undefined;
+      }
+      const reportUnwrittenTokens = (styles: readonly unknown[]): void => {
+        if (writesNamingTokens) {
+          return;
+        }
+        for (const { key, keyPath } of namingTokenKeysOf(styles)) {
+          report(selectorMessage(key, keyPath));
+        }
+      };
+      reportUnwrittenTokens(conditionalStyles);
+      const staticNames = (kind: "modifier" | "state"): readonly unknown[] => {
+        const naming = element.naming as Record<string, unknown> | undefined;
+        const names =
+          typeof naming === "object" && naming !== null
+            ? naming[`${kind}s`]
+            : undefined;
+        return Array.isArray(names) ? names : [];
+      };
+      const nameConditions = (
+        kind: "modifier" | "state",
+        name: string,
+      ): "always" | readonly string[] | undefined => {
+        if (staticNames(kind).includes(name)) {
+          return "always";
+        }
+        const conditions = arms
+          .filter((arm) => arm[kind] === name)
+          .map((arm) => arm.condition);
+        return conditions.length === 0 ? undefined : conditions;
+      };
       const classConditions = (className: string) =>
         context.classConditions?.(className);
       const writtenAsSingleClass = (className: string): boolean =>
@@ -635,8 +721,9 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
             arms,
             classConditions,
             writtenAsSingleClass,
+            nameConditions,
             utilities: authoredUtilities,
-            darkSelector,
+            options: styleOptions,
             report,
             kept: (entries) => {
               if (context.build === undefined) {
@@ -655,6 +742,7 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
         arms: kept === undefined ? arms : kept.arms,
         classConditions,
         writtenAsSingleClass,
+        nameConditions,
         ...(authoredUtilities === undefined
           ? {}
           : { utilities: authoredUtilities }),
@@ -674,10 +762,17 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
         closedPropValues: (name) => context.closedPropValues?.(name),
         fail: (message) => context.fail(message),
         report,
-        options: { darkSelector },
+        options: styleOptions,
       });
       const conversion =
         kept === undefined ? converted : kept.restore(converted);
+      reportUnwrittenTokens([
+        conversion.remainingStyle,
+        ...conversion.variants.map(
+          (variant) =>
+            (variant as { remainingStyle?: NestedStyleObject }).remainingStyle,
+        ),
+      ]);
       // A style with nothing to lift - none, or a pure whole-object
       // expression - is left as it is.
       if (
@@ -1852,10 +1947,14 @@ function keepUnconvertedStyles(input: {
   arms: readonly VariantArm[];
   classConditions(className: string): "always" | readonly string[] | undefined;
   writtenAsSingleClass(className: string): boolean;
+  nameConditions(
+    kind: "modifier" | "state",
+    name: string,
+  ): "always" | readonly string[] | undefined;
   utilities:
     | { node: readonly string[]; arm(arm: VariantArm): readonly string[] }
     | undefined;
-  darkSelector: string | undefined;
+  options: VariantOptions;
   report(message: string): void;
   kept(entries: readonly KeptStyleEntry[]): void;
 }): {
@@ -1871,9 +1970,12 @@ function keepUnconvertedStyles(input: {
     }>;
   };
 } {
-  const options = { darkSelector: input.darkSelector };
+  const options = input.options;
   const failureWith =
-    (classConditions: typeof input.classConditions) =>
+    (
+      classConditions: typeof input.classConditions,
+      nameConditions: typeof input.nameConditions,
+    ) =>
     (probe: NestedStyleObject): string | undefined => {
       const reported: string[] = [];
       try {
@@ -1882,6 +1984,7 @@ function keepUnconvertedStyles(input: {
           arms: [],
           classConditions,
           writtenAsSingleClass: input.writtenAsSingleClass,
+          nameConditions,
           fail: (message) => {
             throw new StyleProbeFailure(message);
           },
@@ -1899,7 +2002,10 @@ function keepUnconvertedStyles(input: {
   const node: StyleSplit =
     input.style === undefined
       ? { convertible: undefined, kept: undefined, entries: [] }
-      : splitUnconvertedStyle(input.style, failureWith(input.classConditions));
+      : splitUnconvertedStyle(
+          input.style,
+          failureWith(input.classConditions, input.nameConditions),
+        );
   const armSplits = new Map<
     VariantArm,
     { original: VariantArm; split: StyleSplit }
@@ -1910,7 +2016,10 @@ function keepUnconvertedStyles(input: {
     }
     const split = splitUnconvertedStyle(
       arm.style,
-      failureWith(() => undefined),
+      failureWith(
+        () => undefined,
+        () => undefined,
+      ),
     );
     if (split.kept === undefined) {
       return arm;
@@ -2028,6 +2137,29 @@ function keepUnconvertedStyles(input: {
       };
     },
   };
+}
+
+/**
+ * The keys of styles that hold a naming token, at any depth, each with the
+ * keys it is nested under.
+ */
+function namingTokenKeysOf(
+  styles: readonly unknown[],
+): Array<{ key: string; keyPath: readonly string[] }> {
+  const found: Array<{ key: string; keyPath: readonly string[] }> = [];
+  const walk = (style: unknown, keyPath: readonly string[]): void => {
+    if (typeof style !== "object" || style === null || Array.isArray(style)) {
+      return;
+    }
+    for (const [key, value] of Object.entries(style)) {
+      if (holdsNamingToken(key)) {
+        found.push({ key, keyPath });
+      }
+      walk(value, [...keyPath, key]);
+    }
+  };
+  styles.forEach((style) => walk(style, []));
+  return found;
 }
 
 /**

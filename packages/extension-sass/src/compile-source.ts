@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url";
+
 import type * as sass from "sass";
 
 /** A Sass source to compile to CSS. */
@@ -10,6 +12,11 @@ export interface SassSource {
   filePath?: string;
   /** The absolute directories `@use`, `@forward` and `@import` resolve against. */
   loadPaths: string[];
+  /**
+   * Whether the CSS ends with an inline source map, so a position in it can
+   * be read back as a line of the source.
+   */
+  sourceMap?: boolean;
 }
 
 /** What {@link sassSourceCompilers} reads. */
@@ -42,7 +49,7 @@ export function sassSourceCompilers(
   const compile = (source: SassSource): string => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const compiler = require("sass") as typeof sass;
-    return compiler.compileString(source.text, {
+    const result = compiler.compileString(source.text, {
       syntax: source.language === "sass" ? "indented" : "scss",
       loadPaths: source.loadPaths,
       ...(options.importers === undefined
@@ -53,8 +60,16 @@ export function sassSourceCompilers(
       style: "expanded",
       ...(source.filePath === undefined
         ? {}
-        : { url: new URL(`file://${encodeURI(source.filePath)}`) }),
-    }).css;
+        : { url: pathToFileURL(source.filePath) }),
+      ...(source.sourceMap === true ? { sourceMap: true } : {}),
+    });
+    if (source.sourceMap !== true || result.sourceMap === undefined) {
+      return result.css;
+    }
+    const map = Buffer.from(JSON.stringify(result.sourceMap)).toString(
+      "base64",
+    );
+    return `${result.css}\n/*# sourceMappingURL=data:application/json;base64,${map} */`;
   };
   return { scss: compile, sass: compile };
 }

@@ -7,6 +7,12 @@ import type { NestedStyleObject } from "@js-template-engine/types";
 import { appendInOrder } from "../conversion/convert";
 import { darkSelectorKey, isDarkSelector } from "../conversion/variants";
 import {
+  compiledThemeUtility,
+  normalizeVariableReferences,
+  type CompiledTheme,
+  type ThemeVariable,
+} from "../conversion/theme-tokens";
+import {
   COMPILED_MERGE,
   readCandidateStyles,
   type CandidateStyles,
@@ -24,6 +30,7 @@ import {
   loadInstalledTailwind,
   RESET_PREFLIGHT_IMPORT,
   withoutUtilitiesDirective,
+  type TailwindAstNode,
 } from "./tailwind-module";
 
 /** Options for {@link loadTailwindCompiler}. */
@@ -121,6 +128,30 @@ export interface TailwindCompiler {
    *   rules the component's stylesheet needs beside the style.
    */
   convertUtilities(classes: readonly string[]): CompiledUtilities;
+  /**
+   * The named utility of a theme variable for one declaration, as a
+   * Tailwind build that loads the theme stylesheet generates it, when that
+   * utility declares exactly the declaration: `bg-primary` for
+   * `background-color: var(--color-primary)` where the theme declares
+   * `--color-primary`, and for `background-color: var(--primary)` where it
+   * declares `--color-primary: var(--primary)` with `@theme inline`. A
+   * variable of Tailwind's default theme resolves while the theme leaves
+   * it in place (`bg-zinc-900` for `var(--color-zinc-900)`). `tailwind({
+   * convertStyles })` writes a declaration as this utility.
+   *
+   * @param property - The property, kebab-case.
+   * @param value - The value.
+   * @param options - `kitTheme: true` resolves the variables the kit's
+   *   theme declares too, for a build that loads the theme stylesheet
+   *   wherever the utilities are used; `false` by default, which resolves
+   *   the default theme's alone, still checked against the kit's theme.
+   * @returns The utility, without variants, or `undefined` for none.
+   */
+  themeUtility?(
+    property: string,
+    value: string,
+    options?: { kitTheme?: boolean },
+  ): string | undefined;
   /**
    * Whether a class is a utility of the installed Tailwind or the theme.
    *
@@ -294,6 +325,32 @@ export async function loadTailwindCompiler(
     return compiled.get(candidate);
   };
 
+  // The theme's variables, for the named utilities of their declarations.
+  const variables = new Map<string, ThemeVariable>();
+  const inlineVariables = new Map<string, string[]>();
+  for (const [
+    name,
+    { value, options: flags },
+  ] of designSystem.theme.entries?.() ?? []) {
+    const variable = {
+      value,
+      inline: (flags & THEME_INLINE) !== 0,
+      fromDefaultTheme: (flags & THEME_DEFAULT) !== 0,
+    };
+    variables.set(name, variable);
+    if (variable.inline && !variable.fromDefaultTheme) {
+      const key = normalizeVariableReferences(value);
+      inlineVariables.set(key, [...(inlineVariables.get(key) ?? []), name]);
+    }
+  }
+  const compiledTheme: CompiledTheme = {
+    variable: (name) => variables.get(name),
+    inlineVariables: (value) => inlineVariables.get(value) ?? [],
+    declarations: (candidate) =>
+      plainDeclarations(designSystem.candidatesToAst([candidate])[0] ?? []),
+  };
+  const themeUtilities = new Map<string, string | undefined>();
+
   // An animation a declaration names itself brings its keyframes into the
   // component's stylesheet. One named through a theme variable keeps its
   // keyframes in the theme stylesheet, beside the variable.
@@ -368,6 +425,22 @@ export async function loadTailwindCompiler(
         rules: [...rules],
       };
     },
+    themeUtility(property, value, options) {
+      const kitTheme = options?.kitTheme === true;
+      const key = `${property}\u0000${value}\u0000${kitTheme}`;
+      if (!themeUtilities.has(key)) {
+        themeUtilities.set(
+          key,
+          compiledThemeUtility(
+            property,
+            normalizeVariableReferences(value),
+            compiledTheme,
+            kitTheme,
+          ),
+        );
+      }
+      return themeUtilities.get(key);
+    },
     recognizes(candidate) {
       return (
         designSystem.getClassOrder([candidate])[0]?.[1] !== null &&
@@ -432,6 +505,63 @@ export async function loadTailwindCompiler(
       return `${(preflight === undefined ? kept : leadingWithResetLayer(kept)).join("\n")}\n`;
     },
   };
+}
+
+/** The option bits of a theme variable: written inline, and from a default theme. */
+const THEME_INLINE = 1;
+const THEME_DEFAULT = 4;
+
+/**
+ * The declarations of a utility that compiles to one rule of plain
+ * declarations on its own class, with nothing important and no rule
+ * beside it but `@property`; a `--tw-*` property repeating the value of a
+ * declaration beside it is left out (`font-bold` sets `--tw-font-weight`
+ * too). `undefined` for any other utility, and for one with a custom
+ * property left.
+ */
+function plainDeclarations(
+  nodes: readonly TailwindAstNode[],
+): Array<[string, string]> | undefined {
+  const rules = nodes.filter((node) => node.kind === "rule");
+  if (
+    rules.length !== 1 ||
+    nodes.some(
+      (node) =>
+        node.kind !== "rule" &&
+        !(node.kind === "at-rule" && node.name === "@property"),
+    ) ||
+    /[\s:>+~[]/.test((rules[0].selector ?? "").replace(/\\./g, ""))
+  ) {
+    return undefined;
+  }
+  const declarations = rules[0].nodes ?? [];
+  if (
+    declarations.some(
+      (node) =>
+        node.kind !== "declaration" ||
+        node.important === true ||
+        node.property === undefined ||
+        node.value === undefined,
+    )
+  ) {
+    return undefined;
+  }
+  const kept = declarations.filter(
+    (node) =>
+      !(
+        node.property?.startsWith("--tw-") === true &&
+        declarations.some(
+          (other) =>
+            other !== node &&
+            other.property?.startsWith("--") === false &&
+            other.value === node.value,
+        )
+      ),
+  );
+  if (kept.some((node) => (node.property as string).startsWith("--"))) {
+    return undefined;
+  }
+  return kept.map((node) => [node.property as string, node.value as string]);
 }
 
 /**

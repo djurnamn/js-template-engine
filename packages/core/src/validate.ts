@@ -75,6 +75,7 @@ import {
   reservedBindingOf,
   resolveReservedNames,
 } from "./reserved-names";
+import { namingTokenViolations } from "./naming-token-rules";
 import { normalizeExposes, normalizeNamedSlots } from "./slots";
 import {
   TemplateError,
@@ -143,6 +144,15 @@ export interface ValidationOptions {
    * read; their override blocks and checks are not.
    */
   reserveNamesOf?: readonly Extension[];
+  /**
+   * Whether `extensions` is everything the template is built with, its
+   * styling extensions included, as `process()` passes them. What only a
+   * whole build can tell is checked then: a naming token in a style key
+   * (`:--part()`, `:--modifier()`, `:--state()`) that no extension of the
+   * build writes as a class is an error. Without it, such a token is
+   * checked against the names the template declares.
+   */
+  wholeBuild?: boolean;
 }
 
 /** The template a validation run checks, with the build's extensions. */
@@ -252,9 +262,10 @@ function collect(check: () => void): void {
  * a string, each prop definition an object with a string `type`, each
  * component extension override of the shared override shape, each
  * `imports` entry parsing as a TypeScript module, a prop's
- * `documentedDefault` a string never set beside its `default`, and each
+ * `documentedDefault` a string never set beside its `default`, each
  * two-way prop's `bindable` object well formed, naming props of the right
- * kind and names no prop, slot, binding or script takes.
+ * kind and names no prop, slot, binding or script takes, and each naming
+ * token of a style key naming a part, modifier or state that exists.
  *
  * The names a target's output declares itself are reserved only when that
  * target's extension is given in `options.extensions`, so a template is
@@ -309,6 +320,20 @@ export function validateTemplate(
       validateExtensionOverrides(template, scope.extensions);
     } catch (error) {
       // As above: an extension's walk of a malformed template adds nothing.
+      if (errors.length === 0) {
+        throw error;
+      }
+    }
+    try {
+      errors.push(
+        ...namingTokenViolations(
+          template,
+          scope.extensions,
+          options.wholeBuild === true,
+        ),
+      );
+    } catch (error) {
+      // As above: the tokens of a malformed template are not read.
       if (errors.length === 0) {
         throw error;
       }
@@ -3483,6 +3508,7 @@ function validateElement(
   }
 
   validateReservedExtensionKeys(node.extensions, path);
+  validateOverrideAttributeValues(node.extensions, path);
   validateNaming(node.naming, `${path}.naming`);
 
   if (isPassthroughRouting(node.passthrough)) {
@@ -4052,8 +4078,10 @@ function validateFragmentOverrides(node: FragmentNode, path: string): void {
 
 /**
  * Validates an element's `naming`: `false`, or an object taking
- * `component`, `part`, `modifiers` and `states`, the first two non-empty
- * strings and the last two lists of non-empty strings. A value of any
+ * `component`, `part`, `modifiers`, `states` and `setElsewhere`, the first
+ * two non-empty strings, the next two lists of non-empty strings, and the
+ * last the same lists with `parts`, which only a node that is the component
+ * itself takes. A value of any
  * other kind is reported with the node's shape.
  */
 function validateNaming(naming: unknown, path: string): void {
@@ -4080,14 +4108,78 @@ function validateNaming(naming: unknown, path: string): void {
       });
     }
   }
+  validateNameLists(naming, path, (key) => `a naming's '${key}'`);
+  const listed = naming.setElsewhere;
+  if (
+    !isRecord(listed) ||
+    recordShape(listed, "namesSetElsewhere", `${path}.setElsewhere`).malformed
+  ) {
+    return;
+  }
+  validateNameLists(
+    listed,
+    `${path}.setElsewhere`,
+    (key) => `a naming's 'setElsewhere.${key}'`,
+  );
+  if (listed.parts === undefined || !isRecord(listed.parts)) {
+    return;
+  }
+  if (typeof naming.part === "string") {
+    collect(() => {
+      throw new TemplateError(
+        `A naming's 'setElsewhere.parts' lists parts of the component, so it belongs on a node that is the component itself, not on the part '${naming.part}'; move it to the component's node`,
+        `${path}.setElsewhere.parts`,
+      );
+    });
+    return;
+  }
+  for (const [part, names] of Object.entries(listed.parts)) {
+    const partPath = `${path}.setElsewhere.parts['${part}']`;
+    if (part.trim() === "") {
+      collect(() => {
+        throw new TemplateError(
+          "A part listed in a naming's 'setElsewhere.parts' must have a non-empty name",
+          partPath,
+        );
+      });
+    }
+    if (
+      isRecord(names) &&
+      !recordShape(names, "partSetElsewhere", partPath).malformed
+    ) {
+      validateNameLists(
+        names,
+        partPath,
+        (key) => `a naming's 'setElsewhere.parts['${part}'].${key}'`,
+      );
+    } else if (!isRecord(names)) {
+      collect(() => {
+        throw new TemplateError(
+          `A part listed in a naming's 'setElsewhere.parts' takes an object of its modifiers and states, {} for none; got ${describeValue(names)}`,
+          partPath,
+        );
+      });
+    }
+  }
+}
+
+/**
+ * Validates the `modifiers` and `states` lists of a naming object: each
+ * entry a non-empty string.
+ */
+function validateNameLists(
+  names: Record<string, unknown>,
+  path: string,
+  describeList: (key: string) => string,
+): void {
   for (const key of ["modifiers", "states"] as const) {
-    const parts = naming[key];
-    if (!Array.isArray(parts)) continue;
-    parts.forEach((part: unknown, index) => {
-      if (typeof part !== "string" || part.trim() === "") {
+    const entries = names[key];
+    if (!Array.isArray(entries)) continue;
+    entries.forEach((entry: unknown, index) => {
+      if (typeof entry !== "string" || entry.trim() === "") {
         collect(() => {
           throw new TemplateError(
-            `Each entry of a naming's '${key}' must be a non-empty string; got ${describeValue(part)}`,
+            `Each entry of ${describeList(key)} must be a non-empty string; got ${describeValue(entry)}`,
             `${path}.${key}[${index}]`,
           );
         });
@@ -4524,9 +4616,106 @@ function validateAttributes(
         validateSpread(value, `${path}.$spread`, rules);
       } else if (isExpressionBinding(value)) {
         validateExpression(value.$expression, `${path}.${name}`);
+      } else {
+        refuseObjectValue(name, value, `${path}.${name}`);
       }
     });
   }
+}
+
+/**
+ * Refuses an attribute value that would render as `[object Object]`: an
+ * object other than an expression binding, or an array holding any object.
+ * Only `class` and `$spread` take bindings as array entries, and they pass
+ * `bindingEntries`. `null` (an override's removal) and every other value
+ * pass.
+ */
+function refuseObjectValue(
+  name: string,
+  value: unknown,
+  path: string,
+  bindingEntries = false,
+): void {
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => {
+      if (!isRecord(entry)) {
+        return;
+      }
+      if (!isExpressionBinding(entry)) {
+        throw new TemplateError(
+          notABindingMessage(`An entry of the attribute '${name}'`, entry),
+          `${path}[${index}]`,
+        );
+      }
+      if (!bindingEntries) {
+        throw new TemplateError(
+          `An entry of the attribute '${name}' is an expression binding, which only 'class' takes in an array; an array value renders its entries joined, so bind the whole value instead, such as { $expression: '...' } building the string`,
+          `${path}[${index}]`,
+        );
+      }
+    });
+  } else if (isRecord(value) && !isExpressionBinding(value)) {
+    throw new TemplateError(
+      notABindingMessage(`The attribute '${name}'`, value),
+      path,
+    );
+  }
+}
+
+/**
+ * Validates the attributes of an element's per-extension overrides
+ * (`extensions.react.attributes` and the like): a value that is an object
+ * other than an expression binding, or an array holding an object other
+ * than a `class` or `$spread` binding, is refused as on the node itself. `style` keeps its object form, and `null` removes the
+ * node's attribute.
+ */
+function validateOverrideAttributeValues(
+  extensions: unknown,
+  path: string,
+): void {
+  if (!isRecord(extensions)) {
+    return;
+  }
+  for (const [key, override] of Object.entries(extensions)) {
+    if (!isRecord(override) || !isRecord(override.attributes)) {
+      continue;
+    }
+    const attributesPath = `${path}.extensions.${key}.attributes`;
+    for (const [name, value] of Object.entries(override.attributes)) {
+      if (name === "style") {
+        continue;
+      }
+      collect(() =>
+        refuseObjectValue(
+          name,
+          value,
+          `${attributesPath}.${name}`,
+          name === "class" || name === "$spread",
+        ),
+      );
+    }
+  }
+}
+
+/**
+ * The message for an object written where an attribute value or a class
+ * entry takes an expression binding: such an object would render as
+ * `[object Object]`. An object with an `expression` key, the text node's
+ * spelling, is pointed at `$expression`.
+ */
+function notABindingMessage(
+  subject: string,
+  value: Record<string, unknown>,
+): string {
+  const keys = Object.keys(value);
+  if (typeof value.expression === "string") {
+    return `${subject} is an object with an 'expression' key, but an attribute binds an expression as { $expression: '${value.expression}' }: the key takes a '$', which a text node's 'expression' does not`;
+  }
+  return `${subject} is an object, which an attribute takes only as an expression binding, { $expression: '...' }; got an object with ${
+    keys.length === 0
+      ? "no keys"
+      : `the key${keys.length === 1 ? "" : "s"} ${keys.map((key) => `'${key}'`).join(", ")}`
+  }. A static value is a string, a number or a boolean`;
 }
 
 /**
@@ -4573,10 +4762,19 @@ function validateClass(
 ): void {
   const entries = Array.isArray(value) ? value : [value];
   entries.forEach((entry, index) => {
+    const entryPath = Array.isArray(value) ? `${path}[${index}]` : path;
     if (!isExpressionBinding(entry)) {
+      if (isRecord(entry)) {
+        throw new TemplateError(
+          notABindingMessage(
+            Array.isArray(value) ? "A 'class' entry" : "The 'class' value",
+            entry,
+          ),
+          entryPath,
+        );
+      }
       return;
     }
-    const entryPath = Array.isArray(value) ? `${path}[${index}]` : path;
     if (!rules.expressionsAllowed) {
       throw new TemplateError(
         `Expression bindings are not allowed on 'class' inside ${rules.place ?? "conditionalAttributes"}; the condition is the dynamism`,

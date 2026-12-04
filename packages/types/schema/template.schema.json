@@ -759,10 +759,57 @@
             "type": "string"
           },
           "description": "States the node always carries."
+        },
+        "setElsewhere": {
+          "$ref": "#/definitions/NamesSetElsewhere",
+          "description": "Names the template's style keys use that something else puts in the markup: another template naming the same component, or a script. They write no class; naming tokens are checked against them as well as against the template's own nodes."
         }
       },
       "additionalProperties": false,
-      "description": "An element's semantic name, in parts: the component it belongs to, the part of that component it is, and the modifiers and states it always carries. The parts say what the node is; a naming convention decides how they are written as classes, so one template renders under any convention.\n\nThe component is the template's declared name unless a node sets `component`, which then holds for that node and its descendants, through fragments, conditionals, iterations and slot fallbacks. A node without `part` is the component itself. In a component where some element has a `naming` object, an element with no element above it is named as the component without a `naming` of its own, unless it refers to another component."
+      "description": "An element's semantic name, in parts: the component it belongs to, the part of that component it is, and the modifiers and states it always carries. The parts say what the node is; a naming convention decides how they are written as classes, so one template renders under any convention.\n\nThe component is the template's declared name unless a node sets `component`, which then holds for that node and its descendants, through fragments, conditionals, iterations and slot fallbacks. A node without `part` is the component itself. In a component where some element has a `naming` object, an element with no element above it is named as the component without a `naming` of its own, unless it refers to another component. In a component with no `naming` object, such an element is named as the component all the same when one of its variant arms has a `modifier`, a `state` or a `style`, unless it or its arms are written in a convention's own keys."
+    },
+    "NamesSetElsewhere": {
+      "type": "object",
+      "properties": {
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Modifiers of the node's own class."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "States of the node's own class."
+        },
+        "parts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "modifiers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Parts of the component, each with the modifiers and states of its class. Only on a node that is the component itself."
+        }
+      },
+      "additionalProperties": false,
+      "description": "The names of a node that something other than its template puts in the markup, for the naming tokens of the template's style keys."
     },
     "Variant": {
       "anyOf": [

@@ -1,4 +1,7 @@
-import type { SelfCompoundClassReader } from "@js-template-engine/types";
+import type {
+  NamingTokenResolver,
+  SelfCompoundClassReader,
+} from "@js-template-engine/types";
 
 import { answerSelfCompoundClass } from "../../self-compound-class";
 
@@ -72,6 +75,180 @@ export function isStatementKey(
 }
 
 /**
+ * A selector with its quoted strings and attribute selectors blanked out,
+ * character for character, so what stands inside them (an `&`, a token's
+ * name) is never read as selector syntax.
+ *
+ * @param selector - A selector, or any text of one.
+ * @returns The text, as long as the selector, with those parts as spaces.
+ * @example
+ * maskStrings('&[data-x="&"]'); // '&            '
+ */
+export function maskStrings(selector: string): string {
+  let masked = "";
+  let index = 0;
+  while (index < selector.length) {
+    const character = selector[index];
+    if (character === "\\") {
+      // An escaped character is part of a name, never selector syntax.
+      masked += selector.slice(index, index + 2).replace(/(?<=^.)./, " ");
+      index += 2;
+      continue;
+    }
+    if (character === '"' || character === "'" || character === "[") {
+      const close = character === "[" ? "]" : character;
+      let end = index + 1;
+      while (end < selector.length && selector[end] !== close) {
+        end +=
+          selector[end] === "\\"
+            ? 2
+            : (selector[end] === '"' || selector[end] === "'") &&
+                character === "["
+              ? stringLength(selector, end)
+              : 1;
+      }
+      end = Math.min(end + 1, selector.length);
+      masked += " ".repeat(end - index);
+      index = end;
+      continue;
+    }
+    masked += character;
+    index += 1;
+  }
+  return masked;
+}
+
+/** The length of the quoted string that opens at `start`. */
+function stringLength(text: string, start: number): number {
+  let end = start + 1;
+  while (end < text.length && text[end] !== text[start]) {
+    end += text[end] === "\\" ? 2 : 1;
+  }
+  return end + 1 - start;
+}
+
+/**
+ * Whether a selector writes `&`, outside its strings and attribute
+ * selectors.
+ *
+ * @param selector - The selector.
+ * @returns Whether an `&` stands in it as selector syntax.
+ * @example
+ * hasAmpersand('&:hover'); // true
+ * hasAmpersand('.a[data-x="&"]'); // false
+ */
+export function hasAmpersand(selector: string): boolean {
+  return maskStrings(selector).includes("&");
+}
+
+/**
+ * Whether a selector refers to its parent the way Sass reads it: an `&`
+ * outside its strings, its attribute selectors and its `#{…}`
+ * interpolations. Sass reads `#{&}` as the parent's text pasted in, not as
+ * a parent reference, so a nested selector whose only `&` stands in
+ * `#{&}` is the parent's descendant there.
+ *
+ * @param selector - The selector.
+ * @returns Whether a bare `&` stands in it.
+ * @example
+ * hasParentReference('&:not(#{&}--dense)'); // true
+ * hasParentReference('.a:not(#{&}--dense)'); // false
+ */
+export function hasParentReference(selector: string): boolean {
+  return maskInterpolations(maskStrings(selector)).includes("&");
+}
+
+/**
+ * Whether a selector holds `&` inside a Sass `#{…}` interpolation.
+ *
+ * @param selector - The selector.
+ * @returns Whether `#{&}`, or another interpolation reading `&`, stands in
+ *   it outside its strings and attribute selectors.
+ * @example
+ * hasInterpolatedParent('&:not(#{&}--dense)'); // true
+ * hasInterpolatedParent('&:not(&--dense)'); // false
+ */
+export function hasInterpolatedParent(selector: string): boolean {
+  const masked = maskStrings(selector);
+  const ampersands = (text: string): number => text.split("&").length;
+  return ampersands(maskInterpolations(masked)) < ampersands(masked);
+}
+
+/**
+ * Replaces each `&` of a selector that refers to its parent (see
+ * {@link hasParentReference}), leaving one inside a string, an attribute
+ * selector or a `#{…}` interpolation as it is.
+ *
+ * @param selector - The selector.
+ * @param replacement - What each such `&` becomes.
+ * @returns The selector with those `&`s replaced.
+ * @example
+ * replaceParentReferences('&:not(#{&}--x)', '.a'); // '.a:not(#{&}--x)'
+ */
+export function replaceParentReferences(
+  selector: string,
+  replacement: string,
+): string {
+  const masked = maskInterpolations(maskStrings(selector));
+  let written = "";
+  for (let index = 0; index < selector.length; index += 1) {
+    written +=
+      masked[index] === "&" && selector[index] === "&"
+        ? replacement
+        : selector[index];
+  }
+  return written;
+}
+
+/** A text with each `#{…}` interpolation blanked out, braces matched. */
+function maskInterpolations(text: string): string {
+  let masked = "";
+  let index = 0;
+  while (index < text.length) {
+    if (text.startsWith("#{", index)) {
+      let depth = 0;
+      let end = index + 1;
+      for (; end < text.length; end += 1) {
+        if (text[end] === "{") depth += 1;
+        else if (text[end] === "}" && --depth === 0) break;
+      }
+      end = Math.min(end + 1, text.length);
+      masked += " ".repeat(end - index);
+      index = end;
+      continue;
+    }
+    masked += text[index];
+    index += 1;
+  }
+  return masked;
+}
+
+/**
+ * Replaces each `&` of a selector, leaving one inside a string or an
+ * attribute selector as it is.
+ *
+ * @param selector - The selector.
+ * @param replacement - What each `&` becomes.
+ * @returns The selector with its `&`s replaced.
+ * @example
+ * replaceAmpersands('&[data-x="&"]:hover', '.a'); // '.a[data-x="&"]:hover'
+ */
+export function replaceAmpersands(
+  selector: string,
+  replacement: string,
+): string {
+  const masked = maskStrings(selector);
+  let written = "";
+  for (let index = 0; index < selector.length; index += 1) {
+    written +=
+      masked[index] === "&" && selector[index] === "&"
+        ? replacement
+        : selector[index];
+  }
+  return written;
+}
+
+/**
  * The selectors of a nested style key's comma-separated list. In a list where
  * some member holds `&`, a member without one that isn't a bare
  * pseudo/attribute selector keeps its nested-selector meaning, a descendant
@@ -80,11 +257,11 @@ export function isStatementKey(
  */
 export function listMembers(key: string): string[] {
   const parts = splitSelectorList(key);
-  if (parts.length < 2 || !parts.some((part) => part.includes("&"))) {
+  if (parts.length < 2 || !parts.some(hasAmpersand)) {
     return parts;
   }
   return parts.map((part) =>
-    part.includes("&") || /^[:[]/.test(part) ? part : `& ${part}`,
+    hasAmpersand(part) || /^[:[]/.test(part) ? part : `& ${part}`,
   );
 }
 
@@ -101,23 +278,279 @@ export function listMembers(key: string): string[] {
  * node gives `.table__cell--numeric`. Where `&` denotes a list itself (a
  * key nested under a list key), each selector resolves against each of the
  * list's selectors.
+ *
+ * Naming tokens are written as classes first, each selector on its own
+ * (see {@link readNamingTokens}), so a token that names the node's own
+ * modifier is written as that class alone, as a class written by hand is.
  */
 export function resolveKey(
   key: string,
   ampSelector: string,
   readers: readonly SelfCompoundClassReader[] | undefined,
+  namingTokens?: NamingTokenResolver,
 ): string {
   const parts = listMembers(key);
   // Under a parent list, each selector resolves against each parent one.
   return splitSelectorList(ampSelector)
     .flatMap((parent) =>
       parts
-        .filter((part) => !isDroppedKey(part, parent, readers))
-        .map((part) =>
-          resolveSelector(part, parent, singleClassOf(part, parent, readers)),
+        .map((part) => readNamingTokens(part, parent, namingTokens))
+        .filter(
+          (read) => read.absolute || !isDroppedKey(read.key, parent, readers),
+        )
+        .map((read) =>
+          read.absolute
+            ? replaceAmpersands(read.key, parent)
+            : resolveSelector(
+                read.key,
+                parent,
+                singleClassOf(read.key, parent, readers),
+              ),
         ),
     )
     .join(", ");
+}
+
+/** A naming token: `:--part(`, `:--modifier(` or `:--state(`. */
+const NAMING_TOKEN = /:--(?:part|modifier|state)\(/;
+
+/**
+ * Whether a style key, or any text, holds a naming token.
+ *
+ * @param text - A style key.
+ * @returns Whether a token stands in it.
+ * @example
+ * hasNamingToken('&:--modifier(dense)'); // true
+ * hasNamingToken('&:hover'); // false
+ */
+export function hasNamingToken(text: string): boolean {
+  return NAMING_TOKEN.test(text);
+}
+
+/**
+ * Whether one selector of a style key is a part's own rule: its first
+ * compound is `:--part(name)` or `&:--part(name)`. A selector that opens
+ * with `:--part(name)` and writes `&` elsewhere is not: it says where the
+ * node stands itself, and the token is that part's class
+ * (`:--part(grid):has(> &:active)`).
+ *
+ * @param member - One selector of a key.
+ * @returns Whether it opens with a part token and is that part's rule.
+ * @example
+ * isPartKey(':--part(tab):hover'); // true
+ * isPartKey('&:--part(tab)'); // true
+ * isPartKey('& > :--part(tab)'); // false
+ * isPartKey(':--part(grid):has(> &)'); // false
+ */
+export function isPartKey(member: string): boolean {
+  return (
+    member.startsWith("&:--part(") ||
+    (member.startsWith(":--part(") && !hasAmpersand(member))
+  );
+}
+
+/**
+ * Writes the naming tokens of one selector of a style key as classes.
+ *
+ * A selector that opens with a part token is the rule of that part's
+ * class and comes back `absolute`: it is written as it stands, not
+ * compounded with the selector `&` denotes. So does a selector whose every
+ * `&` the node's classes are written in place of, which names the node by
+ * itself (`.badge--dense`, `:where(.Button).is-open`). Any other selector
+ * comes back as a key without tokens, read as one written by hand is; a
+ * selector without `&` stands on the node, as a bare pseudo-class key does.
+ *
+ * @param member - One selector of a key.
+ * @param ampSelector - The selector `&` denotes where the key stands.
+ * @param namingTokens - The node's token resolver; without one the selector
+ *   comes back as it is.
+ * @returns The selector with its tokens written, and whether it is absolute.
+ * @example
+ * readNamingTokens('&:--modifier(dense)', '.badge', resolve);
+ * // { key: '.badge--dense', absolute: true }
+ * readNamingTokens('&:--modifier(dense)', '.badge:hover', resolve);
+ * // { key: '&.badge--dense', absolute: false }
+ * readNamingTokens(':--part(icon)', '.badge', resolve);
+ * // { key: '.badge__icon', absolute: true }
+ */
+export function readNamingTokens(
+  member: string,
+  ampSelector: string,
+  namingTokens: NamingTokenResolver | undefined,
+): { key: string; absolute: boolean } {
+  if (namingTokens === undefined || !hasNamingToken(member)) {
+    return { key: member, absolute: false };
+  }
+  if (isPartKey(member)) {
+    return {
+      key: namingTokens(
+        member.startsWith("&") ? member.slice(1) : member,
+        ampSelector,
+      ),
+      absolute: true,
+    };
+  }
+  const key = namingTokens(
+    hasParentReference(member) ? member : `&${member}`,
+    ampSelector,
+  );
+  // A `#{&}` is no parent reference: a selector whose tokens leave only
+  // that names the node by itself, and nests only as `&<rest>`.
+  return { key, absolute: !hasParentReference(key) };
+}
+
+/**
+ * An absolute selector written relative to the selector `&` denotes, as a
+ * suffix of `&` (`.badge--dense:hover` against `.badge` is
+ * `&--dense:hover`), which Sass resolves back to the selector, its `#{&}`
+ * read as that parent.
+ *
+ * @param key - An absolute selector, its tokens written.
+ * @param ampSelector - The selector `&` denotes where the key stands.
+ * @returns The `&` form; `undefined` where the selector does not continue
+ *   the one `&` denotes with a name.
+ * @example
+ * relativeForm('.badge--dense:not(#{&}--x)', '.badge'); // '&--dense:not(#{&}--x)'
+ * relativeForm(':where(.badge).is-open', '.badge'); // undefined
+ */
+export function relativeForm(
+  key: string,
+  ampSelector: string,
+): string | undefined {
+  const rest = key.slice(ampSelector.length);
+  return key.startsWith(ampSelector) &&
+    /^[-_A-Za-z0-9]/.test(rest) &&
+    !hasParentReference(key)
+    ? `&${rest}`
+    : undefined;
+}
+
+/**
+ * The message refusing a style key that mixes naming tokens with Sass's
+ * `#{&}` where its tokens leave `#{&}` to stand for the parent in a
+ * selector no nested rule can write: written at the top level, `#{&}` is
+ * empty, and nested, Sass reads the selector as the parent's descendant.
+ * A selector the tokens write as a suffix of `&` (`&--flush:not(#{&}--x)`)
+ * nests, and its `#{&}` reads the parent, as the author meant.
+ *
+ * @param key - The style key, a selector list.
+ * @param ampSelector - The selector `&` denotes where the key stands.
+ * @param namingTokens - The node's token resolver.
+ * @returns The message; `undefined` where the key can be written as meant.
+ * @example
+ * interpolatedParentProblem('&:--state(open):not(#{&}--x)', '.badge', resolve);
+ * // "The selector '&:--state(open):not(#{&}--x)' mixes naming tokens ..."
+ */
+export function interpolatedParentProblem(
+  key: string,
+  ampSelector: string,
+  namingTokens: NamingTokenResolver | undefined,
+): string | undefined {
+  if (
+    namingTokens === undefined ||
+    !hasNamingToken(key) ||
+    !hasInterpolatedParent(key)
+  ) {
+    return undefined;
+  }
+  const members = listMembers(key).map((member) =>
+    readNamingTokens(member, ampSelector, namingTokens),
+  );
+  if (
+    !members.some(
+      (member) =>
+        member.absolute && relativeForm(member.key, ampSelector) === undefined,
+    )
+  ) {
+    return undefined;
+  }
+  return interpolatedParentMessage(key);
+}
+
+/**
+ * The message for a key mixing naming tokens with `#{&}` that cannot be
+ * written as meant, naming the token to write in its place.
+ *
+ * @param key - The style key.
+ * @returns The message.
+ */
+export function interpolatedParentMessage(key: string): string {
+  const name = /#\{&\}--([A-Za-z0-9][A-Za-z0-9_-]*)/.exec(key)?.[1];
+  const token =
+    name === undefined ? "&:--modifier(name)" : `&:--modifier(${name})`;
+  return `The selector '${key}' mixes naming tokens with Sass's '#{&}', and its tokens write it as a selector that is no suffix of the parent's, so it would be written at the top level, where '#{&}' is empty, or nested, where Sass reads it as the parent's descendant; write the class '#{&}' builds with a naming token instead ('${token}')`;
+}
+
+/**
+ * An at-rule key with the naming tokens of its prelude written as classes.
+ * Only `@scope` takes selectors in its prelude; any other key comes back as
+ * it is.
+ *
+ * @param key - The at-rule key.
+ * @param ampSelector - The selector `&` denotes where the key stands.
+ * @param namingTokens - The node's token resolver.
+ * @returns The key to write.
+ * @example
+ * resolveAtRuleKey('@scope (:--part(list))', '.tabs', resolve);
+ * // '@scope (.tabs__list)'
+ */
+export function resolveAtRuleKey(
+  key: string,
+  ampSelector: string,
+  namingTokens: NamingTokenResolver | undefined,
+): string {
+  return namingTokens === undefined ||
+    !/^@scope\b/i.test(key) ||
+    !hasNamingToken(key)
+    ? key
+    : mapScopeSelectors(key, (selector) =>
+        replaceAmpersands(namingTokens(selector, ampSelector), ampSelector),
+      );
+}
+
+/**
+ * An `@scope` prelude with each of its selector lists, the text between a
+ * pair of its parentheses, replaced by what a function makes of it.
+ *
+ * @param prelude - The prelude, with or without `@scope` before it.
+ * @param write - Called with each selector list.
+ * @returns The prelude with the lists replaced.
+ * @example
+ * mapScopeSelectors('@scope (.a) to (.b)', (list) => list.toUpperCase());
+ * // '@scope (.A) to (.B)'
+ */
+export function mapScopeSelectors(
+  prelude: string,
+  write: (selectors: string) => string,
+): string {
+  let written = "";
+  let depth = 0;
+  let start = 0;
+  let quote: string | undefined;
+  for (let index = 0; index < prelude.length; index += 1) {
+    const character = prelude[index];
+    if (quote !== undefined) {
+      if (character === "\\") index += 1;
+      else if (character === quote) quote = undefined;
+    } else if (character === "\\") {
+      index += 1;
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === "(") {
+      if (depth === 0) {
+        written += prelude.slice(start, index + 1);
+        start = index + 1;
+      }
+      depth += 1;
+    } else if (character === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        written += write(prelude.slice(start, index));
+        start = index;
+      }
+    }
+  }
+  return written + prelude.slice(start);
 }
 
 /** The class a nested key compounds with `&` (`&.card--large:hover`). */
@@ -225,14 +658,14 @@ function resolveSelector(
   single: { written: string; className: string } | undefined,
 ): string {
   if (single !== undefined) {
-    const rest = key.slice(`&.${single.written}`.length).replace(/&/g, "");
+    const rest = replaceAmpersands(key.slice(`&.${single.written}`.length), "");
     return `.${single.className}${rest}`;
   }
   if (isSelfKey(key)) {
     return ampSelector;
   }
-  if (key.includes("&")) {
-    return key.replace(/&/g, ampSelector);
+  if (hasAmpersand(key)) {
+    return replaceAmpersands(key, ampSelector);
   }
   return `${ampSelector}${key}`;
 }

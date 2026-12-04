@@ -8,7 +8,9 @@
  */
 export {
   attachStylesheet,
+  attachStylesheetSource,
   type AttachStylesheetOptions,
+  type AttachStylesheetSourceOptions,
 } from "./attach-stylesheet";
 export {
   compileStylesheetSource,

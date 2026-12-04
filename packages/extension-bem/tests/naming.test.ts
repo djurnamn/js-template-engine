@@ -190,6 +190,194 @@ describe("the automatic root", () => {
     ]);
     expect(output).toContain('if wide: class="icon-button--wide"');
   });
+
+  describe("a root that carries variants in a component that names nothing", () => {
+    const button = (rest: Partial<ElementNode> = {}): Template => ({
+      type: "component",
+      name: "Button",
+      props: {
+        size: { type: "'small' | 'medium' | 'large'", default: "medium" },
+        disabled: { type: "boolean", default: false },
+      },
+      children: [
+        el({
+          tag: "button",
+          attributes: { style: { padding: "0.5rem" } },
+          variants: [
+            {
+              prop: "size",
+              values: {
+                small: { style: { fontSize: "0.875rem" } },
+                large: { style: { fontSize: "1.125rem" } },
+              },
+            },
+            {
+              condition: "disabled",
+              state: "disabled",
+              style: { opacity: 0.5 },
+            },
+          ],
+          ...rest,
+        }),
+      ],
+    });
+
+    it("is named as the component, as naming: {} would", () => {
+      const output = process(button(), { extensions: [bem()] });
+      expect(output.files[0].content).toBe(
+        process(button({ naming: {} }), { extensions: [bem()] }).files[0]
+          .content,
+      );
+      expect(output.warnings).toEqual([]);
+      const content = output.files[0].content;
+      expect(content).toContain('<button class="button"');
+      expect(content).toContain("if size === 'small': class=\"button--small\"");
+      expect(content).toContain("if size === 'large': class=\"button--large\"");
+      expect(content).toContain('if disabled: class="button--disabled"');
+      expect(content).toContain(".button {\n  padding: 0.5rem;\n}");
+      expect(content).toContain(".button--small {\n  font-size: 0.875rem;\n}");
+      expect(content).toContain(".button--disabled {\n  opacity: 0.5;\n}");
+      expect(content).not.toContain("data-jte");
+    });
+
+    it("stays unnamed with naming: false", () => {
+      const content = process(button({ naming: false }), {
+        extensions: [bem()],
+      }).files[0].content;
+      expect(content).not.toContain("class=");
+      expect(content).toContain('data-jte-node="Button-0"');
+    });
+
+    it("stays unnamed when it refers to another component", () => {
+      const content = process(button({ tag: "BaseButton" }), {
+        extensions: [bem()],
+      }).files[0].content;
+      expect(content).not.toContain('class="button"');
+    });
+
+    it("is named beside a descendant written in extensions.bem, which keeps its keys", () => {
+      const mixed = button({
+        children: [el({ tag: "svg", extensions: { bem: { block: "icon" } } })],
+      });
+      const content = process(mixed, { extensions: [bem()] }).files[0].content;
+      expect(content).toContain('<button class="button"');
+      expect(content).toContain('if disabled: class="button--disabled"');
+      expect(content).toContain('<svg class="icon">');
+      expect(content).not.toContain("data-jte");
+    });
+
+    it("stays as its keys say when the root or an arm is written in extensions.bem", () => {
+      const keyedArms: Template = {
+        type: "component",
+        name: "Button",
+        props: { disabled: { type: "boolean", default: false } },
+        children: [
+          el({
+            tag: "button",
+            variants: [
+              {
+                condition: "disabled",
+                style: { opacity: 0.5 },
+                extensions: { bem: { modifier: "off" } },
+              },
+            ],
+          }),
+        ],
+      };
+      const content = process(keyedArms, { extensions: [bem()] }).files[0]
+        .content;
+      expect(content).not.toContain("class=");
+      expect(content).toContain('data-jte-button-0="Button"');
+    });
+
+    it("stays as before when its arms carry only styles and a descendant is written in extensions.bem", () => {
+      const alert: Template = {
+        type: "component",
+        name: "Alert",
+        props: { danger: { type: "boolean", default: false } },
+        children: [
+          el({
+            attributes: { style: { display: "flex" } },
+            variants: [{ condition: "danger", style: { color: "red" } }],
+            children: [
+              el({
+                tag: "span",
+                extensions: { bem: { block: "mk-alert", element: "icon" } },
+              }),
+            ],
+          }),
+        ],
+      };
+      const content = process(alert, { extensions: [bem()] }).files[0].content;
+      expect(content).not.toContain('class="alert"');
+      expect(content).toContain('data-jte-node="Alert-0"');
+      expect(content).toContain('data-jte-alert-0="Alert"');
+      expect(content).toContain('<span class="mk-alert__icon">');
+    });
+
+    it("is left unnamed when its arms carry only classes, so two prop variants may share a value key", () => {
+      const classesOnly: Template = {
+        type: "component",
+        name: "Button",
+        props: {
+          variant: { type: "'default' | 'outline'", default: "default" },
+          size: { type: "'default' | 'sm'", default: "default" },
+        },
+        children: [
+          el({
+            tag: "button",
+            variants: [
+              {
+                prop: "variant",
+                values: {
+                  default: { class: "bg-black" },
+                  outline: { class: "border" },
+                },
+              },
+              {
+                prop: "size",
+                values: { default: { class: "h-9" }, sm: { class: "h-8" } },
+              },
+            ],
+          }),
+        ],
+      };
+      const content = process(classesOnly, { extensions: [bem()] }).files[0]
+        .content;
+      expect(content).not.toContain("button--");
+      expect(content).not.toContain('class="button"');
+      expect(content).toContain("if variant === 'default': class=\"bg-black\"");
+    });
+
+    it("makes two styled prop variants sharing a value key the duplicate-modifier error", () => {
+      const shared: Template = {
+        type: "component",
+        name: "Button",
+        props: {
+          variant: { type: "'default' | 'outline'", default: "default" },
+          size: { type: "'default' | 'sm'", default: "default" },
+        },
+        children: [
+          el({
+            tag: "button",
+            variants: [
+              {
+                prop: "variant",
+                values: { default: { style: { color: "black" } } },
+              },
+              {
+                prop: "size",
+                values: { default: { style: { height: "2rem" } } },
+              },
+            ],
+          }),
+        ],
+      };
+      expect(() => process(shared, { extensions: [bem()] })).toThrow(
+        /The modifier 'default' is turned on by two variants/,
+      );
+    });
+  });
 });
 
 describe("names under extensions.bem", () => {
@@ -668,5 +856,178 @@ describe("factory errors", () => {
       }),
     ).not.toThrow();
     expect(() => bem({ state: "class", statePrefix: "is-" })).not.toThrow();
+  });
+});
+
+describe("naming tokens", () => {
+  const tabs = (style: Record<string, unknown>): Template => ({
+    type: "component",
+    name: "Tabs",
+    props: {
+      look: { type: "'plain' | 'solid'", default: "plain" },
+      open: { type: "boolean", default: false },
+    },
+    children: [
+      el({
+        naming: { modifiers: ["bare"] },
+        variants: [
+          { prop: "look", values: { plain: {}, solid: {} } },
+          { condition: "open", state: "open" },
+        ],
+        attributes: { style: style as never },
+        children: [
+          el({
+            naming: { part: "tabList" },
+            children: [
+              el({
+                naming: { part: "tab" },
+                variants: [{ condition: "open", state: "selected" }],
+              }),
+            ],
+          }),
+        ],
+      } as Partial<ElementNode>),
+    ],
+  });
+  const STYLE = {
+    display: "flex",
+    "&:--modifier(solid)": { gap: "0" },
+    "&:--modifier(solid):--modifier(bare)": { gap: "1px" },
+    "&:hover:--state(open)": { gap: "2px" },
+    "&:not(:--modifier(bare)):has(:--part(tab):focus-visible)": { gap: "3px" },
+    ":--part(tabList)": { margin: "0" },
+    "& > :--part(tab):--state(selected)": { color: "red" },
+    ":--modifier(solid) &": { color: "blue" },
+  };
+  const stylesheet = (
+    options: BemOptions = {},
+    styling: Record<string, unknown> = {},
+  ): string => {
+    const files = process(tabs(STYLE), {
+      extensions: [bem(options)],
+      styling: { placement: "separate-file", ...styling },
+    }).files;
+    return files[files.length - 1].content;
+  };
+  const rules = (css: string): string[] =>
+    [...css.matchAll(/^([^\s{}][^{}\n]*) \{$/gm)].map((match) => match[1]);
+
+  it("writes each token as the block's, element's, modifier's or state's class", () => {
+    expect(rules(stylesheet())).toEqual([
+      ".tabs",
+      ".tabs--solid",
+      ".tabs--solid.tabs--bare",
+      ".tabs--open:hover",
+      ".tabs:not(.tabs--bare):has(.tabs__tab:focus-visible)",
+      ".tabs__tab-list",
+      ".tabs > .tabs__tab--selected",
+      ".tabs--solid .tabs",
+    ]);
+  });
+
+  it("writes a state as a class of its own under state: 'class'", () => {
+    expect(rules(stylesheet({ state: "class" }))).toEqual([
+      ".tabs",
+      ".tabs--solid",
+      ".tabs--solid.tabs--bare",
+      ":where(.tabs).is-open:hover",
+      ".tabs:not(.tabs--bare):has(.tabs__tab:focus-visible)",
+      ".tabs__tab-list",
+      ".tabs > :where(.tabs__tab).is-selected",
+      ".tabs--solid .tabs",
+    ]);
+  });
+
+  it("writes them in the build's casing, behind its namespace", () => {
+    expect(
+      rules(stylesheet({ namespace: "kit", casing: { block: "pascal" } })),
+    ).toEqual([
+      ".KitTabs",
+      ".KitTabs--solid",
+      ".KitTabs--solid.KitTabs--bare",
+      ".KitTabs--open:hover",
+      ".KitTabs:not(.KitTabs--bare):has(.KitTabs__tab:focus-visible)",
+      ".KitTabs__tab-list",
+      ".KitTabs > .KitTabs__tab--selected",
+      ".KitTabs--solid .KitTabs",
+    ]);
+  });
+
+  it("nests them under scss and native nesting", () => {
+    expect(stylesheet({}, { language: "scss" })).toBe(
+      [
+        ".tabs {",
+        "  display: flex;",
+        "",
+        "  &--solid {",
+        "    gap: 0;",
+        "  }",
+        "",
+        "  &--solid.tabs--bare {",
+        "    gap: 1px;",
+        "  }",
+        "",
+        "  &--open:hover {",
+        "    gap: 2px;",
+        "  }",
+        "",
+        "  &:not(.tabs--bare):has(.tabs__tab:focus-visible) {",
+        "    gap: 3px;",
+        "  }",
+        "",
+        "  &__tab-list {",
+        "    margin: 0;",
+        "  }",
+        "",
+        "  & > .tabs__tab--selected {",
+        "    color: red;",
+        "  }",
+        "",
+        "  .tabs--solid & {",
+        "    color: blue;",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    expect(rules(stylesheet({}, { nesting: "native" }))).toEqual([
+      ".tabs",
+      ".tabs--solid",
+      ".tabs--solid.tabs--bare",
+      ".tabs--open:hover",
+      ".tabs",
+      ".tabs__tab-list",
+      ".tabs",
+    ]);
+  });
+
+  it("refuses a part token written from a part's class", () => {
+    expect(() =>
+      process(tabs({ "& .tabs__tab-list:--part(tab)": { gap: "0" } }), {
+        extensions: [bem()],
+      }),
+    ).toThrow(
+      "The naming tokens of '& .tabs__tab-list:--part(tab)' cannot be written as classes: ':--part(tab)' would be written from '.tabs__tab-list'",
+    );
+  });
+
+  it("matches a token's name exactly, not by the class it spells", () => {
+    expect(() =>
+      process(tabs({ "& :--part(tab-list)": { gap: "0" } }), {
+        extensions: [bem()],
+      }),
+    ).toThrow(
+      "The naming token ':--part(tab-list)' names a part that no node of '.tabs' has; its parts are 'tabList', 'tab'",
+    );
+  });
+
+  it("is a validation error where the name is not declared", () => {
+    expect(() =>
+      process(tabs({ "&:--modifier(huge)": { gap: "0" } }), {
+        extensions: [bem()],
+      }),
+    ).toThrow(
+      "The naming token ':--modifier(huge)' names a modifier that is not declared for '.tabs'; the modifiers declared there are 'bare', 'plain', 'solid' (at children[0].attributes.style['&:--modifier(huge)'])",
+    );
   });
 });

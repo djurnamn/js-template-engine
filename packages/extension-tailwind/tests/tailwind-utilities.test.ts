@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   TAILWIND_FUNCTIONAL_ROOTS,
   TAILWIND_STATIC_UTILITIES,
+  TAILWIND_THEME_NAMESPACES,
 } from "../src/conversion/tailwind-utilities";
 import {
   printUtilityTable,
@@ -32,5 +33,9 @@ describe("the generated utility tables", () => {
 
   it("list every single-property functional root of the installed tailwindcss with its named values", () => {
     expect(TAILWIND_FUNCTIONAL_ROOTS).toEqual(installed.roots);
+  });
+
+  it("list every theme namespace of the installed tailwindcss with the roots that refer to its variables", () => {
+    expect(TAILWIND_THEME_NAMESPACES).toEqual(installed.namespaces);
   });
 });

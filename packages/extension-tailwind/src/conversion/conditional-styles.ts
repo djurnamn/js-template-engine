@@ -81,6 +81,16 @@ export interface ConditionalStyleInput {
    */
   writtenAsSingleClass(className: string): boolean;
   /**
+   * How the element carries a modifier or a state, by its name: always,
+   * under the conditions of the variant arms that turn it on, or not at
+   * all. A top-level key naming one through a naming token
+   * (`&:--modifier(large)`) converts under those conditions.
+   */
+  nameConditions?(
+    kind: "modifier" | "state",
+    name: string,
+  ): "always" | readonly string[] | undefined;
+  /**
    * The utilities the element and its arms carry as authored, which stay
    * on the element whatever the conversion decides.
    */
@@ -180,6 +190,12 @@ interface Declaration {
 
 /** A top-level style key naming one class of the element itself. */
 const SELF_COMPOUND = /^&\.(-?[_a-zA-Z][\w-]*)$/;
+
+/**
+ * A top-level style key naming one modifier or state of the element itself
+ * through a naming token.
+ */
+const SELF_NAMING_TOKEN = /^&:--(modifier|state)\(\s*([^()\s]+)\s*\)$/;
 
 /** The combinations checked in full; above it, those of up to three conditions. */
 const MAXIMUM_COMBINATIONS = 4096;
@@ -304,6 +320,24 @@ function convertSources(
       });
       continue;
     }
+    // A naming token of the element's own modifier or state stands for the
+    // class of that name, which weighs one class whatever writes it.
+    const token = isSelectorBlock(value) ? SELF_NAMING_TOKEN.exec(key) : null;
+    const named =
+      token === null
+        ? undefined
+        : input.nameConditions?.(token[1] as "modifier" | "state", token[2]);
+    if (named !== undefined) {
+      compounds.push({
+        label: `the style selector '${key}'`,
+        guard: named === "always" ? "always" : named.map(literalOf),
+        compound: false,
+        place: [0, 1 + keys.indexOf(key)],
+        style: value as NestedStyleObject,
+        classes: [],
+      });
+      continue;
+    }
     (base.style as Record<string, unknown>)[key] = value;
   }
 
@@ -346,6 +380,9 @@ function convertSources(
       options.darkSelector === undefined
         ? undefined
         : new Set([darkSelectorKey(options.darkSelector)]),
+    ...(options.themeUtilities === undefined
+      ? {}
+      : { themeUtilities: options.themeUtilities }),
   };
   const authored = new Map<Source, readonly string[]>([
     [base, input.utilities?.node ?? []],
@@ -1455,6 +1492,9 @@ export function findUtilityDivergences(input: {
       options.darkSelector === undefined
         ? undefined
         : new Set([darkSelectorKey(options.darkSelector)]),
+    ...(options.themeUtilities === undefined
+      ? {}
+      : { themeUtilities: options.themeUtilities }),
   };
   const sources: Array<[Source, readonly string[]]> = [
     [

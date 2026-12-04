@@ -5,12 +5,15 @@ import {
   type StylingContext,
 } from "@js-template-engine/core";
 import type {
+  ComponentNode,
   ElementNode,
+  Extension,
   Template,
   TemplateNode,
 } from "@js-template-engine/types";
 import { describe, expect, it } from "vitest";
 
+import { less } from "@js-template-engine/extension-less";
 import { suit, suitNamingKeys, type SuitOptions } from "../src/suit-extension";
 
 /** Another convention's key map, as its package exports it. */
@@ -170,6 +173,51 @@ describe("the automatic root", () => {
       "<div></div>\n",
     );
   });
+
+  it("names a root that carries variants in a component that names nothing, as naming: {} would", () => {
+    const button = (rest: Partial<ElementNode> = {}): Template => ({
+      type: "component",
+      name: "Button",
+      props: {
+        size: { type: "'small' | 'medium' | 'large'", default: "medium" },
+        disabled: { type: "boolean", default: false },
+      },
+      children: [
+        el({
+          tag: "button",
+          attributes: { style: { padding: "0.5rem" } },
+          variants: [
+            {
+              prop: "size",
+              values: {
+                small: { style: { fontSize: "0.875rem" } },
+                large: { style: { fontSize: "1.125rem" } },
+              },
+            },
+            {
+              condition: "disabled",
+              state: "disabled",
+              style: { opacity: 0.5 },
+            },
+          ],
+          ...rest,
+        }),
+      ],
+    });
+    const content = process(button(), { extensions: [suit()] }).files[0]
+      .content;
+    expect(content).toBe(
+      process(button({ naming: {} }), { extensions: [suit()] }).files[0]
+        .content,
+    );
+    expect(content).toContain('<button class="Button"');
+    expect(content).toContain(".Button {\n  padding: 0.5rem;\n}");
+    expect(content).toContain(".Button--large {\n  font-size: 1.125rem;\n}");
+    expect(content).toContain(
+      ":where(.Button).is-disabled {\n  opacity: 0.5;\n}",
+    );
+    expect(content).not.toContain("data-jte");
+  });
 });
 
 describe("names under extensions.suit", () => {
@@ -249,19 +297,22 @@ describe("a template written with extensions.bem", () => {
     ],
   };
 
-  it("gets no class under suit() alone: the block of an absent extension is inert", () => {
-    const unstyledArms: Template = {
+  it("reads under suit() alone as if it had no block: the block of an absent extension is inert", () => {
+    const withoutVariants: Template = {
       ...template,
       children: [{ ...(template.children[0] as ElementNode), variants: [] }],
     };
-    const result = process(unstyledArms, { extensions: [suit()] });
+    const result = process(withoutVariants, { extensions: [suit()] });
     expect(result.files[0].content).not.toContain("class=");
     expect(result.warnings).toEqual([]);
-    // An arm's style then has no class to be the rule of, and a marker
-    // carries it.
-    const marked = process(template, { extensions: [suit()] }).files[0].content;
-    expect(marked).toContain('[data-jte-alert-0="Alert"] {\n  color: red;\n}');
-    expect(marked).not.toContain("class=");
+    // A root carrying variants in a component that names nothing is the
+    // component, as in a template with no block at all; the part the block
+    // names stays unnamed, and a marker carries its style.
+    const named = process(template, { extensions: [suit()] }).files[0].content;
+    expect(named).toContain('<div class="Alert"');
+    expect(named).toContain(".Alert--danger {\n  color: red;\n}");
+    expect(named).toContain('<span data-jte-node="Alert-0">');
+    expect(named).not.toContain("MkAlert");
   });
 
   it("is read where the BEM extension is in the build beside suit()", () => {
@@ -505,5 +556,348 @@ describe("factory errors", () => {
         namespace: undefined,
       }),
     ).not.toThrow();
+  });
+});
+
+describe("naming tokens", () => {
+  const tabs = (style: Record<string, unknown>): Template => ({
+    type: "component",
+    name: "Tabs",
+    props: {
+      look: { type: "'plain' | 'solid'", default: "plain" },
+      open: { type: "boolean", default: false },
+    },
+    children: [
+      el({
+        naming: { modifiers: ["bare"] },
+        variants: [
+          { prop: "look", values: { plain: {}, solid: {} } },
+          { condition: "open", state: "open" },
+        ],
+        attributes: { style: style as never },
+        children: [
+          el({
+            naming: { part: "tabList" },
+            children: [
+              el({
+                naming: { part: "tab" },
+                variants: [{ condition: "open", state: "selected" }],
+              }),
+            ],
+          }),
+        ],
+      } as Partial<ElementNode>),
+    ],
+  });
+  const STYLE = {
+    display: "flex",
+    "&:--modifier(solid)": { gap: "0" },
+    "&:--modifier(solid):--state(open)": { gap: "1px" },
+    "&:hover:--state(open)": { gap: "2px" },
+    "&:not(:--state(open)):has(:--part(tab):focus-visible)": { gap: "3px" },
+    ":--part(tabList)": { margin: "0" },
+    "& > :--part(tab):--state(selected)": { color: "red" },
+    ":--modifier(solid) &": { color: "blue" },
+  };
+  const stylesheet = (
+    options: SuitOptions = {},
+    styling: Record<string, unknown> = {},
+    extensions: Extension[] = [],
+  ): string => {
+    const files = process(tabs(STYLE), {
+      extensions: [suit(options), ...extensions],
+      styling: { placement: "separate-file", ...styling },
+    }).files;
+    return files[files.length - 1].content;
+  };
+  const rules = (css: string): string[] =>
+    [...css.matchAll(/^([^\s{}][^{}\n]*) \{$/gm)].map((match) => match[1]);
+
+  it("writes each token as the component's, descendant's, modifier's or state's class", () => {
+    expect(rules(stylesheet())).toEqual([
+      ".Tabs",
+      ".Tabs--solid",
+      ".Tabs--solid.is-open",
+      ":where(.Tabs).is-open:hover",
+      ".Tabs:not(.is-open):has(.Tabs-tab:focus-visible)",
+      ".Tabs-tabList",
+      ".Tabs > :where(.Tabs-tab).is-selected",
+      ".Tabs--solid .Tabs",
+    ]);
+  });
+
+  it("writes them behind the build's namespace", () => {
+    expect(rules(stylesheet({ namespace: "kit" })).slice(0, 4)).toEqual([
+      ".kit-Tabs",
+      ".kit-Tabs--solid",
+      ".kit-Tabs--solid.is-open",
+      ":where(.kit-Tabs).is-open:hover",
+    ]);
+  });
+
+  it("nests them under less", () => {
+    expect(stylesheet({}, { language: "less" }, [less()])).toBe(
+      [
+        ".Tabs {",
+        "  display: flex;",
+        "",
+        "  &--solid {",
+        "    gap: 0;",
+        "  }",
+        "",
+        "  &--solid.is-open {",
+        "    gap: 1px;",
+        "  }",
+        "}",
+        "",
+        ":where(.Tabs).is-open:hover {",
+        "  gap: 2px;",
+        "}",
+        "",
+        ".Tabs {",
+        "  &:not(.is-open):has(.Tabs-tab:focus-visible) {",
+        "    gap: 3px;",
+        "  }",
+        "",
+        "  &-tabList {",
+        "    margin: 0;",
+        "  }",
+        "",
+        "  & > :where(.Tabs-tab).is-selected {",
+        "    color: red;",
+        "  }",
+        "",
+        "  .Tabs--solid & {",
+        "    color: blue;",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  describe("a guard that names the node inside :not()", () => {
+    const button: Template = {
+      type: "component",
+      name: "CharcellButton",
+      props: { open: { type: "boolean", default: false } },
+      children: [
+        el({
+          naming: { modifiers: ["dense"] },
+          variants: [{ condition: "open", state: "open" }],
+          attributes: {
+            style: {
+              "&:where(:not(&:--modifier(dense)))": { gap: "0" },
+              "&:not(&:--state(open))": { gap: "1px" },
+            } as never,
+          },
+        } as Partial<ElementNode>),
+      ],
+    };
+    const own: Template = {
+      type: "component",
+      name: "CharcellTable",
+      props: { center: { type: "boolean", default: false } },
+      children: [
+        el({
+          naming: { modifiers: ["wrap"] },
+          attributes: {
+            style: {
+              "&:--modifier(wrap)": { gap: "0" },
+              "&:--part(cell)": {
+                margin: "0",
+                "&:--modifier(center)": { gap: "1px" },
+                "&:where(:not(&:--modifier(center)))": { gap: "2px" },
+              },
+            } as never,
+          },
+          children: [
+            el({
+              naming: { part: "cell" },
+              variants: [{ condition: "center", modifier: "center" }],
+            } as Partial<ElementNode>),
+          ],
+        } as Partial<ElementNode>),
+      ],
+    };
+    const OWN_FLAT = [
+      ".CharcellTable--wrap {",
+      "  gap: 0;",
+      "}",
+      "",
+      ".CharcellTable-cell {",
+      "  margin: 0;",
+      "}",
+      "",
+      ".CharcellTable-cell--center {",
+      "  gap: 1px;",
+      "}",
+      "",
+      ".CharcellTable-cell:where(:not(.CharcellTable-cell--center)) {",
+      "  gap: 2px;",
+      "}",
+      "",
+    ].join("\n");
+    const OWN_NESTED = [
+      ".CharcellTable {",
+      "  &--wrap {",
+      "    gap: 0;",
+      "  }",
+      "",
+      "  &-cell {",
+      "    margin: 0;",
+      "",
+      "    &--center {",
+      "      gap: 1px;",
+      "    }",
+      "",
+      "    &:where(:not(.CharcellTable-cell--center)) {",
+      "      gap: 2px;",
+      "    }",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    const written = (
+      styling: Record<string, unknown>,
+      extensions: Extension[] = [],
+      template: Template = button,
+    ): string => {
+      const files = process(template, {
+        extensions: [suit(), ...extensions],
+        styling: { placement: "separate-file", ...styling },
+      }).files;
+      return files[files.length - 1].content;
+    };
+    const NESTED = [
+      ".CharcellButton {",
+      "  &:where(:not(.CharcellButton--dense)) {",
+      "    gap: 0;",
+      "  }",
+      "",
+      "  &:not(:where(.CharcellButton).is-open) {",
+      "    gap: 1px;",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+
+    it("writes the modifier's class alone in css", () => {
+      expect(written({})).toBe(
+        [
+          ".CharcellButton:where(:not(.CharcellButton--dense)) {",
+          "  gap: 0;",
+          "}",
+          "",
+          ".CharcellButton:not(:where(.CharcellButton).is-open) {",
+          "  gap: 1px;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+    });
+
+    it("writes it alone under native nesting", () => {
+      expect(written({ nesting: "native" })).toBe(NESTED);
+    });
+
+    it("writes it alone in scss", () => {
+      expect(written({ language: "scss" })).toBe(NESTED);
+    });
+
+    it("writes it alone in less", () => {
+      expect(written({ language: "less" }, [less()])).toBe(NESTED);
+    });
+
+    it("writes the node's modifier, and a part's inside the part's own rule, as one class in css", () => {
+      expect(written({}, [], own)).toBe(OWN_FLAT);
+    });
+
+    it("writes them as one class under native nesting", () => {
+      expect(written({ nesting: "native" }, [], own)).toMatchInlineSnapshot(`
+        ".CharcellTable--wrap {
+          gap: 0;
+        }
+
+        .CharcellTable-cell {
+          margin: 0;
+        }
+
+        .CharcellTable-cell--center {
+          gap: 1px;
+        }
+
+        .CharcellTable-cell {
+          &:where(:not(.CharcellTable-cell--center)) {
+            gap: 2px;
+          }
+        }
+        "
+      `);
+    });
+
+    it("writes them as a suffix of & in scss", () => {
+      expect(written({ language: "scss" }, [], own)).toBe(OWN_NESTED);
+    });
+
+    it("writes them as a suffix of & in less", () => {
+      expect(written({ language: "less" }, [less()], own)).toBe(OWN_NESTED);
+    });
+
+    it("checks a modifier inside a part's own rule against that part's", () => {
+      const withKey = (key: string): Template => {
+        const copy = structuredClone(own) as ComponentNode;
+        const style = (copy.children[0] as ElementNode).attributes
+          ?.style as unknown as Record<string, Record<string, unknown>>;
+        style["&:--part(cell)"] = { [key]: { gap: "0" } };
+        return copy;
+      };
+      expect(() =>
+        process(withKey("&:--modifier(wrap)"), { extensions: [suit()] }),
+      ).toThrow(
+        "The naming token ':--modifier(wrap)' names a modifier that is not declared for '.CharcellTable-cell'; the modifiers declared there are 'center'",
+      );
+      expect(() =>
+        process(withKey("@media print"), { extensions: [suit()] }),
+      ).not.toThrow();
+    });
+  });
+
+  it("refuses a part token written from a part's class, as bem() does", () => {
+    expect(() =>
+      process(tabs({ "& .Tabs-tabList:--part(tab)": { gap: "0" } }), {
+        extensions: [suit()],
+      }),
+    ).toThrow(
+      "The naming tokens of '& .Tabs-tabList:--part(tab)' cannot be written as classes: ':--part(tab)' would be written from '.Tabs-tabList'",
+    );
+  });
+
+  it("writes a state inside :has() with its base, so it names a state of that class", () => {
+    const css = process(tabs({ "&:has(:--state(open))": { gap: "0" } }), {
+      extensions: [suit()],
+      styling: { placement: "separate-file" },
+    }).files.at(-1)?.content;
+    expect(css).toContain(".Tabs:has(:where(.Tabs).is-open) {\n  gap: 0;\n}");
+  });
+
+  it("writes a state inside a function inside :has() with its base too", () => {
+    const css = process(tabs({ "&:has(:is(:--state(open)))": { gap: "0" } }), {
+      extensions: [suit()],
+      styling: { placement: "separate-file" },
+    }).files.at(-1)?.content;
+    expect(css).toContain(
+      ".Tabs:has(:is(:where(.Tabs).is-open)) {\n  gap: 0;\n}",
+    );
+  });
+
+  it("is a validation error where the name is not declared", () => {
+    expect(() =>
+      process(tabs({ "& :--part(panel)": { gap: "0" } }), {
+        extensions: [suit()],
+      }),
+    ).toThrow(
+      "The naming token ':--part(panel)' names a part that no node of '.Tabs' has; its parts are 'tabList', 'tab' (at children[0].attributes.style['& :--part(panel)'])",
+    );
   });
 });

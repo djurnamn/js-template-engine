@@ -31,6 +31,12 @@ export interface StylesheetSourceToCompile {
    * source file's own first.
    */
   loadPaths: string[];
+  /**
+   * Whether the CSS is asked to end with an inline source map, so the
+   * loader can name the line of the source a rule was written on. A
+   * compiler may leave it out; errors then give lines of the CSS.
+   */
+  sourceMap?: boolean;
 }
 
 /**
@@ -98,34 +104,92 @@ export async function compileStylesheetSource(
   source: string | StylesheetSourceText,
   options: CompileStylesheetSourceOptions = {},
 ): Promise<string> {
+  const read = readStylesheetSource(source, options);
+  return read.language === "css" ? read.text : compileSource(read, options);
+}
+
+/** A stylesheet source as read, ready to parse or compile. */
+export interface ReadStylesheetSource {
+  /** The source text. */
+  text: string;
+  /** The language the text is written in. */
+  language: StylesheetSourceLanguage;
+  /** The source file's absolute path, when the source is a file. */
+  filePath?: string;
+  /** The source as errors name it: its path as given, when it is a file. */
+  label?: string;
+}
+
+/**
+ * Reads a stylesheet source: a file, whose extension names its language,
+ * or text with its language.
+ *
+ * @param source - The path of a stylesheet file, or the text.
+ * @param options - The compilers, which say what languages are read.
+ * @returns The text, its language and where it was read from.
+ * @throws {StylesheetError} When no compiler was passed for a file's
+ *   language, or the file cannot be read.
+ */
+export function readStylesheetSource(
+  source: string | StylesheetSourceText,
+  options: CompileStylesheetSourceOptions = {},
+): ReadStylesheetSource {
+  if (typeof source !== "string") {
+    return { text: source.text, language: source.language };
+  }
   const compilers = options.compilers ?? {};
-  let text: string;
-  let language: StylesheetSourceLanguage;
-  let filePath: string | undefined;
-  if (typeof source === "string") {
-    filePath = resolve(source);
-    language = extname(filePath).toLowerCase().slice(1);
-    if (language !== "css" && compilers[language] === undefined) {
-      throw new StylesheetError([
-        Object.keys(compilers).length === 0
-          ? `'${source}' is read with a compiler for '${language}', and none was passed. ${COMPILER_SOURCES}`
-          : `'${source}' is not a stylesheet this loader reads as it is called: its extension is none of ${readableExtensions(compilers)}. ${COMPILER_SOURCES}`,
-      ]);
-    }
-    try {
-      text = readFileSync(filePath, "utf8");
-    } catch (error) {
-      throw new StylesheetError([
-        `The stylesheet '${source}' cannot be read: ${error instanceof Error ? error.message : String(error)}`,
-      ]);
-    }
-  } else {
-    ({ text, language } = source);
+  const filePath = resolve(source);
+  const language = extname(filePath).toLowerCase().slice(1);
+  if (language !== "css" && compilers[language] === undefined) {
+    throw new StylesheetError([
+      Object.keys(compilers).length === 0
+        ? `'${source}' is read with a compiler for '${language}', and none was passed. ${COMPILER_SOURCES}`
+        : `'${source}' is not a stylesheet this loader reads as it is called: its extension is none of ${readableExtensions(compilers)}. ${COMPILER_SOURCES}`,
+    ]);
   }
-  if (language === "css") {
-    return text;
+  try {
+    return {
+      text: readFileSync(filePath, "utf8"),
+      language,
+      filePath,
+      label: source,
+    };
+  } catch (error) {
+    throw new StylesheetError([
+      `The stylesheet '${source}' cannot be read: ${error instanceof Error ? error.message : String(error)}`,
+    ]);
   }
-  const compile = compilers[language];
+}
+
+/**
+ * Compiles a source read by {@link readStylesheetSource} with the compiler
+ * of its language, its imports resolving against the source file's
+ * directory and the load paths.
+ *
+ * @param source - The source as read; `text` replaces its text, for
+ *   another stylesheet compiled as if it stood in the source's place.
+ * @param options - The load paths and the compilers.
+ * @param request - Whether to ask for an inline source map, a description
+ *   of the text for an error when it is not the source's own, and whether
+ *   imports resolve through the load paths alone, as they do for SCSS a
+ *   build writes elsewhere, not beside the source file.
+ * @returns The CSS.
+ * @throws {StylesheetError} When no compiler was passed for the language,
+ *   or the text does not compile.
+ */
+export async function compileSource(
+  source: ReadStylesheetSource,
+  options: CompileStylesheetSourceOptions,
+  request: {
+    sourceMap?: boolean;
+    label?: string;
+    loadPathsOnly?: boolean;
+  } = {},
+): Promise<string> {
+  const { text, language } = source;
+  // The file's path makes a compiler resolve imports beside it.
+  const filePath = request.loadPathsOnly === true ? undefined : source.filePath;
+  const compile = options.compilers?.[language];
   if (compile === undefined) {
     throw new StylesheetError([
       `The ${language} source is read with a compiler for '${language}', and none was passed. ${COMPILER_SOURCES}`,
@@ -135,13 +199,18 @@ export async function compileStylesheetSource(
     ...(filePath === undefined ? [] : [dirname(filePath)]),
     ...(options.loadPaths ?? []).map((path) => resolve(path)),
   ];
-  const label = filePath ?? `the ${language} source`;
+  const label =
+    request.label ??
+    source.label ??
+    source.filePath ??
+    `the ${language} source`;
   try {
     return await compile({
       text,
       language,
       ...(filePath === undefined ? {} : { filePath }),
       loadPaths,
+      ...(request.sourceMap === true ? { sourceMap: true } : {}),
     });
   } catch (error) {
     if (error instanceof StylesheetError) {

@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-sass",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Sass extension for the JS Template Engine: writes a component's stylesheet as SCSS, resolves Sass source to CSS for every other stylesheet language, and gives @include style keys their meaning",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

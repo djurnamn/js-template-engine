@@ -140,13 +140,32 @@ After that the template behaves as if the styles had been written on its
 nodes, so every choice on this page applies to it. The loader refuses what
 it cannot place faithfully and names it: a rule for a class no node carries,
 a node styled both in the template and in the stylesheet, and two rules the
-build would write in an order that could change which one wins. A rule whose
-subject has no class of the component (`:root`, `@keyframes`, `.button > *`)
-becomes the component's own CSS, which a stylesheet output keeps and a
-conversion to utilities leaves as CSS. What a preprocessor resolved arrives
-as the CSS it produced: a mixin or a variable does not come back out as one.
-An SCSS source needs the `sass` package where the build runs and a Less
-source the `less` package; the consumer needs neither.
+build would write in an order that could change which one wins. A rule that
+reaches a node's children (`.button > *`, `.list > :first-child`) is
+written with that node's rules, as the nested key `'& > *'`. A rule whose
+subject names no class of the component and reaches from none (`:root`,
+`@keyframes`) becomes the component's own CSS, which a stylesheet output
+keeps and a conversion to utilities leaves as CSS.
+
+An SCSS or Less source is compiled first, so what the preprocessor resolved
+arrives as the CSS it produced: a mixin or a variable does not come back
+out as one. The exception is an SCSS source in a build that writes SCSS,
+which is read as SCSS, so the SCSS the build delivers keeps what the
+consumer's own Sass build is meant to resolve:
+
+- an `@include`, with or without a content block, stays an `@include` in
+  its place among the rule's declarations;
+- `@use` and `@forward` lines, and variables set at the top level, open the
+  component's stylesheet;
+- Sass values (`$gap`, `math.div($a, 2)`) stay as written.
+
+A mixin or function definition, control flow (`@if`, `@each`), `@extend`,
+a placeholder selector (`%name`) and a variable set inside a rule have no
+place in a template, so each is an error naming its line in the source;
+keep them in a module the source loads with `@use`. An SCSS source needs
+the `sass` package where the build runs and a Less source the `less`
+package; the consumer needs neither, beyond the Sass build an SCSS output
+asks for.
 
 ## Naming
 
@@ -156,6 +175,14 @@ is, and the `modifiers` and `states` it always carries. The component is
 the template's name, so a kit rarely writes it; a node without a `part` is
 the component itself; and in a component where some element has a `naming`
 object, the root element is the component without a `naming` of its own.
+In a component with no `naming` object, a root whose variants need a class
+is the component too, named as `naming: {}` would name it: one of its arms
+has a `modifier`, a `state` or a `style`, whose rule a class carries. Arms
+with only classes or utilities leave it unnamed, `naming: false` keeps it
+unnamed, and a root or arm written in a convention's own keys keeps
+exactly what its keys say. Arms with only a style name it only where
+nothing in the component is written in a convention's own keys, so a
+template written in those keys alone renders as it always did.
 
 <!-- example: styling-naming -->
 ```ts
@@ -221,6 +248,179 @@ On the command line the two are `--naming-namespace acme` and
 Other keys of `naming`: `component` sets another component for a node and
 everything inside it, `naming: {}` names a node as the component itself,
 and `naming: false` on a root leaves it without a class.
+
+### Naming tokens
+
+A style key can name a class of its own component by what the class is
+rather than how it is spelled, so the key holds under every naming
+convention:
+
+- `:--part(name)` is the class of part `name` of the node's component;
+- `:--modifier(name)` is the class of modifier `name`;
+- `:--state(name)` is the class of state `name`.
+
+The `--` prefix is CSS's room for author-defined selectors, so no CSS
+pseudo-class takes these names, and the tokens pass through Sass, Less and
+selector parsers as they are. The build's naming extension writes each one
+as a class.
+
+<!-- example: styling-naming-tokens -->
+```ts
+{
+  type: 'element',
+  tag: 'div',
+  naming: {},
+  attributes: {
+    style: {
+      display: 'flex',
+      '&:--modifier(solid)': { gap: 0 },
+      '&:hover:--state(open)': { gap: '2px' },
+      '&:not(:--modifier(bare)):has(:--part(tab):focus-visible)': {
+        outline: '1px solid',
+      },
+      ':--part(tab)': { border: 0 },
+      '& > :--part(tab):--state(selected)': { fontWeight: 700 },
+    },
+  },
+  variants: [
+    { condition: 'solid', modifier: 'solid' },
+    { condition: 'bare', modifier: 'bare' },
+    { condition: 'open', state: 'open' },
+  ],
+  children: [
+    {
+      type: 'element',
+      tag: 'button',
+      naming: { part: 'tab' },
+      attributes: { type: 'button' },
+      variants: [{ condition: 'selected', state: 'selected' }],
+      children: [{ type: 'slot' }],
+    },
+  ],
+}
+```
+
+In a component named `Tabs`:
+
+| Key | `bem()` | `suit()` |
+|---|---|---|
+| `&:--modifier(solid)` | `.tabs--solid` | `.Tabs--solid` |
+| `&:hover:--state(open)` | `.tabs--open:hover` | `:where(.Tabs).is-open:hover` |
+| `&:not(:--modifier(bare)):has(:--part(tab):focus-visible)` | `.tabs:not(.tabs--bare):has(.tabs__tab:focus-visible)` | `.Tabs:not(.Tabs--bare):has(.Tabs-tab:focus-visible)` |
+| `:--part(tab)` | `.tabs__tab` | `.Tabs-tab` |
+| `& > :--part(tab):--state(selected)` | `.tabs > .tabs__tab--selected` | `.Tabs > :where(.Tabs-tab).is-selected` |
+
+- **Where a token stands.** In a nested key of any style: a node's, a
+  variant arm's, a `conditionalAttributes` entry's and the component's own
+  `style`. It may stand in each selector of a list, inside `:not()`,
+  `:is()`, `:where()` and `:has()`, and in the prelude of `@scope`. In any
+  other at-rule's prelude, or inside another functional pseudo-class
+  (`:host()`, `::slotted()`, `:nth-child(... of ...)`), it is a validation
+  error. A name is letters, digits, hyphens and underscores.
+- **The class it is written from.** A modifier or state token takes the
+  nearest class before it in its compound: the node's for `&`, the part's
+  after a part token, a literal class's after that class. Its class goes
+  next to that class, ahead of any pseudo-class, so `&:hover:--state(open)`
+  is `.tabs--open:hover`. Inside `:not()`, `:is()`, `:where()` and `:has()`
+  a token with no class of its own takes the enclosing one's
+  (`.tabs:not(.tabs--bare)`), and a compound with no class before it at
+  all takes the component's root class: `':--modifier(solid) &'` on the
+  tab is `.tabs--solid .tabs__tab`. A part token after a modifier or state
+  token in one compound, or a second part token there, is a validation
+  error.
+- **A state weighs one class.** A state whose class leaves the node's
+  class out, as `suit()` writes it, is written with that class inside
+  `:where()`, as a variant's state rule is: `&:--state(open)` is
+  `:where(.Tabs).is-open`, and `.Tabs--solid.is-open` beside a modifier.
+- **A part's own rule.** A key that starts with `:--part(tab)` or
+  `&:--part(tab)` is the rule of the tab's class, as Sass's `&__tab` is,
+  never a compound with the node's selector: `.tabs__tab`, not
+  `.tabs .tabs__tab`. Write `& :--part(tab)` for a descendant and
+  `& > :--part(tab)` for a child. It stands only at the top of the node's
+  own style, or under at-rule keys there; under a nested selector, and in
+  a variant arm's or a `conditionalAttributes` entry's style, whose
+  condition the rule would lose, it is a validation error. Under SCSS and
+  Less it nests as `&__tab` where the part's class starts with the node's.
+- **Names must exist.** A part token names a part some node of the
+  component has. A modifier or state token names one declared for the
+  class it is written from: by a variant arm, by `naming.modifiers` or
+  `naming.states`, or by a convention's own keys. Any other name is a
+  validation error naming the key and the names declared there, so a
+  misspelled `:--modifier(soild)` fails the build instead of writing a
+  rule that matches nothing.
+- **Names set elsewhere.** Sometimes something other than the template
+  puts a name in the markup: a compound whose parts are components of their
+  own, each rendering a part of one block that a single template styles, or
+  a script that toggles a modifier. `naming.setElsewhere` lists those names
+  on the template that styles them (below), and the tokens naming them pass
+  the check like any other.
+- **Literal classes are left alone.** A key that spells its classes
+  (`'&.tabs--solid'`) is unaffected by them, and both forms can stand in
+  one style.
+
+A build has one convention to write the tokens with. With two naming
+extensions in it, `bem()` beside `suit()`, a token is a validation error,
+since nothing says whose class it is. With none, it is an error too, since
+it would reach the stylesheet unresolved, with one exception:
+`tailwind({ convertStyles: true })` converts a top-level
+`&:--modifier(large)` or `&:--state(busy)` key to utilities carried on the
+condition of the arm that turns the name on, as it converts
+`'&.button--large'`. Under CSS Modules the classes a token gives are the
+module's. `js-template-engine validate` and a kit's template check see no
+styling, so they check the names and leave the build to say the rest.
+
+`naming.setElsewhere` takes `modifiers` and `states` of the node's own
+class and, on the node that is the component itself, `parts` with theirs.
+It writes no class. Here the list's rows and its drop marker are components
+of their own, and a script sets `dragging` on the list:
+
+<!-- example: styling-naming-set-elsewhere -->
+```ts
+{
+  type: 'element',
+  tag: 'ul',
+  naming: {
+    setElsewhere: {
+      modifiers: ['dragging'],
+      parts: { row: {}, place: { modifiers: ['target'] } },
+    },
+  },
+  attributes: {
+    style: {
+      '&:--modifier(dragging) > :--part(row)': { cursor: 'grabbing' },
+      ':--part(place):--modifier(target)': { outline: '1px solid' },
+    },
+  },
+  children: [{ type: 'slot' }],
+}
+```
+
+A name the template itself declares is an error in the list, since it is
+not set elsewhere. Each template is checked by itself, so one template
+validated alone gets the answer a build gives. Since the classes are in
+another component's markup, the rules for them belong in a stylesheet no
+component scopes, a separate file (`stylesheetPlacement: 'separate-file'`):
+Svelte scopes a component's own `<style>` to its own markup and drops a
+rule that matches none of it, as Vue does under `vue({ scoped: true })`.
+
+A mixin in a kit's own Sass files that an SCSS build writes as an
+`@include` is expanded by the Sass build that compiles the stylesheet, not
+by the engine, so the tokens in it reach that build unresolved. The PostCSS
+plugin `use-naming/postcss` writes them after Sass, by the same rules,
+reading each token's class from the class before it; `use-bem/postcss` and
+`use-suit/postcss` are the same plugin with each convention's options:
+
+```text
+import { bemNamingTokens } from 'use-bem/postcss';
+
+postcss([bemNamingTokens({ namespace: 'acme' })]);
+// .acme-tabs:--modifier(solid) > :--part(tab)  →  .acme-tabs--solid > .acme-tabs__tab
+```
+
+The plugin sees no template, so it checks no names, and a modifier or state
+token with no class before it is its error. `postcss` is an optional peer
+dependency of these packages, needed only for the plugin. Wherever an SCSS
+stylesheet whose mixins hold tokens is compiled, add the plugin after Sass.
 
 ### A convention's own keys
 
@@ -607,8 +807,16 @@ one of the three and the utility is carried under the one that remains,
 `size === 'medium'`; where that value has an arm, the utility joins the
 arm's own. Values off Tailwind's scale are arbitrary values, and a
 declaration Tailwind has a utility for takes it (`cursor: pointer` is
-`cursor-pointer`). The result is checked against Tailwind's own order of
-utilities before it is returned.
+`cursor-pointer`). A theme variable takes its token's utility where that
+utility declares exactly the declaration: `var(--color-zinc-900)` is
+`bg-zinc-900`. With a compiler loaded with the kit's theme, and that theme
+reaching the consumer's Tailwind build (`tailwind({ convertStyles: true,
+compiler, themeShared: true })`, or a kit whose `tailwind.compiler` theme
+is one of the styling's shared modules), `var(--color-primary)` is
+`bg-primary`. Otherwise the variable stays an arbitrary value,
+`bg-[var(--color-primary)]`, which needs no Tailwind theme to apply. The
+result is checked against Tailwind's own order of utilities before it is
+returned.
 
 What this direction cannot express is a processing error naming the style
 and the node:
@@ -784,7 +992,32 @@ or `separate-file`), `styling.stylesheetLink`, `styling.precedingStylesheets`
 `'none'`, then the sheets of the components
 a component depends on - those an html page renders, and those a template
 names in `stylesheetDependencies` - and the component's own last, so the
-cascade reads them in that order. The
+cascade reads them in that order.
+
+A kit sets the placement once for every target with `stylesheetPlacement`,
+or per target with an entry of `targets`. Left unset, each target takes its
+convention: React a stylesheet beside each component, since an in-file React
+component renders its `<style>` element with every instance; html a
+stylesheet beside each page, which links it; Vue and Svelte the component's
+own style block.
+
+<!-- example: styling-target-placement -->
+```ts
+import { defineKit } from 'scaffold-ui-kit';
+
+export default defineKit({
+  name: 'my-ui-kit',
+  targets: ['react', { target: 'vue', stylesheetPlacement: 'separate-file' }],
+  styling: ['bem'],
+});
+```
+
+The most specific setting wins: a target's entry, then a styling's
+`stylesheetPlacement`, then the kit's, then the target's convention. Each
+rule that depends on the placement applies to each target by its own, and
+the kit's `stylesheetLink` applies to the targets whose stylesheets sit
+beside their components: a target that keeps its styles in its components'
+files builds as under `'component'`. The
 getting-started guide covers them under
 [Styles and stylesheet placement](getting-started.md#styles-and-stylesheet-placement)
 and [Cascade layers](getting-started.md#cascade-layers), and the

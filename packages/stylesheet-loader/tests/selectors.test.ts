@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   canonicalSelector,
+  holdsNamingToken,
   resolveNestedSelector,
   specificityOf,
+  splitAtCompound,
   splitSubject,
 } from "../src/selectors";
 
@@ -23,6 +25,29 @@ describe("splitSubject", () => {
 
   it("reads a single-colon pseudo-element as one", () => {
     expect(splitSubject(".card:after").subject[1].kind).toBe("pseudo-element");
+  });
+});
+
+describe("splitAtCompound", () => {
+  it("splits a selector at a compound counted from its end", () => {
+    const split = splitAtCompound(".card:--part(list) > :first-child", 1);
+    expect(split?.context).toBe("");
+    expect(split?.subject.map((part) => part.text)).toEqual([
+      ".card",
+      ":--part(list)",
+    ]);
+    expect(split?.reach).toBe(" > :first-child");
+    expect(splitAtCompound(".a .b", 0)).toMatchObject({
+      context: ".a ",
+      reach: "",
+      following: 0,
+    });
+    expect(splitAtCompound(".a", 1)).toBeUndefined();
+  });
+
+  it("tells a selector that holds a naming token", () => {
+    expect(holdsNamingToken(".card:not(:--modifier(dense))")).toBe(true);
+    expect(holdsNamingToken(".card:hover")).toBe(false);
   });
 });
 

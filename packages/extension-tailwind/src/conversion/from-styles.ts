@@ -53,6 +53,11 @@ import {
 } from "./named-utilities";
 import { keptSegment, splitCandidate } from "./parse";
 import {
+  defaultThemeUtility,
+  normalizeVariableReferences,
+  type ThemeUtilities,
+} from "./theme-tokens";
+import {
   coversProperty,
   expandShorthand,
   propertiesOverlap,
@@ -224,6 +229,9 @@ export function convertStyleDeclarations(
       options.darkSelector === undefined
         ? undefined
         : new Set([darkSelectorKey(options.darkSelector)]),
+    ...(options.themeUtilities === undefined
+      ? {}
+      : { themeUtilities: options.themeUtilities }),
     ...(settings.report === undefined ? {} : { report: settings.report }),
   };
   // What does not convert is reported and left out, entry by entry, so the
@@ -239,6 +247,7 @@ export function convertStyleDeclarations(
         declaration.value,
         declaration.prefix,
         fail,
+        options.themeUtilities,
       ),
     );
   });
@@ -278,6 +287,7 @@ export function convertStyleDeclarations(
           parts === undefined ? walked.value : value,
           walked.prefix,
           fail,
+          options.themeUtilities,
         ),
       }));
     });
@@ -455,6 +465,8 @@ function expandsAsShorthand(
 export interface WalkContext {
   fail: ConversionFail;
   darkKeys: ReadonlySet<string> | undefined;
+  /** The theme whose variables convert to their named utilities. */
+  themeUtilities?: ThemeUtilities;
   /**
    * Records an entry that does not convert, which is then left out, so
    * every such entry of a style is reported; without it the first fails.
@@ -531,7 +543,13 @@ function pruneBlock(
         continue;
       }
       try {
-        declarationUtility(key, value, "", throwingFail);
+        declarationUtility(
+          key,
+          value,
+          "",
+          throwingFail,
+          context.themeUtilities,
+        );
       } catch (error) {
         miss(
           context,
@@ -844,7 +862,15 @@ function verifyCascade(
         const pair = `${entry.keyPath.join(" ")}\u0000${later.keyPath.join(" ")}`;
         if (!reordered.has(pair)) {
           reordered.add(pair);
-          miss(context, reorderedMessage(entry, later, context.fail));
+          miss(
+            context,
+            reorderedMessage(
+              entry,
+              later,
+              context.fail,
+              context.themeUtilities,
+            ),
+          );
         }
       }
     }
@@ -899,6 +925,7 @@ function reorderedMessage(
   earlier: CascadeEntry,
   later: CascadeEntry,
   fail: ConversionFail,
+  themeUtilities: ThemeUtilities | undefined,
 ): string {
   const describe = (entry: CascadeEntry): string =>
     `'${entry.property}'` +
@@ -906,7 +933,13 @@ function reorderedMessage(
       ? " in the style's own declarations"
       : ` under '${entry.keyPath.join(" ")}'`);
   const utility = (entry: CascadeEntry): string =>
-    declarationUtility(entry.property, entry.value, entry.prefix, fail);
+    declarationUtility(
+      entry.property,
+      entry.value,
+      entry.prefix,
+      fail,
+      themeUtilities,
+    );
   const variants = (entry: CascadeEntry): string =>
     entry.prefix === "" ? "a utility without variants" : `'${entry.prefix}'`;
   const sorted =
@@ -1065,11 +1098,32 @@ function splitSelectorList(selector: string): string[] {
   return members;
 }
 
+/** A naming token, which stands for a class and has no variant. */
+const NAMING_TOKEN = /:--(?:part|modifier|state)\(/;
+
+/**
+ * Whether a style key holds a naming token (`:--part()`, `:--modifier()`,
+ * `:--state()`).
+ *
+ * @param key - A style key.
+ * @returns Whether a token stands in it.
+ * @example
+ * holdsNamingToken('& > :--part(icon)'); // true
+ */
+export function holdsNamingToken(key: string): boolean {
+  return NAMING_TOKEN.test(key);
+}
+
 /** Inverts one nested selector or at-rule key to its variant prefix. */
 function invertSelector(
   key: string,
   darkKeys: ReadonlySet<string> | undefined,
 ): string | undefined {
+  // A naming token stands for a class of the component, as a class
+  // selector does, so a key holding one is no variant.
+  if (holdsNamingToken(key)) {
+    return undefined;
+  }
   // A dark selector stands for `dark:` in place of the media query.
   if (darkKeys !== undefined) {
     if (darkKeys.has(key)) {
@@ -1306,8 +1360,17 @@ function readsAsOneVariant(variant: string): boolean {
   return variants.length === 1 && variants[0] === variant && base === "flex";
 }
 
-/** The error for a nested key with no variant. */
-function selectorMessage(key: string, keyPath: readonly string[] = []): string {
+/**
+ * The error for a nested key with no variant.
+ *
+ * @param key - The key.
+ * @param keyPath - The keys it is nested under.
+ * @returns The message.
+ */
+export function selectorMessage(
+  key: string,
+  keyPath: readonly string[] = [],
+): string {
   return (
     `Cannot convert style selector '${key}'` +
     (keyPath.length === 0 ? "" : ` under '${keyPath.join(" ")}'`) +
@@ -1320,24 +1383,32 @@ function selectorMessage(key: string, keyPath: readonly string[] = []): string {
  * Converts one declaration to a utility, prefixed with any accumulated
  * variants: the named utility of the conversion table, else the named
  * utility tailwindcss itself has for the declaration (`cursor-pointer`,
- * `ms-1`), else an arbitrary value of a utility root (`p-[3px]`,
- * `tracking-[0.03em]`), else an arbitrary property. Each is used only when
- * it converts back to the declaration.
+ * `ms-1`), else the utility of the theme variable the value refers to
+ * (`bg-zinc-900` for `var(--color-zinc-900)`, `bg-primary` with a kit theme
+ * declaring `--color-primary`), else an arbitrary value of a utility root
+ * (`p-[3px]`, `tracking-[0.03em]`), else an arbitrary property. Each is
+ * used only when it declares exactly the declaration.
  */
 export function declarationUtility(
   property: string,
   rawValue: DeclarationValue,
   prefix: string,
   fail: ConversionFail,
+  themeUtilities?: ThemeUtilities,
 ): string {
   const text = typeof rawValue === "number" ? String(rawValue) : rawValue;
   const { value, important } = stripImportant(text);
   const kebab = toKebabCaseProperty(property);
   const key = `${kebab}\u0000${value}`;
-  let token = UTILITY_OF_DECLARATION.get(key);
+  const known = UTILITY_OF_DECLARATION.get(themeUtilities ?? DEFAULT_THEME);
+  const cache = known ?? new Map<string, string | null>();
+  if (known === undefined) {
+    UTILITY_OF_DECLARATION.set(themeUtilities ?? DEFAULT_THEME, cache);
+  }
+  let token = cache.get(key);
   if (token === undefined) {
-    token = baseUtility(kebab, value);
-    UTILITY_OF_DECLARATION.set(key, token ?? null);
+    token = baseUtility(kebab, value, themeUtilities);
+    cache.set(key, token ?? null);
   }
   if (token === null || token === undefined) {
     fail(
@@ -1347,11 +1418,24 @@ export function declarationUtility(
   return `${prefix}${token}${important ? "!" : ""}`;
 }
 
-/** The utility each declaration converts to, `null` for one with none. */
-const UTILITY_OF_DECLARATION = new Map<string, string | null>();
+/** The key the default theme's conversions are kept under. */
+const DEFAULT_THEME = {};
+
+/**
+ * The utility each declaration converts to, `null` for one with none, by
+ * the theme it converts with.
+ */
+const UTILITY_OF_DECLARATION = new WeakMap<
+  object,
+  Map<string, string | null>
+>();
 
 /** The utility of one declaration, without variants and importance. */
-function baseUtility(kebab: string, value: string): string | undefined {
+function baseUtility(
+  kebab: string,
+  value: string,
+  themeUtilities: ThemeUtilities | undefined,
+): string | undefined {
   for (const candidate of namedCandidates(kebab, value)) {
     if (roundTrips(candidate, kebab, value)) {
       return candidate;
@@ -1361,6 +1445,16 @@ function baseUtility(kebab: string, value: string): string | undefined {
     if (readsBack(candidate, kebab, value)) {
       return candidate;
     }
+  }
+  // A theme variable's own utility, where it declares exactly the
+  // declaration: a variable of the default theme, or of the kit's theme.
+  const themeValue = normalizeVariableReferences(value);
+  const themed =
+    themeUtilities === undefined
+      ? defaultThemeUtility(kebab, themeValue)?.utility
+      : themeUtilities.utilityFor(kebab, themeValue);
+  if (themed !== undefined) {
+    return themed;
   }
 
   const encoded = encodeArbitrary(value);

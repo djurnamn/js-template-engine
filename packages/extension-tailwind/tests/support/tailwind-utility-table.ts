@@ -11,7 +11,10 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import type { TailwindFunctionalRoot } from "../../src/conversion/tailwind-utilities";
+import type {
+  TailwindFunctionalRoot,
+  TailwindThemeNamespace,
+} from "../../src/conversion/tailwind-utilities";
 
 const require = createRequire(import.meta.url);
 const tailwindDirectory = path.dirname(
@@ -41,6 +44,7 @@ export interface UtilityTable {
   version: string;
   statics: Record<string, Record<string, string>>;
   roots: Record<string, TailwindFunctionalRoot>;
+  namespaces: Record<string, TailwindThemeNamespace>;
 }
 
 /** Values of each type an arbitrary value can have, a typeless `var()` among them. */
@@ -287,10 +291,80 @@ export async function readUtilityTable(): Promise<UtilityTable> {
     };
   }
 
+  // Theme namespaces: for each variable of the default theme, the roots
+  // whose utility of it declares exactly `var()` of the variable, as
+  // Tailwind compiles it without inlining the theme (`bg-zinc-900` is
+  // `background-color: var(--color-zinc-900)`). A variable is read as a
+  // namespace and a suffix at each of its dashes; a nested key
+  // (`--text-sm--line-height`) is no value.
+  const found = new Map<string, Map<string, Set<string>>>();
+  const properties = new Map<string, string>();
+  for (const variable of theme.keys()) {
+    const words = variable.slice(2).split("-");
+    for (let index = 1; index < words.length; index += 1) {
+      const namespace = `--${words.slice(0, index).join("-")}`;
+      const suffix = words.slice(index).join("-");
+      if (suffix === "" || suffix.includes("--")) {
+        continue;
+      }
+      for (const root of functionalNames) {
+        if (root.startsWith("-") || root.includes("[") || root === "") {
+          continue;
+        }
+        const declarations = plain(`${root}-${suffix}`, true);
+        if (
+          declarations?.length !== 1 ||
+          declarations[0][1] !== `var(${variable})`
+        ) {
+          continue;
+        }
+        const rootsOfNamespace =
+          found.get(namespace) ?? new Map<string, Set<string>>();
+        found.set(namespace, rootsOfNamespace);
+        rootsOfNamespace.set(
+          root,
+          (rootsOfNamespace.get(root) ?? new Set()).add(suffix),
+        );
+        properties.set(`${namespace} ${root}`, declarations[0][0]);
+      }
+    }
+  }
+  const namespaces: Record<string, TailwindThemeNamespace> = {};
+  for (const [namespace, rootsOfNamespace] of found) {
+    const values = [
+      ...new Set([...rootsOfNamespace.values()].flatMap((set) => [...set])),
+    ];
+    // Every root of a namespace takes each of its values; a table that
+    // listed values per root would be needed otherwise.
+    for (const [root, suffixes] of rootsOfNamespace) {
+      if (suffixes.size !== values.length) {
+        throw new Error(
+          `The theme namespace ${namespace} has values its root ${root} does not take`,
+        );
+      }
+    }
+    namespaces[namespace] = {
+      roots: sorted(
+        Object.fromEntries(
+          [...rootsOfNamespace.keys()].map((root) => [
+            root,
+            properties.get(`${namespace} ${root}`) as string,
+          ]),
+        ),
+      ),
+      values: [...values].sort(),
+    };
+  }
+
   const { version } = JSON.parse(
     readFileSync(path.join(tailwindDirectory, "package.json"), "utf8"),
   ) as { version: string };
-  return { version, statics: sorted(statics), roots: sorted(roots) };
+  return {
+    version,
+    statics: sorted(statics),
+    roots: sorted(roots),
+    namespaces: sorted(namespaces),
+  };
 }
 
 function sorted<Value>(record: Record<string, Value>): Record<string, Value> {
@@ -314,8 +388,10 @@ export function printUtilityTable(table: UtilityTable): string {
  * utilities to, for the utilities style conversion writes: every static
  * utility that is plain declarations on its own class, and every functional
  * root that writes one property whatever the type of its value. Values are
- * those of Tailwind's default theme, written out. Generated from the
- * package; a test holds both tables to what the installed package compiles.
+ * those of Tailwind's default theme, written out. A third table lists the
+ * default theme's variables by namespace, with the roots whose utility of
+ * such a variable declares exactly a reference to it. Generated from the
+ * package; a test holds the tables to what the installed package compiles.
  */
 
 /** A functional root that writes one property. */
@@ -331,6 +407,18 @@ export interface TailwindFunctionalRoot {
   values?: Readonly<Record<string, string>>;
 }
 
+/** A namespace of theme variables, such as \`--color\`. */
+export interface TailwindThemeNamespace {
+  /**
+   * The roots whose utility of a variable of the namespace declares
+   * exactly \`var()\` of it, each with the property it declares:
+   * \`bg\` writes \`background-color: var(--color-zinc-900)\` as \`bg-zinc-900\`.
+   */
+  roots: Readonly<Record<string, string>>;
+  /** The default theme's variables of the namespace, by their suffix. */
+  values: readonly string[];
+}
+
 /** Each static utility with the declarations it compiles to. */
 export const TAILWIND_STATIC_UTILITIES: Readonly<
   Record<string, Readonly<Record<string, string>>>
@@ -340,5 +428,10 @@ export const TAILWIND_STATIC_UTILITIES: Readonly<
 export const TAILWIND_FUNCTIONAL_ROOTS: Readonly<
   Record<string, TailwindFunctionalRoot>
 > = ${JSON.stringify(table.roots, null, 2)};
+
+/** Each theme namespace of the default theme, by its name. */
+export const TAILWIND_THEME_NAMESPACES: Readonly<
+  Record<string, TailwindThemeNamespace>
+> = ${JSON.stringify(table.namespaces, null, 2)};
 `;
 }

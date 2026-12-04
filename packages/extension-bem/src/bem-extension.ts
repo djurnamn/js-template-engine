@@ -1,9 +1,7 @@
 import {
-  applyCasing,
   createNamingExtension,
   namingOf,
   normalizeClassList,
-  resolveCasings,
   writeNaming,
   type ClassRuntimeCall,
   type ConditionalModifier,
@@ -13,12 +11,16 @@ import {
   type NamingExtension,
   type NamingKeys,
   type NamingRoot,
-  type ResolvedCasing,
   type StylingContext,
   type StylingRuntime,
 } from "@js-template-engine/core";
 import { joinConditions } from "@js-template-engine/core/emitter";
 import type { ElementNode } from "@js-template-engine/types";
+import { bemConvention as spellingConvention } from "use-bem";
+import type {
+  NameForm,
+  NamingConvention as SpellingConvention,
+} from "use-naming";
 
 /**
  * BEM's key map: its block sits under `extensions.bem`, with `block` the
@@ -117,77 +119,60 @@ interface BemConvention extends NamingConvention {
   writtenState(state: string, source: NameSource): string;
 }
 
+/** How much of the convention a name is written with, by where it comes from. */
+const NAME_FORMS = {
+  "own-key": "exact",
+  "other-key": "cased",
+  naming: "namespaced",
+} as const satisfies Record<NameSource, NameForm>;
+
 /**
  * Builds the BEM convention from the extension's options: `block`,
  * `block__element`, `base--modifier`, and a state as a modifier or as a
  * prefixed class of its own.
  */
 function bemConvention(options: BemOptions): BemConvention {
-  const elementSeparator = options.elementSeparator ?? "__";
-  const modifierSeparator = options.modifierSeparator ?? "--";
-  const stateForm = options.state ?? "modifier";
-  if (stateForm !== "modifier" && stateForm !== "class") {
-    throw new Error(
-      `bem(): 'state' must be 'modifier' or 'class'; got ${JSON.stringify(stateForm)}`,
-    );
-  }
-  const statePrefix = options.statePrefix ?? "is-";
-  const { namespace } = options;
-  if (
-    namespace !== undefined &&
-    (typeof namespace !== "string" || !/^[A-Za-z0-9_-]+$/.test(namespace))
-  ) {
-    throw new Error(
-      `bem(): 'namespace' must be a word of letters, digits, hyphens and underscores, such as 'djui'; got ${JSON.stringify(namespace)}`,
-    );
-  }
   const { root } = options;
   if (root !== undefined && root !== "named-components" && root !== "always") {
     throw new Error(
       `bem(): 'root' must be 'named-components' or 'always'; got ${JSON.stringify(root)}`,
     );
   }
-  let casing: Record<keyof BemCasing, ResolvedCasing>;
+  let convention: SpellingConvention;
   try {
-    casing = resolveCasings<keyof BemCasing>(options.casing, {
-      block: "kebab",
-      element: "kebab",
-      modifier: "kebab",
-      state: "kebab",
+    convention = spellingConvention({
+      elementSeparator: options.elementSeparator,
+      modifierSeparator: options.modifierSeparator,
+      state: options.state,
+      statePrefix: options.statePrefix,
+      casing: options.casing,
+      namespace: options.namespace,
     });
   } catch (error) {
     // eslint-disable-next-line preserve-caught-error -- the message carries the original's; attaching a cause would change the thrown error
     throw new Error(`bem(): ${(error as Error).message}`);
   }
-  const written = (
-    name: string,
-    source: NameSource,
-    part: keyof BemCasing,
-  ): string => (source === "own-key" ? name : applyCasing(name, casing[part]));
 
   return {
-    component(name, source) {
-      if (source !== "naming" || namespace === undefined) {
-        return written(name, source, "block");
-      }
-      return casing.block.case === "verbatim"
-        ? `${namespace}${name}`
-        : applyCasing(`${namespace} ${name}`, casing.block);
-    },
+    component: (name, source) => convention.component(name, NAME_FORMS[source]),
     part: (blockClass, element, source) =>
-      `${blockClass}${elementSeparator}${written(element, source, "element")}`,
+      convention.part(blockClass, element, NAME_FORMS[source]),
     modifier: (baseClass, modifier, source) =>
-      `${baseClass}${modifierSeparator}${written(modifier, source, "modifier")}`,
+      convention.modifier(baseClass, modifier, NAME_FORMS[source]),
     state: (baseClass, state, source) =>
-      stateForm === "modifier"
-        ? `${baseClass}${modifierSeparator}${written(state, source, "state")}`
-        : `${statePrefix}${written(state, source, "state")}`,
-    stateIncludesBase: stateForm === "modifier",
-    separators: { part: elementSeparator, modifier: modifierSeparator },
-    writtenElement: (element, source) => written(element, source, "element"),
+      convention.state(baseClass, state, NAME_FORMS[source]),
+    stateIncludesBase: convention.stateIncludesBase,
+    separators: {
+      part: convention.separators.part,
+      modifier: convention.separators.modifier,
+    },
+    ...(convention.read === undefined ? {} : { read: convention.read }),
+    writtenElement: (element, source) =>
+      convention.partName(element, NAME_FORMS[source]),
     writtenModifier: (modifier, source) =>
-      written(modifier, source, "modifier"),
-    writtenState: (state, source) => written(state, source, "state"),
+      convention.modifierName(modifier, NAME_FORMS[source]),
+    writtenState: (state, source) =>
+      convention.stateName(state, NAME_FORMS[source]),
   };
 }
 
@@ -210,8 +195,9 @@ export interface BemExtension extends NamingExtension<"bem"> {
  * a node sets `naming.component`. Each name is written in the casing of
  * its part, kebab case by default, the block behind the `namespace`. In a
  * component that names at least one node the root element is the block
- * without a `naming` of its own; `root: 'always'` names every component's
- * root.
+ * without a `naming` of its own, as is, in a component with none, a root
+ * one of whose variant arms has a `modifier`, a `state` or a `style`;
+ * `root: 'always'` names every component's root.
  *
  * A name written under a node's `extensions.bem` block (`block`, `element`,
  * `modifiers`) is written exactly as given, with no casing and no

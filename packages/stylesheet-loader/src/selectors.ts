@@ -154,6 +154,100 @@ export function splitSubject(selector: string): SubjectSelector {
   };
 }
 
+/** A complex selector split at the rightmost compound that holds a class. */
+export interface ReachingSelector extends SubjectSelector {
+  /**
+   * What follows that compound, from the combinator after it on:
+   * `' > :first-child'`, `' > * + *'`.
+   */
+  reach: string;
+  /** How many compounds follow that compound. */
+  following: number;
+}
+
+/**
+ * Whether a selector holds a naming token: `:--part(`, `:--modifier(` or
+ * `:--state(`.
+ *
+ * @param selector - A selector.
+ * @returns Whether a token stands in it.
+ *
+ * @example
+ * holdsNamingToken('.card:--modifier(dense)'); // true
+ */
+export function holdsNamingToken(selector: string): boolean {
+  return /:--(?:part|modifier|state)\(/.test(selector);
+}
+
+/**
+ * Splits a complex selector at one of its compounds, counted from the end.
+ *
+ * @param selector - One complex selector, without a top-level comma.
+ * @param following - How many compounds follow the compound to split at.
+ * @returns The context before that compound, its simple selectors and what
+ *   follows it; `undefined` for a selector with fewer compounds.
+ *
+ * @example
+ * splitAtCompound('.card:--part(list) > :first-child', 1);
+ * // { context: '', subject: [.card, :--part(list)], reach: ' > :first-child' }
+ */
+export function splitAtCompound(
+  selector: string,
+  following: number,
+): ReachingSelector | undefined {
+  const compounds = compoundsOf(parseComplex(selector));
+  const index = compounds.length - 1 - following;
+  return index < 0 ? undefined : reachingAt(compounds, index);
+}
+
+function reachingAt(
+  compounds: ReturnType<typeof compoundsOf>,
+  index: number,
+): ReachingSelector {
+  const text = (compound: (typeof compounds)[number]): string =>
+    compound.nodes.map((node) => normalizeText(String(node))).join("");
+  const last = index === compounds.length - 1;
+  return {
+    context: compounds
+      .slice(0, index)
+      .map((compound) => text(compound) + compound.combinator)
+      .join(""),
+    subject: compounds[index].nodes.map(simpleSelectorOf),
+    reach: last
+      ? ""
+      : compounds[index].combinator +
+        compounds
+          .slice(index + 1)
+          .map((compound) => text(compound) + compound.combinator)
+          .join(""),
+    following: compounds.length - 1 - index,
+  };
+}
+
+/**
+ * Splits a complex selector whose subject holds no class at the rightmost
+ * compound before it that does, the compound the rule reaches from:
+ * `.list > :first-child` reaches the first child from `.list`.
+ *
+ * @param selector - One complex selector, without a top-level comma.
+ * @returns The context before that compound, its simple selectors and what
+ *   follows it; `undefined` when no compound before the subject holds a
+ *   class.
+ *
+ * @example
+ * splitAtReach('.card--large .card__list > :first-child');
+ * // { context: '.card--large ', subject: [.card__list], reach: ' > :first-child' }
+ */
+export function splitAtReach(selector: string): ReachingSelector | undefined {
+  const compounds = compoundsOf(parseComplex(selector));
+  for (let index = compounds.length - 2; index >= 0; index -= 1) {
+    if (compounds[index].nodes.some((node) => node.type === "class")) {
+      return reachingAt(compounds, index);
+    }
+  }
+  return undefined;
+}
+
 /**
  * Writes a complex selector in one canonical form, so two spellings of one
  * selector compare equal: whitespace is normalized, and inside each compound
@@ -365,4 +459,64 @@ export function resolveNestedSelector(
   return plain
     ? parents.map((parent) => replace(parent.trim()))
     : [replace(`:is(${parents.map((parent) => parent.trim()).join(", ")})`)];
+}
+
+/** The places of `&` in a selector, outside strings and attribute selectors. */
+function referencesIn(selector: string): number[] {
+  const places: number[] = [];
+  let quote: string | undefined;
+  let brackets = 0;
+  for (let index = 0; index < selector.length; index += 1) {
+    const character = selector[index];
+    if (quote !== undefined) {
+      if (character === "\\") {
+        index += 1;
+      } else if (character === quote) {
+        quote = undefined;
+      }
+    } else if (character === '"' || character === "'") {
+      quote = character;
+    } else if (character === "[") {
+      brackets += 1;
+    } else if (character === "]") {
+      brackets -= 1;
+    } else if (character === "&" && brackets === 0) {
+      places.push(index);
+    }
+  }
+  return places;
+}
+
+/**
+ * Resolves one nested selector against its parent rule's selectors, as Sass
+ * does: each `&` is the parent selector as written, a suffix joined to it
+ * (`&__title`) included, and a selector without `&` is a descendant of the
+ * parent (`.title` reads `& .title`, `> .title` reads `& > .title`). A
+ * parent list gives one selector per parent.
+ *
+ * @param parents - The parent rule's selectors, already resolved.
+ * @param nested - One selector of the nested rule.
+ * @returns The resolved selectors.
+ *
+ * @example
+ * resolveSassSelector(['.card'], '&__title:hover'); // ['.card__title:hover']
+ * resolveSassSelector(['.a', '.b'], '> li'); // ['.a > li', '.b > li']
+ */
+export function resolveSassSelector(
+  parents: readonly string[],
+  nested: string,
+): string[] {
+  const selector = nested.trim();
+  const places = referencesIn(selector);
+  return parents.map((parent) => {
+    const written = parent.trim();
+    if (places.length === 0) {
+      return `${written} ${selector}`;
+    }
+    let resolved = selector;
+    for (const place of [...places].reverse()) {
+      resolved = resolved.slice(0, place) + written + resolved.slice(place + 1);
+    }
+    return resolved;
+  });
 }

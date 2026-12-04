@@ -58,7 +58,10 @@ export interface DynamicTag {
  * `part` is the component itself. In a component where some element has a
  * `naming` object, an element with no element above it is named as the
  * component without a `naming` of its own, unless it refers to another
- * component.
+ * component. In a component with no `naming` object, such an element is
+ * named as the component all the same when one of its variant arms has a
+ * `modifier`, a `state` or a `style`, unless it or its arms are written in
+ * a convention's own keys.
  *
  * @example
  * const node: ElementNode = {
@@ -82,6 +85,39 @@ export interface NodeNaming {
   modifiers?: string[];
   /** States the node always carries. */
   states?: string[];
+  /**
+   * Names the template's style keys use that something else puts in the
+   * markup: another template naming the same component, or a script. They
+   * write no class; naming tokens are checked against them as well as
+   * against the template's own nodes.
+   */
+  setElsewhere?: NamesSetElsewhere;
+}
+
+/**
+ * The names of a node that something other than its template puts in the
+ * markup, for the naming tokens of the template's style keys.
+ *
+ * @example
+ * const naming: NodeNaming = {
+ *   setElsewhere: {
+ *     modifiers: ['dragging'],
+ *     parts: { place: { modifiers: ['target'] } },
+ *   },
+ * };
+ * // '&:--modifier(dragging)' and ':--part(place):--modifier(target)' are
+ * // names of the component, though no node of this template carries them
+ */
+export interface NamesSetElsewhere {
+  /** Modifiers of the node's own class. */
+  modifiers?: string[];
+  /** States of the node's own class. */
+  states?: string[];
+  /**
+   * Parts of the component, each with the modifiers and states of its class.
+   * Only on a node that is the component itself.
+   */
+  parts?: Record<string, { modifiers?: string[]; states?: string[] }>;
 }
 
 /**

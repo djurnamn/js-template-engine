@@ -375,12 +375,13 @@ a:hover { b: 2 }
           "a:hover {\n  b: 2;\n}",
           "@keyframes spin { to { rotate: 1turn } }",
           "@media print {\n  body {\n    c: 3;\n  }\n}",
-          ".card a {\n  e: 5;\n}",
         ].join("\n\n"),
       );
+      // A rule reaching what a node holds sits on the node.
       expect(rootOf(styled).attributes?.style).toEqual({
         a: "1",
         "@media print": { d: "4" },
+        "& a": { e: "5" },
       });
     });
 

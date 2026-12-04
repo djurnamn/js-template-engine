@@ -16,6 +16,7 @@ import { serializeNestedRules } from "./writers/nested-blocks";
 import {
   isAtRuleKeyOf,
   isStatementKey,
+  resolveAtRuleKey,
   resolveKey,
   toKebabCaseProperty,
 } from "./writers/style-keys";
@@ -53,6 +54,7 @@ export function stylesheetToolsFor(
         rule.style,
         rule.selfCompoundClasses,
         resolved,
+        rule.namingTokens,
       ),
     nestedRules: (rule, dialect) =>
       serializeNestedRules(
@@ -62,6 +64,7 @@ export function stylesheetToolsFor(
         dialect,
         resolved,
         passedThrough,
+        rule.namingTokens,
       ),
     fail: (message) => {
       throw new TemplateError(message);
@@ -423,11 +426,16 @@ function flatItems(
     if (key.startsWith("@")) {
       items.push({
         type: "at-rule",
-        header: key.trim(),
+        header: resolveAtRuleKey(key, selector, rule.namingTokens).trim(),
         children: flatItems(selector, value, rule, resolved),
       });
     } else {
-      const resolvedKey = resolveKey(key, selector, rule.selfCompoundClasses);
+      const resolvedKey = resolveKey(
+        key,
+        selector,
+        rule.selfCompoundClasses,
+        rule.namingTokens,
+      );
       if (resolvedKey !== "") {
         items.push(...flatItems(resolvedKey, value, rule, resolved));
       }

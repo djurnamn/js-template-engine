@@ -1,4 +1,5 @@
 import type {
+  NamingTokenResolver,
   NestedStyleObject,
   NestingDialect,
   SelfCompoundClassReader,
@@ -18,6 +19,7 @@ import { NESTABLE_AT_RULE } from "./nested-blocks";
 import {
   isAtRuleKeyOf,
   isStatementKey,
+  resolveAtRuleKey,
   resolveKey,
   toKebabCaseProperty,
 } from "./style-keys";
@@ -37,6 +39,8 @@ import {
  * @param collapse - What a naming extension makes of a class a key
  *   compounds with `&`: a readers, or separator vocabularies.
  * @param resolved - The at-rule names an extension of the build resolves.
+ * @param namingTokens - Writes the naming tokens in the style's keys as
+ *   classes; without it a token is written as it stands.
  * @returns The rule blocks, in order; none for a style with nothing to
  *   write.
  *
@@ -49,6 +53,7 @@ export function serializeRules(
   style: NestedStyleObject,
   collapse?: readonly SelfCompoundClassReader[] | readonly CollapseVocabulary[],
   resolved: readonly string[] = transitionResolvedAtRules(),
+  namingTokens?: NamingTokenResolver,
 ): string[] {
   const readers = selfCompoundClassReadersOf(collapse);
   const rules: string[] = [];
@@ -91,16 +96,32 @@ export function serializeRules(
       continue;
     }
     if (key.startsWith("@")) {
-      const wrapped = serializeRules(selector, value, readers, resolved)
+      const wrapped = serializeRules(
+        selector,
+        value,
+        readers,
+        resolved,
+        namingTokens,
+      )
         .join("\n\n")
         .split("\n")
         .map((line) => (line === "" ? line : `  ${line}`))
         .join("\n");
-      rules.push(`${key} {\n${wrapped}\n}`);
+      rules.push(
+        `${resolveAtRuleKey(key, selector, namingTokens)} {\n${wrapped}\n}`,
+      );
     } else {
-      const resolvedKey = resolveKey(key, selector, readers);
+      const resolvedKey = resolveKey(key, selector, readers, namingTokens);
       if (resolvedKey !== "") {
-        rules.push(...serializeRules(resolvedKey, value, readers, resolved));
+        rules.push(
+          ...serializeRules(
+            resolvedKey,
+            value,
+            readers,
+            resolved,
+            namingTokens,
+          ),
+        );
       }
     }
   }

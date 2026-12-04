@@ -3,10 +3,12 @@ import type {
   Extension,
   SelfCompoundClassReader,
 } from "@js-template-engine/types";
+import type { WrittenClass } from "use-naming";
 
 import {
   namesItself,
   namingKeyMapsOf,
+  writtenInKeys,
   resolveArmNaming,
   resolveNaming,
   type NameSource,
@@ -79,6 +81,14 @@ export interface NamingConvention {
    * `.card--wide`.
    */
   readonly separators?: { part: string; modifier: string };
+  /**
+   * Tells what a class written by hand is - a component's, a part's, a
+   * modifier's with its base, or a state's class of its own - for a
+   * convention that can tell more than its separators do (`is-open`, a part
+   * joined with a single hyphen). Naming tokens written after such a class
+   * are read with it; without it the class is read by its separators.
+   */
+  read?(className: string): WrittenClass;
 }
 
 /** The options every naming extension takes. */
@@ -107,6 +117,32 @@ export interface NamingExtension<Key extends string = string>
   extends StylingExtension {
   readonly key: Key;
   readonly naming: NamingDescription;
+  /**
+   * How the convention writes each part of a name as a class. The naming
+   * tokens of a style key (`:--part()`, `:--modifier()`, `:--state()`) are
+   * written through it; an extension without it writes none.
+   */
+  readonly convention?: NamingConvention;
+}
+
+/**
+ * Whether an extension is a naming extension: a styling extension that
+ * declares the keys of a naming convention.
+ *
+ * @param extension - An extension of a build.
+ * @returns Whether it names nodes.
+ *
+ * @example
+ * extensions.filter(isNamingExtension).length; // 1
+ */
+export function isNamingExtension(
+  extension: Extension,
+): extension is NamingExtension {
+  return (
+    (extension as { kind?: string }).kind === "styling" &&
+    typeof (extension as { naming?: unknown }).naming === "object" &&
+    (extension as { naming?: unknown }).naming !== null
+  );
 }
 
 /** A node's name written as the classes of one convention. */
@@ -204,9 +240,10 @@ export function namingOf(
  * as the component without a name of its own, in a component where some
  * element has a `naming` object or, with `root: 'always'`, in every
  * component, unless it sets `naming: false` or refers to another
- * component. In a component with no `naming` object, a node written in the
- * convention's own keys belongs to the component those keys set, or to
- * none.
+ * component; in a component with none, it is also named when one of its
+ * variant arms needs a class to carry its rule (see `variantsNeedName`).
+ * There, a node written in the convention's own keys belongs to the
+ * component those keys set, or to none.
  *
  * For each arm of a node's variants the extension contributes the class of
  * the arm's modifier or state, carried while the arm's condition holds. An
@@ -267,6 +304,7 @@ export function createNamingExtension<Key extends string>(
     kind: "styling",
     classKind: "semantic",
     naming: { keys, root, sources },
+    convention,
     overrideKeys: {
       node: [
         overrideKeys.component,
@@ -331,6 +369,14 @@ export function createNamingExtension<Key extends string>(
     ): readonly string[] {
       const naming = quietNamingOf(element, context);
       if (naming === undefined) {
+        const scope = scopeOf(element, context, description);
+        const dropped = resolveArmNaming(arm, scope, reader);
+        if (dropped !== undefined && scope.componentName !== undefined) {
+          // Without a name there is no class to write the arm's own from.
+          context.warn(
+            `The variant arm's ${dropped.kind} '${dropped.name}' gives no class: the element has no name, so the ${key} extension has no class to write it from. Name the element (naming: { part: '...' }, or naming: {} for the component itself), or move the arm to a named element`,
+          );
+        }
         return [];
       }
       const turnedOn = resolveArmNaming(
@@ -421,16 +467,20 @@ function scopeOf(
   if (context.namingScope !== undefined) {
     return context.namingScope;
   }
+  const keyMaps =
+    description === undefined
+      ? {}
+      : namingKeyMapsOf([
+          { key: description.keys.key, naming: description } as Extension,
+        ]);
+  const elements = [element, ...context.ancestorElements];
   return {
-    namesNodes: [element, ...context.ancestorElements].some((node) =>
-      isRecord(node.naming),
+    namesNodes: elements.some((node) => isRecord(node.naming)),
+    // Only the element and those above it are known here.
+    namesNodesByConventionKeys: elements.some((node) =>
+      writtenInKeys(node, keyMaps),
     ),
-    keyMaps:
-      description === undefined
-        ? {}
-        : namingKeyMapsOf([
-            { key: description.keys.key, naming: description } as Extension,
-          ]),
+    keyMaps,
   };
 }
 

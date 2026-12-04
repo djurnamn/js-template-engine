@@ -19,7 +19,8 @@ const result = process(template, {
 ```
 
 Each declaration resolves against the **same bundled v4 default theme** to
-its canonical named utility when the value is on the theme's scale, an
+its canonical named utility when the value is on the theme's scale or is
+one of its variables (`var(--color-zinc-900)` → `bg-zinc-900`), an
 arbitrary value (`padding: 3px` → `p-[3px]`) when it is not, or an
 arbitrary property (`mask-type: luminance` → `[mask-type:luminance]`) when
 the property has no utility family. A
@@ -49,6 +50,9 @@ opacity: 0                   → opacity-0
 margin-inline-start: 0.25rem → ms-1
 inset-inline-end: 1px        → inset-e-px
 letter-spacing: 0.03em       → tracking-[0.03em]
+background-color: var(--color-zinc-900) → bg-zinc-900
+border-radius: var(--radius-md)         → rounded-md
+padding: calc(var(--spacing) * 4)       → p-4
 ```
 
 - A utility is used only when it converts back to the declaration it came
@@ -73,6 +77,79 @@ letter-spacing: 0.03em       → tracking-[0.03em]
   composed with Tailwind's ring and inset shadow layers, and compute to
   five layers where the authored style has one.
 - `mask-type` stays an arbitrary property.
+
+### Theme variables
+
+A declaration whose value is a theme variable takes the variable's own
+utility where that utility declares exactly the declaration. A Tailwind
+build writes `bg-zinc-900` as `background-color: var(--color-zinc-900)`,
+so that declaration becomes `bg-zinc-900`. From the default theme this
+covers:
+
+| Variables | Utilities |
+|---|---|
+| `--color-*` | `bg-`, `text-`, `border-` and its sides, `outline-`, `decoration-`, `accent-`, `caret-`, `fill-`, `stroke-` |
+| `--radius-*` | `rounded-` and its single corners (`rounded-tl-`, `rounded-ss-`) |
+| `--font-*`, `--font-weight-*` | `font-` (`font-mono`, `font-bold`) |
+| `--tracking-*`, `--leading-*` | `tracking-`, `leading-` |
+| `--container-*` | `w-`, `min-w-`, `max-w-`, `inline-`, `min-inline-`, `max-inline-`, `basis-`, `columns-` |
+| `--breakpoint-*` | `max-w-screen-` |
+| `--ease-*`, `--animate-*`, `--aspect-*`, `--perspective-*` | `ease-`, `animate-`, `aspect-`, `perspective-` |
+| `--spacing` | the spacing utilities: `var(--spacing)` is `p-1`, `calc(var(--spacing) * 4)` is `p-4`, `calc(var(--spacing) * -2)` on a margin is `-mt-2` |
+
+The rest stay arbitrary values, since their utility declares something
+else: `text-sm` sets a line height beside `font-size: var(--text-sm)`,
+`shadow-md` and `blur-sm` compose their value through Tailwind's custom
+properties, `rounded-t-lg` sets two corners, and `p-0` writes `0px`, not
+a multiple of `--spacing`. So do a variable with a fallback
+(`var(--color-zinc-900, #000)` → `bg-[var(--color-zinc-900,_#000)]`) and a
+variable the theme does not declare (`var(--color-primary)` →
+`bg-[var(--color-primary)]`): the consumer's Tailwind build would not
+generate a utility for it.
+
+**A kit's own theme.** A utility of the kit's theme exists only in a
+Tailwind build that loads that theme. A consumer whose entry stylesheet
+does not declare `--color-primary` in `@theme` gets no rule for
+`bg-primary`, and the style would be lost without an error, where
+`bg-[var(--color-primary)]` needs only the variable at run time. So the
+theme's variables convert only when the build says the theme reaches the
+consumer: given a compiler loaded with the kit's theme stylesheet (see
+[Converting through the Tailwind compiler](converting-through-the-tailwind-compiler.md))
+and `themeShared: true`, `convertStyles` resolves them the same way, under
+every `output`:
+
+<!-- example: tailwind-convert-styles-theme -->
+```ts
+const compiler = await loadTailwindCompiler({
+  theme: 'src/styles/theme.css', // @theme { --color-primary: #123456; }
+});
+const result = process(template, {
+  extensions: [
+    react(),
+    tailwind({ convertStyles: true, compiler, themeShared: true }),
+  ],
+});
+// style: { backgroundColor: 'var(--color-primary)', borderRadius: 'var(--radius-md)' }
+// → className="bg-primary rounded-md"
+```
+
+`themeShared` defaults to `false`: the theme's own variables then stay
+arbitrary values (`bg-[var(--color-primary)]`), and only the default
+theme's convert. Ship the theme stylesheet with the components and tell
+consumers to import it from their Tailwind entry, after
+`@import "tailwindcss"`, before setting it. A kit built with
+`scaffold-ui-kit` sets it itself, for a styling whose shared modules hold
+the theme stylesheet and the stylesheets it imports.
+
+Each utility is checked against what the compiler generates for it, with
+or without `themeShared`. A variable declared with `@theme inline` is
+written by its utility as its value: with `--color-primary:
+var(--primary)`, `bg-primary` declares `background-color: var(--primary)`,
+so `var(--primary)` becomes `bg-primary` and `var(--color-primary)` stays
+an arbitrary value. A variable of the default theme stays an arbitrary
+value where the kit's theme removes it (`--color-*: initial`), declares it
+again inline, or gives its utility another variable to read
+(`--spacing-md` makes `max-w-md` declare `var(--spacing-md)`).
 
 ## Nested keys that convert
 
@@ -351,6 +428,18 @@ conditionalAttributes: [{ condition: "size === 'md'", attributes: { class: ['inp
 → 'input' + (size === 'md' ? ' input--md' : '')
           + (size !== 'md' ? ' h-9' : '') + (size === 'md' ? ' h-10.5' : '')
 ```
+
+A [naming token](https://github.com/djurnamn/js-template-engine/blob/main/documentation/styling.md#naming-tokens)
+names such a class without spelling it, and converts the same way with or
+without a naming extension in the build: a top-level `'&:--modifier(large)'`
+or `'&:--state(busy)'` key converts on the condition of the arm that turns
+the modifier or state on, its nested keys included
+(`'&:--modifier(large)': { ':hover': { ... } }` gives `hover:` utilities on
+that condition). Any other key holding a token (`'& > :--part(icon)'`,
+`'&:--modifier(large):hover'`) is the processing error any selector without
+a variant equivalent is, unless a naming extension in the build writes it
+as a class and [`unconvertedStyles: 'keep-style'`](fallbacks.md#styles-with-no-utility-form-unconvertedstyles)
+keeps it as a rule.
 
 A `conditionalAttributes` entry's own `style` is not converted: it stays
 the rule of the entry's class. A rule and a utility have no order between

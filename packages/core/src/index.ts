@@ -165,6 +165,15 @@ export {
   type NamedClass,
 } from "./named-classes";
 export {
+  namingTokensOf,
+  resolveCompiledStylesheetTokens,
+  resolveStylesheetTokens,
+  type CompiledStylesheetTokenProblem,
+  type CompiledStylesheetTokens,
+  type ComponentNamingTokens,
+  type NamingTokenComponent,
+} from "./naming-tokens";
+export {
   uncarriedStyleClassesOf,
   type UncarriedStyleClass,
 } from "./uncarried-style-classes";

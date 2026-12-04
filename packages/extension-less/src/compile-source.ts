@@ -6,13 +6,22 @@ export interface LessSource {
   filePath?: string;
   /** The absolute directories `@import` resolves against. */
   loadPaths: string[];
+  /**
+   * Whether the CSS ends with an inline source map, so a position in it can
+   * be read back as a line of the source.
+   */
+  sourceMap?: boolean;
 }
 
 /** The parts of the `less` package the compile calls. */
 interface LessCompiler {
   render(
     source: string,
-    options: { paths: string[]; filename?: string },
+    options: {
+      paths: string[];
+      filename?: string;
+      sourceMap?: { sourceMapFileInline: boolean };
+    },
   ): Promise<{ css: string }>;
 }
 
@@ -53,6 +62,9 @@ export function lessSourceCompilers(): Record<
       const { css } = await compiler.render(source.text, {
         paths: source.loadPaths,
         ...(source.filePath === undefined ? {} : { filename: source.filePath }),
+        ...(source.sourceMap === true
+          ? { sourceMap: { sourceMapFileInline: true } }
+          : {}),
       });
       return css;
     },

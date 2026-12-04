@@ -14,10 +14,7 @@ import {
   loadTailwindCompiler,
   type TailwindCompiler,
 } from "@js-template-engine/extension-tailwind";
-import {
-  attachStylesheet,
-  compileStylesheetSource,
-} from "@js-template-engine/stylesheet-loader";
+import { attachStylesheetSource } from "@js-template-engine/stylesheet-loader";
 import type {
   StylesheetLink,
   StylesheetPlacement,
@@ -117,6 +114,12 @@ export interface RenderCommandOptions {
    * to the working directory; turns the compiler on.
    */
   tailwindTheme?: string;
+  /**
+   * Says the theme stylesheet reaches the Tailwind build of the rendered
+   * output, so `tailwindConvertStyles` writes its variables as their
+   * tokens' utilities; takes `tailwindTheme`.
+   */
+  tailwindThemeShared?: boolean;
   /**
    * Gives every element of a converted component the part of Tailwind's
    * preflight that applies to it; takes the Tailwind compiler.
@@ -244,7 +247,8 @@ export async function renderCommand(
     console.error(SCRIPTING_DEPRECATION);
   }
 
-  // Loaded once for every template; only a conversion to styles reads it.
+  // Loaded once for every template; a conversion to styles reads it, and a
+  // conversion of styles to utilities reads its theme.
   let tailwindCompiler: TailwindCompiler | undefined;
   if (
     options.tailwindCompiler === true ||
@@ -257,10 +261,11 @@ export async function renderCommand(
     if (
       !options.styling.includes("tailwind") ||
       (options.tailwindOutput !== "styles" &&
+        options.tailwindConvertStyles !== true &&
         options.tailwindClassSource !== true)
     ) {
       console.error(
-        `error: ${flag} converts utilities to styles, so it takes --styling tailwind and --tailwind-output styles`,
+        `error: ${flag} converts utilities to styles, or styles' theme variables to utilities, so it takes --styling tailwind and --tailwind-output styles or --tailwind-convert-styles`,
       );
       process.exitCode = 1;
       return;
@@ -286,6 +291,17 @@ export async function renderCommand(
   ) {
     console.error(
       "error: --tailwind-preflight-reset resets the elements of utilities converted to CSS, so it takes --tailwind-output styles",
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (
+    options.tailwindThemeShared === true &&
+    (options.tailwindTheme === undefined ||
+      options.tailwindConvertStyles !== true)
+  ) {
+    console.error(
+      "error: --tailwind-theme-shared says the stylesheet of --tailwind-theme reaches the Tailwind build of the output, so its variables convert to their utilities; it takes --tailwind-theme and --tailwind-convert-styles",
     );
     process.exitCode = 1;
     return;
@@ -325,26 +341,13 @@ export async function renderCommand(
     return;
   }
 
-  // Compiled once; its rules are attached to the template before it renders.
-  let stylesheet: string | undefined;
-  if (options.stylesheet !== undefined) {
-    if (statSync(source).isDirectory()) {
-      console.error(
-        `error: --stylesheet holds the styles of one component, so it takes a template file; '${source}' is a directory`,
-      );
-      process.exitCode = 1;
-      return;
-    }
-    try {
-      stylesheet = await compileStylesheetSource(options.stylesheet, {
-        loadPaths: options.loadPath,
-        compilers: { ...sassSourceCompilers(), ...lessSourceCompilers() },
-      });
-    } catch (error) {
-      console.error(`error: ${formatError(error)}`);
-      process.exitCode = 1;
-      return;
-    }
+  // Its rules are attached to the template before it renders.
+  if (options.stylesheet !== undefined && statSync(source).isDirectory()) {
+    console.error(
+      `error: --stylesheet holds the styles of one component, so it takes a template file; '${source}' is a directory`,
+    );
+    process.exitCode = 1;
+    return;
   }
 
   // The two flags name one function, for utilities that stay classes.
@@ -406,6 +409,7 @@ export async function renderCommand(
           unconvertedStyles: options.tailwindUnconvertedStyles,
           classMerge: tailwindClassMerge,
           plainComposition: options.tailwindPlainComposition,
+          themeShared: options.tailwindThemeShared,
           classSource:
             options.tailwindClassSource === true &&
             options.tailwindClassSourceExcept !== undefined
@@ -440,13 +444,21 @@ export async function renderCommand(
               { namespace: options.namingNamespace, root: options.namingRoot },
             );
       const loaded = await loadTemplate(filePath);
+      // Under --styling-language scss an SCSS stylesheet is read as SCSS,
+      // so the SCSS written keeps its includes and @use lines.
       const template =
-        stylesheet === undefined
+        options.stylesheet === undefined
           ? loaded
-          : attachStylesheet(loaded, stylesheet, {
+          : await attachStylesheetSource(loaded, options.stylesheet, {
               extensions,
               componentName,
               layered: options.stylingLayer !== undefined,
+              stylesheetLanguage: options.stylingLanguage,
+              loadPaths: options.loadPath,
+              compilers: {
+                ...sassSourceCompilers(),
+                ...lessSourceCompilers(),
+              },
               ...(writtenFor === undefined ? {} : { writtenFor }),
             });
       // A style key naming a class of the stylesheet's styling that this

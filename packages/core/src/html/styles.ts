@@ -15,6 +15,7 @@ import { isExpressionBinding } from "../expression-binding";
 import type { ResolvedClassScope } from "../extension";
 import type { NormalizedComponent } from "../normalize";
 import { normalizeClassList } from "../normalize";
+import { resolveStylesheetTokens } from "../naming-tokens";
 import { selfCompoundClassesOf } from "../self-compound-class";
 import {
   deprecatedStatementAtRule,
@@ -183,6 +184,7 @@ export function stylesheetOf(
           selector: target.selector,
           style: styleOf(style),
           selfCompoundClasses: selfCompoundClassesOf(component, element),
+          namingTokens: component.namingTokens?.get(element),
         });
       }
     }
@@ -207,7 +209,11 @@ export function stylesheetOf(
           ? `.${conditionalClasses[0]}`
           : undefined);
       if (selector !== undefined) {
-        rules.push({ selector, style: styleOf(conditionalStyle) });
+        rules.push({
+          selector,
+          style: styleOf(conditionalStyle),
+          namingTokens: component.namingTokens?.get(element),
+        });
       }
     }
   });
@@ -217,7 +223,12 @@ export function stylesheetOf(
     // The component-level style is the author's own text, written ahead of
     // every node-derived rule.
     ...(component.style !== undefined && component.style.trim() !== ""
-      ? { componentStyle: component.style.trim() }
+      ? {
+          componentStyle: resolveStylesheetTokens(
+            component.style.trim(),
+            component.componentNamingTokens,
+          ),
+        }
       : {}),
     rules,
     ...(build.layer === undefined ? {} : { layer: build.layer }),
@@ -422,6 +433,8 @@ function sharedSelectorWarnings(
       target.selector,
       style,
       selfCompoundClassesOf(component, node),
+      undefined,
+      component.namingTokens?.get(node),
     ).flatMap(ruleEntries);
     styled.push({ element: node, path, selector: target.selector, entries });
     let warned = false;
