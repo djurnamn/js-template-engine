@@ -21,7 +21,7 @@ import {
 } from "../two-way-bindings";
 import { renderMarkup } from "./markup";
 import { printNodes } from "./serialize";
-import { collectCss, stylesheetFiles } from "./styles";
+import { collectCss, conditionalRuleSelector, stylesheetFiles } from "./styles";
 import { planTargets } from "./targeting";
 
 /**
@@ -88,6 +88,8 @@ export function renderHtml(
       ),
     ),
     ids: new Map(ids.map(({ id, value }) => [id.name, value])),
+    conditionalStyleInStylesheet: (entry) =>
+      conditionalRuleSelector(component, entry) !== undefined,
   });
 
   const sections: string[] = [];

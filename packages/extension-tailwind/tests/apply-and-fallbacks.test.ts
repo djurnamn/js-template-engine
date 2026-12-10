@@ -835,6 +835,123 @@ describe("unconvertedStyles under convertStyles", () => {
     ).toThrow(/the utility 'hover:m-2' authored on the node sets 'margin'/);
   });
 
+  describe("a kept rule naming a class of the component's own", () => {
+    const card = (
+      rootStyle: NestedStyleObject,
+      icon: Partial<ElementNode> = {},
+    ): Template => ({
+      type: "component",
+      name: "Card",
+      props: { size: { type: "'medium' | 'large'", default: "medium" } },
+      children: [
+        {
+          type: "element",
+          tag: "div",
+          attributes: { style: { padding: "1rem", ...rootStyle } },
+          variants: [
+            {
+              prop: "size",
+              values: { large: { style: { padding: "1.5rem" } } },
+            },
+          ],
+          children: [
+            {
+              type: "element",
+              tag: "span",
+              naming: { part: "icon" },
+              ...icon,
+            },
+          ],
+        },
+      ],
+    });
+    const warningsOf = (template: Template): string[] =>
+      process(template, {
+        extensions: [tailwind(keep)],
+      }).warnings.map((warning) => warning.message);
+
+    it("warns where the utility output writes the class on no element", () => {
+      const warnings = warningsOf(
+        card(
+          { "& .icon": { color: "red" } },
+          {
+            attributes: {
+              style: { width: "1rem", ".card--large &": { height: "2rem" } },
+            },
+          },
+        ),
+      );
+      expect(warnings).toHaveLength(2);
+      expect(warnings[1]).toBe(
+        "unconvertedStyles: 'keep-style' kept rules naming a class of the component Card that the utility styling writes on no element, so they match nothing: '& .icon' names '.icon', '.card--large &' names '.card--large'. Write the style on the element it styles, as a variant of that node, or write the class in the node's class attribute",
+      );
+    });
+
+    it("passes a class from outside the component silently", () => {
+      const warnings = warningsOf(card({ ".dark &": { color: "white" } }));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/^convertStyles keeps as stylesheet rules/);
+    });
+
+    it("passes a class the output writes silently", () => {
+      const warnings = warningsOf(
+        card(
+          { "& .icon": { color: "red" } },
+          { attributes: { class: "icon" } },
+        ),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/^convertStyles keeps as stylesheet rules/);
+    });
+
+    it("passes a class a naming extension in the build writes", () => {
+      const { warnings } = build(
+        card({ "& .Card__icon": { color: "red" } }),
+        keep,
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/^convertStyles keeps as stylesheet rules/);
+    });
+
+    it("passes a class a class expression can write when the component runs", () => {
+      const template: Template = {
+        type: "component",
+        name: "Panel",
+        props: { open: { type: "boolean" } },
+        children: [
+          {
+            type: "element",
+            tag: "div",
+            naming: { states: ["open"] },
+            attributes: {
+              class: [{ $expression: "open ? 'is-open' : ''" }],
+              style: {
+                padding: "1rem",
+                "&.is-open": { scrollSnapStop: "always" },
+              },
+            },
+          },
+        ],
+      };
+      const warnings = warningsOf(template);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/^convertStyles keeps as stylesheet rules/);
+    });
+
+    it("passes a class spelled from a name set elsewhere", () => {
+      const warnings = warningsOf(
+        card(
+          { "& .card__icon--dragging": { color: "red" } },
+          {
+            naming: { part: "icon", setElsewhere: { modifiers: ["dragging"] } },
+          },
+        ),
+      );
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/^convertStyles keeps as stylesheet rules/);
+    });
+  });
+
   it("changes nothing for a style that converts whole", () => {
     const template = styled(
       { padding: "1rem", ":hover": { color: "red" } },

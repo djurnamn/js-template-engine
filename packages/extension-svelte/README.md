@@ -220,7 +220,9 @@ Svelte 4 output: a generated wrapper on a dynamic-tag root types its event
 parameter in the markup, which Svelte 4 does not compile.
 
 A template that declares `ids` takes each instance's id from `$props.id()` in
-runes mode, which needs Svelte 5.20 or later. Legacy mode numbers instances
+runes mode, which needs Svelte 5.20 or later. A passthrough root in runes
+mode passes its class to Svelte as an array of class values, which needs
+Svelte 5.16 or later. Legacy mode numbers instances
 from one counter on `globalThis` that every component shares, so two
 components with the same prefix never render the same id; that counter keeps
 counting across server requests, so build with runes when the markup is
@@ -297,7 +299,24 @@ form:
   through it, since the snippet declaration would otherwise shadow the prop
   inside its own body and render itself. A passthrough root
   gathers the consumer's undeclared attributes into `...restProperties` and
-  exposes its DOM node through `element = $bindable(undefined)`. When an
+  exposes its DOM node through `element = $bindable(undefined)`. Its `class`
+  prop takes every value Svelte's `class` attribute does (`ClassValue` from
+  `svelte/elements`: a string, an array, or an object of conditional
+  classes), and its `style` prop takes `null`, so another element's
+  attributes, such as a state machine's normalized props, spread onto it
+  type-check. The root's own classes and the consumer's render as one array
+  Svelte resolves: `class={['surface', className]}`. Where the consumer's
+  class goes into the Tailwind extension's `classMerge` function, which
+  takes strings, the call reads it through a generated `consumerClassText`
+  helper that joins any class value into one string as Svelte would:
+  `twMerge('h-9 px-4', consumerClassText(className))`. Where it goes to a
+  component the root renders, a component-valued root's or a per-target
+  `tag` override's, it is typed `string`, the type any component is sure to
+  accept, and the root's classes join it into one string. A record the root
+  also spreads (`$spread`) joins its class to the consumer's as an array, so
+  an array or object class keeps its classes, read through
+  `consumerClassText` where it goes into `classMerge` or to a component.
+  When an
   element below it routes attributes (`passthrough: { attributes }`), the root
   spreads `{...consumerAttributes(restProperties, 'root')}`, that element
   `{...consumerAttributes(restProperties, 'routed')}`, and `Props` takes the
@@ -325,10 +344,18 @@ form:
   and the consumer could not cancel it. `touchstart` and `touchmove` stay
   passive, as Svelte attaches them by default, so a consumer's
   `preventDefault()` on them has no effect. A `once` binding merged with a
-  same-name one keeps its one-shot state in the merged handler for the same
-  reason. A key-guarded `once` checks its key before it is used up, so
-  another key leaves it armed, and the generated `once` helper accepts an
-  unset optional handler. Legacy components do not compose: their `on:` directives run
+  same-name one stays in the merged handler for the same reason. A
+  key-guarded `once` checks its key before it is used up, so another key
+  leaves it armed, and the generated `once` helper accepts an unset optional
+  handler. An event that fires while the handler is unset still uses up the
+  one shot, as in Vue. A `once` stays used up for its element when the handler prop or
+  the consumer's handler changes: the helper records each one-shot listener
+  against the element it ran on. A component's callback has no element, so
+  a `once` on a component node records against a key the node's attribute
+  makes each time it renders: each item an `{#each}` renders gets its own
+  one shot, a component rendered again (under an `{#if}`) gets a new one,
+  and a changed handler does not re-arm it, as each instance keeps its own
+  under Vue's `.once`. Legacy components do not compose: their `on:` directives run
   beside the spread, so a consumer's handler is not ordered first and cannot
   cancel them. The component branch of a root that may render a component
   is the exception (above), where legacy components compose as runes does.
@@ -524,7 +551,7 @@ clash):
 
 - in every component: `createBem`, `serializeStyleObject`,
   `consumerStyleValue`, `restProperties`;
-- where an event uses the `once` modifier: `once`, `onceRan`;
+- where an event uses the `once` modifier: `once`, `onceRan`, `onceSite`;
 - where an event uses `passive`: `on`;
 - where an event uses `passive` or `once`: `listenerElement`.
 

@@ -136,6 +136,23 @@ selector names, before the template is processed:
 - In a kit: a file named `button.styles.css`, `.styles.scss`, `.styles.sass`
   or `.styles.less` beside `button.ts` is attached by the build.
 
+A stylesheet can also name the classes with [naming tokens](#naming-tokens)
+in place of their spelling, so it holds under every naming convention.
+The root has no token of its own: a top-level `&` is the root, and a bare
+`:--modifier(large)` the root's modifier.
+
+```css
+& {
+  padding: 0.5rem 1rem;
+}
+:--modifier(large) {
+  font-size: 1.125rem;
+}
+:--part(icon) {
+  margin-inline-end: 0.5rem;
+}
+```
+
 After that the template behaves as if the styles had been written on its
 nodes, so every choice on this page applies to it. The loader refuses what
 it cannot place faithfully and names it: a rule for a class no node carries,
@@ -332,6 +349,10 @@ In a component named `Tabs`:
   class out, as `suit()` writes it, is written with that class inside
   `:where()`, as a variant's state rule is: `&:--state(open)` is
   `:where(.Tabs).is-open`, and `.Tabs--solid.is-open` beside a modifier.
+- **A modifier writes one class.** `:--part(tab):--modifier(wide)` is
+  `.tabs__tab--wide`, as Sass's `&__tab--wide` is, so a rule written the
+  long way, `.tabs__tab.tabs__tab--wide`, loses one class of specificity
+  when it becomes a token.
 - **A part's own rule.** A key that starts with `:--part(tab)` or
   `&:--part(tab)` is the rule of the tab's class, as Sass's `&__tab` is,
   never a compound with the node's selector: `.tabs__tab`, not

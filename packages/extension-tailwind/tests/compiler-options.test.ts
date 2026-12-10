@@ -9,6 +9,7 @@ import {
   normalizeTemplate,
   planTargets,
   process,
+  renderInstance,
   type StylingExtension,
   type TargetExtension,
 } from "@js-template-engine/core";
@@ -600,33 +601,52 @@ describe("preflightReset: the reset on the nodes of a component", () => {
     );
   });
 
-  it("writes every rule with its tag for a dynamic tag and reports it once per component", () => {
-    const { css, warnings } = stylesheet(
-      {
-        type: "component",
-        name: "Heading",
-        props: { as: { type: "string", default: "h2" } },
-        children: [
-          element({ $expression: "as", default: "h2" }, "font-bold", {
-            naming: {},
-            children: [
-              element({ $expression: "as", default: "span" }, "italic", {
-                naming: { part: "inner" },
-                children: [{ type: "slot" }],
-              }),
-            ],
-          }),
+  it("writes every rule with its tag for a dynamic tag and notes it once per component", () => {
+    const heading: Template = {
+      type: "component",
+      name: "Heading",
+      props: { as: { type: "string", default: "h2" } },
+      children: [
+        element({ $expression: "as", default: "h2" }, "font-bold", {
+          naming: {},
+          children: [
+            element({ $expression: "as", default: "span" }, "italic", {
+              naming: { part: "inner" },
+              children: [{ type: "slot" }],
+            }),
+          ],
+        }),
+      ],
+    };
+    const { css, warnings } = stylesheet(heading, { compiler: resetCompiler });
+    // A note: what the option did, asking nothing of the author.
+    expect(
+      process(heading, {
+        extensions: [
+          naming(),
+          tailwind({ output: "styles", compiler: resetCompiler }),
         ],
-      },
-      { compiler: resetCompiler },
-    );
+      }).warnings.map((warning) => warning.kind),
+    ).toEqual(["note"]);
+    // Outside a build, each such node gets the note.
+    expect(
+      renderInstance(heading, {
+        extensions: [
+          naming(),
+          tailwind({ output: "styles", compiler: resetCompiler }),
+        ],
+      }).warnings.map(({ kind, nodePath }) => ({ kind, nodePath })),
+    ).toEqual([
+      { kind: "note", nodePath: "children[0]" },
+      { kind: "note", nodePath: "children[0].children[0]" },
+    ]);
     expect(css).toContain(".heading:is(h1, h2, h3, h4, h5, h6) {");
     expect(css).toContain(".heading:is(a) {");
     expect(css).toContain(".heading__inner:is(a) {");
     // Both nodes have children, so no void element's rule is written.
     expect(css).not.toMatch(/:is\([^)]*\b(hr|input|img)\b/);
     expect(warnings).toEqual([
-      "The preflight reset of 2 nodes with a tag decided when the component runs holds every element's rule, each matched by its tag (&:is(a)), since the element is not known when the component is built",
+      "The preflight reset of a node with a tag decided when the component runs holds every element's rule, each matched by its tag (&:is(a)), since the element is not known when the component is built",
     ]);
   });
 
@@ -1381,8 +1401,8 @@ describe("classSource: utilities read from class", () => {
     // Each entry sets its own marker under its condition, beside its other
     // attributes; the node keeps its class.
     expect(styles.markup).toContain(
-      '<!-- if wide: aria-expanded="true" data-jte-card-0="Card" style="width: 100%; padding: calc(0.25rem * 8)" -->' +
-        '<!-- if tall: data-jte-card-1="Card" style="height: calc(0.25rem * 96)" -->' +
+      '<!-- if wide: aria-expanded="true" data-jte-card-0="Card" -->' +
+        '<!-- if tall: data-jte-card-1="Card" -->' +
         '<div class="card"></div>',
     );
     expect(styles.warnings).toEqual([]);

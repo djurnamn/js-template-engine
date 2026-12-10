@@ -4,6 +4,7 @@ import {
   type StylingContext,
 } from "@js-template-engine/core";
 import type { ElementNode, Template } from "@js-template-engine/types";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { convertUtilityClasses } from "../src/conversion/convert";
@@ -230,6 +231,27 @@ describe("style-to-utility conversion", () => {
     ).toEqual(["user-invalid:mt-0", "user-valid:mb-0"]);
   });
 
+  it("inverts a pseudo-class or pseudo-element key written with & as it does the key without", () => {
+    expect(
+      classesFor({
+        "&:hover": { opacity: "0.85" },
+        "&:focus-visible": { marginTop: "0" },
+        "&::placeholder": { color: "#fff" },
+        "@media (hover: hover)": {
+          "&:hover": { textDecorationLine: "underline" },
+        },
+        ":focus-within, &:active": { marginBottom: "0" },
+      }),
+    ).toEqual([
+      "hover:opacity-[0.85]",
+      "focus-visible:mt-0",
+      "placeholder:text-white",
+      "hover:underline",
+      "focus-within:mb-0",
+      "active:mb-0",
+    ]);
+  });
+
   it("keeps per-property expression values as the remaining style", () => {
     expect(
       convertStyleToUtilities(
@@ -270,6 +292,48 @@ describe("style-to-utility conversion", () => {
     expect(() =>
       classesFor({ ":hover": { "@include focus-ring": true } }),
     ).toThrow(/Sass include.*cannot be converted/s);
+  });
+});
+
+describe("converting a build that resolves its styles through Sass", () => {
+  // Any load path has every style compiled by Sass, which writes a nested
+  // key back with its `&`.
+  const loadPaths = [fileURLToPath(new URL(".", import.meta.url))];
+  const build = (style: Record<string, unknown>) =>
+    process(
+      {
+        type: "component",
+        name: "Button",
+        children: [
+          {
+            type: "element",
+            tag: "button",
+            naming: {},
+            attributes: { style },
+          },
+        ],
+      } as Template,
+      {
+        extensions: [tailwind({ convertStyles: true })],
+        styling: { loadPaths },
+      },
+    ).files[0].content;
+
+  it("converts a pseudo-class key, with or without its &", () => {
+    for (const key of [":hover", "&:hover"]) {
+      expect(build({ cursor: "pointer", [key]: { opacity: "0.85" } })).toBe(
+        '<button class="cursor-pointer hover:opacity-[0.85]"></button>\n',
+      );
+    }
+    expect(build({ "&:focus-visible": { opacity: "0.85" } })).toContain(
+      'class="focus-visible:opacity-[0.85]"',
+    );
+  });
+
+  it("names a key that does not convert as the author wrote it", () => {
+    expect(() => build({ ":first-line-ish": { opacity: "0.85" } })).toThrow(
+      "Cannot convert style selector ':first-line-ish'",
+    );
   });
 });
 
@@ -1000,7 +1064,6 @@ describe("reading back the keys utility-to-style conversion writes", () => {
       "&[data-a][data-b]",
       '&[title="x"]',
       "&:is(:where(.group):hover *)x",
-      "&:focus",
       ":popover-open",
     ]) {
       expect(() => classesFor({ [key]: { padding: "0.5rem" } }), key).toThrow(

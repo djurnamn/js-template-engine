@@ -1146,6 +1146,11 @@ function buildAttributeParts(
     !surfaceElement &&
     context.declaresRest === true &&
     nodeSpreads(attributes).includes("rest");
+  // A node spreading `rest` beside a class entry reading the consumer's class
+  // (`consumerClass(rest)`) already writes that class into its own list, so
+  // the spread leaves it out: Vue would join it to the list a second time.
+  const restSpread =
+    spreadsRest && readsRestClass(attributes) ? REST_WITHOUT_CLASS : "rest";
   // Whether an event composes with a consumer handler the spread carries.
   const composes = (event: EventDefinition): boolean => {
     const key = consumerListenerKey(event);
@@ -1164,7 +1169,10 @@ function buildAttributeParts(
   }
   parts.push(
     ...nodeSpreads(attributes).map(
-      (expression) => `v-bind=${directiveValue(expression)}`,
+      (expression) =>
+        `v-bind=${directiveValue(
+          spreadsRest && expression === "rest" ? restSpread : expression,
+        )}`,
     ),
   );
   // A class leads the authored attributes, where hand-written markup puts it.
@@ -1400,7 +1408,9 @@ function buildAttributeParts(
     );
     const rest = parts.filter((part) => !/^:?(class|style)=/.test(part));
     const attributesAt = rest.indexOf(
-      surfaceElement ? attributesBinding : `v-bind=${directiveValue("rest")}`,
+      surfaceElement
+        ? attributesBinding
+        : `v-bind=${directiveValue(restSpread)}`,
     );
     if (attributesAt === -1) {
       return parts;
@@ -2028,7 +2038,26 @@ function spreadsConsumerAttributes(
   return (
     expression === "$attrs" ||
     expression.startsWith(`${CONSUMER_ATTRIBUTES}($attrs, `) ||
-    (expression === "rest" && context.declaresRest === true)
+    ((expression === "rest" || expression === REST_WITHOUT_CLASS) &&
+      context.declaresRest === true)
+  );
+}
+
+/**
+ * The `rest` spread of a node whose class list takes the consumer's class
+ * itself: the consumer's attributes with their `class` left out, so Vue's
+ * merge doesn't join that class to the node's list a second time.
+ */
+const REST_WITHOUT_CLASS = "{ ...rest, class: undefined }";
+
+/**
+ * Whether one of a node's class expression entries is exactly
+ * `consumerClass(rest)`, which writes the consumer's class into the node's
+ * own class list.
+ */
+function readsRestClass(attributes: Attributes): boolean {
+  return classExpressions(attributes.class as Attributes["class"]).some(
+    (entry) => /^consumerClass\s*\(\s*rest\s*\)$/.test(entry),
   );
 }
 

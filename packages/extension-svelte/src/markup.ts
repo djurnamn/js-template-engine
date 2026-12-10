@@ -219,6 +219,11 @@ export interface SvelteContext {
    */
   usesOnceHelper: boolean;
   /**
+   * The number of runes one-shot listeners numbered so far, so each has its
+   * own number within the component.
+   */
+  onceListenerCount?: number;
+  /**
    * Set when a runes event binding rendered as a passive `{@attach}`
    * listener; the component builder then imports `on` from `svelte/events`.
    */
@@ -248,6 +253,21 @@ export interface SvelteContext {
   /** Set when a surface reads the rest without slot content, so the script
    *  declares it. */
   usesRestWithoutSlots?: boolean;
+  /**
+   * Set when a passthrough root's consumer class is read as a string: a
+   * class a component-valued root passes on to its component, or, in legacy
+   * mode, an argument of the component's class list function. The runes
+   * `Props` then type the class as a string.
+   */
+  readsConsumerClassAsString?: boolean;
+  /**
+   * Runes only: set when a passthrough root passes the consumer's class to
+   * the component's class list function, which may take strings only. The
+   * call reads it through the generated `consumerClassText` helper, which
+   * joins any class value Svelte's `class` attribute takes into one string,
+   * so the class stays typed as every such value.
+   */
+  usesConsumerClassText?: boolean;
   warnings: Warning[];
 }
 
@@ -264,6 +284,8 @@ export interface ComponentArmEvents {
 export const STYLE_SERIALIZER_NAME = "serializeStyleObject";
 /** The generated helper reading one property from the consumer's style. */
 export const CONSUMER_STYLE_VALUE_NAME = "consumerStyleValue";
+/** The generated helper joining the consumer's class value into a string. */
+export const CONSUMER_CLASS_TEXT_NAME = "consumerClassText";
 
 /**
  * The hoisted binding a component-valued dynamic root tag resolves to - the
@@ -1588,14 +1610,20 @@ function buildAttributeParts(
       : `${consumerRecord}.class`;
   const consumerStyle =
     consumerRecord === undefined ? "style" : `${consumerRecord}.style`;
-  // A component-valued root renders a component on one arm, where a `class:`
-  // directive is invalid, so its condition-gated classes join the `class`
-  // attribute on both arms instead.
-  const classDirectives = !(
-    override?.tag === undefined &&
-    isDynamicTag(node.tag) &&
-    node.tag.componentValued === true
-  );
+  // A component's props are its own: only an element's numeric attributes
+  // take a number, and a `class:` directive is invalid on a component.
+  const renderedTag = override?.tag ?? node.tag;
+  const rendersComponent =
+    typeof renderedTag === "string" && /^[A-Z]/.test(renderedTag);
+  // A component-valued root renders a component on one arm, and a tag
+  // override to a component renders one outright, so their condition-gated
+  // classes join the `class` attribute instead of `class:` directives.
+  const classDirectives =
+    !(
+      override?.tag === undefined &&
+      isDynamicTag(node.tag) &&
+      node.tag.componentValued === true
+    ) && !(override?.tag !== undefined && rendersComponent);
 
   // In BEM runtime mode this node renders its BEM classes as the `bem(...)`
   // call: the contributed literals are suppressed from the static class list
@@ -1637,16 +1665,57 @@ function buildAttributeParts(
   const classListFunctionFor = (
     staticClasses: string[],
     expressions: string[],
-  ): ClassListFunctionCall | undefined =>
-    override?.attributes?.class !== undefined
-      ? undefined
-      : classListFunctionCallFor(
-          context.classListFunction,
-          node,
-          staticClasses,
-          classConditionals,
-          expressions.length + (consumerClass === undefined ? 0 : 1),
-        );
+  ): ClassListFunctionCall | undefined => {
+    const call =
+      override?.attributes?.class !== undefined
+        ? undefined
+        : classListFunctionCallFor(
+            context.classListFunction,
+            node,
+            staticClasses,
+            classConditionals,
+            expressions.length + (consumerClass === undefined ? 0 : 1),
+          );
+    if (call !== undefined && consumerClass !== undefined) {
+      if (context.mode === "runes") {
+        context.usesConsumerClassText = true;
+      } else {
+        context.readsConsumerClassAsString = true;
+      }
+    }
+    return call;
+  };
+  // The consumer's class as a class list function's argument: in runes mode
+  // any class value, which the call reads joined into one string, since the
+  // function (Tailwind's `twMerge`) may take strings only, as Vue's call
+  // reads it through `normalizeClass`. A class a component-valued root or a
+  // tag override to a component passes on reads the combined record's class
+  // joined too: the consumer's is a string there, but a spread record's may
+  // be any class value.
+  const consumerClassFor = (
+    call: ClassListFunctionCall | undefined,
+  ): string | undefined => {
+    if (consumerClass === undefined || context.mode !== "runes") {
+      return consumerClass;
+    }
+    if (
+      call === undefined &&
+      (classDirectives || consumerRecord === undefined)
+    ) {
+      return consumerClass;
+    }
+    context.usesConsumerClassText = true;
+    return `${CONSUMER_CLASS_TEXT_NAME}(${consumerClass})`;
+  };
+  // In runes mode the consumer's class is any class value Svelte's `class`
+  // attribute takes, so a class it joins renders as an array Svelte resolves.
+  // A component-valued root, or a tag override to a component, passes its
+  // class on to a component, which may take only a string, so its consumer
+  // class stays one.
+  const consumerClassValue = context.mode === "runes" && classDirectives;
+  if (consumerClass !== undefined && !classDirectives) {
+    context.readsConsumerClassAsString = true;
+  }
 
   const parts: string[] = [];
   // Object spreads lead the authored attributes (which override per key).
@@ -1669,16 +1738,21 @@ function buildAttributeParts(
       const staticClasses = normalizeClassList(classValue).filter(
         (className) => !contributedClasses.has(className),
       );
+      const classListFunction = classListFunctionFor(
+        staticClasses,
+        classExpressions(classValue),
+      );
       parts.push(
         ...classParts(
           staticClasses,
           classConditionals,
           classExpressions(classValue),
           runtimeCallExpression,
-          consumerClass,
+          consumerClassFor(classListFunction),
           classDirectives,
           context.classReference,
-          classListFunctionFor(staticClasses, classExpressions(classValue)),
+          classListFunction,
+          consumerClassValue,
         ),
       );
       classRendered = true;
@@ -1748,6 +1822,7 @@ function buildAttributeParts(
   }
 
   if (!classRendered) {
+    const classListFunction = classListFunctionFor([], []);
     parts.splice(
       attributesStart,
       0,
@@ -1756,19 +1831,15 @@ function buildAttributeParts(
         classConditionals,
         [],
         runtimeCallExpression,
-        consumerClass,
+        consumerClassFor(classListFunction),
         classDirectives,
         context.classReference,
-        classListFunctionFor([], []),
+        classListFunction,
+        consumerClassValue,
       ),
     );
   }
 
-  // A component's props are its own: only an element's numeric attributes
-  // take a number.
-  const renderedTag = override?.tag ?? node.tag;
-  const rendersComponent =
-    typeof renderedTag === "string" && /^[A-Z]/.test(renderedTag);
   for (const conditional of conditionals) {
     for (const [name, value] of Object.entries(conditional.attributes)) {
       if (name === "class" || name === "style" || value === undefined) {
@@ -1819,6 +1890,14 @@ function buildAttributeParts(
   // component-valued root's component arm - so the wrapper annotates it.
   const eventOptions: EventRenderingOptions = {
     typedEventParameter: context.mode !== "runes" && isDynamicTag(node.tag),
+    nextOnceListener: () => {
+      context.onceListenerCount = (context.onceListenerCount ?? 0) + 1;
+      return context.onceListenerCount - 1;
+    },
+    // A component a node renders calls its callbacks with no element to
+    // record a one-shot listener against, so each render keys its own. A
+    // surface root renders once per instance, which keys it already.
+    keysOncePerRender: rendersComponent && !isPassthrough && !isRouted,
   };
   const attributeEventParts = (): string[] =>
     runesEventAttributes(
@@ -1982,7 +2061,11 @@ function escapeClassText(text: string, quote: '"' | "'"): string {
  * contributes nothing; once any other expression joins, the attribute
  * renders as an array joined after dropping its falsy entries, so each
  * expression is evaluated exactly once. The passthrough root's consumer
- * class, when given, joins last; standing alone it binds bare. Without
+ * class, when given, joins last; standing alone it binds bare. With
+ * `consumerClassValue` the consumer's class may be any value Svelte's `class`
+ * attribute takes - a string, an array or an object - so a class it joins
+ * renders as an array (`class={['surface', className]}`) Svelte resolves the
+ * way it resolves the attribute's own value. Without
  * `directivesAllowed` (a component-valued root, whose component arm takes no
  * directive) every condition-gated class joins the `class` attribute. A
  * class the `classReference` reads from the component's class scope is
@@ -2006,6 +2089,7 @@ function classParts(
   directivesAllowed = true,
   classReference: ClassReference = PLAIN_CLASS_REFERENCE,
   classListFunction?: ClassListFunctionCall,
+  consumerClassValue = false,
 ): string[] {
   if (classListFunction !== undefined) {
     const classList = (classes: string[]): string =>
@@ -2090,6 +2174,7 @@ function classParts(
     !expressionClasses.every(isReferenceExpression),
     mayBeEmpty,
     classReference,
+    consumerClassValue && consumerClass !== undefined,
   );
   return classAttribute === undefined
     ? directives
@@ -2097,12 +2182,16 @@ function classParts(
 }
 
 /** Renders the `class` attribute from its pieces, if there are any; one that
- *  `mayBeEmpty` binds `undefined` in place of an empty string. */
+ *  `mayBeEmpty` binds `undefined` in place of an empty string. With
+ *  `asClassValue`, several pieces render as an array Svelte resolves, which
+ *  takes a consumer class that is not a string and leaves no `class=""`
+ *  when every entry is empty. */
 function classAttributePart(
   pieces: ClassPiece[],
   evaluateOnce: boolean,
   mayBeEmpty = false,
   classReference: ClassReference = PLAIN_CLASS_REFERENCE,
+  asClassValue = false,
 ): string | undefined {
   if (pieces.length === 0) {
     return undefined;
@@ -2110,7 +2199,7 @@ function classAttributePart(
   const classList = (classes: string[], leadingSpace = false): string =>
     classListExpression(classes, classReference, { leadingSpace });
 
-  if (evaluateOnce || mayBeEmpty) {
+  if (evaluateOnce || mayBeEmpty || (asClassValue && pieces.length > 1)) {
     const entries = pieces.map((piece) => {
       switch (piece.kind) {
         case "static":
@@ -2121,6 +2210,9 @@ function classAttributePart(
           return piece.source;
       }
     });
+    if (asClassValue && pieces.length > 1) {
+      return `class={[${entries.join(", ")}]}`;
+    }
     const joined = `[${entries.join(", ")}].filter(Boolean).join(' ')`;
     return mayBeEmpty ? `class={${joined} || undefined}` : `class={${joined}}`;
   }
@@ -2145,7 +2237,8 @@ function classAttributePart(
       case "expression":
         return `class={${piece.source} || ''}`;
       case "consumer":
-        // The consumer's class is a string or `undefined`, so it binds bare.
+        // The consumer's class binds bare: Svelte resolves whatever class
+        // value it is, and leaves out an empty one.
         return `class={${piece.source}}`;
     }
   }

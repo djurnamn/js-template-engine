@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/stylesheet-loader",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Stylesheet loader for the JS Template Engine: reads a CSS, SCSS or Less stylesheet into the style objects of a data-defined component template, matched to its nodes by their classes",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

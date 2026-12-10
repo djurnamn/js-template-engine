@@ -292,8 +292,9 @@ What the option decides in the cases a build cannot read:
   each rule of an element names its tag (`.button:is(a)`,
   `.button:is(h1, h2, h3, h4, h5, h6)`), so whichever element is rendered
   gets its own. A node with children renders no void element, so those
-  rules are left out. The build warns once per component, since such a
-  stylesheet is longer.
+  rules are left out. Such a stylesheet is longer, so the build says so in
+  a note (a warning of the kind `'note'`), which a kit build prints once
+  for the kit and a check does not count.
 - **Attributes.** Where every attribute of a node is written in the
   template, a rule that needs another is left out: no `[hidden]` rule on a
   node that never has `hidden`, no focus ring rule on a `div` without

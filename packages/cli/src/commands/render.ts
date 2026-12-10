@@ -515,7 +515,9 @@ export async function renderCommand(
           warning.nodePath === undefined || warning.nodePath === ""
             ? ""
             : ` (at ${warning.nodePath})`;
-        console.error(`${label}: warning: ${warning.message}${location}`);
+        console.error(
+          `${label}: ${warning.kind === "note" ? "note" : "warning"}: ${warning.message}${location}`,
+        );
       }
 
       for (const writtenPath of writeOutputFiles(

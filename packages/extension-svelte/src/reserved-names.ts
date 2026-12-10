@@ -7,8 +7,8 @@ import type {
 /**
  * The names a Svelte component declares itself in its `<script>`, in
  * either mode: the BEM runtime import, the style helpers and the runes
- * rest, whatever the template; the once-event helper and its merged record
- * only where an event uses the `once` modifier, the event import where one
+ * rest, whatever the template; the once-event helper and its record only
+ * where an event uses the `once` modifier, the event import where one
  * uses `passive`, and an attached listener's element where one uses either.
  */
 export const SVELTE_RESERVED_NAMES: readonly ReservedName[] = Object.freeze([
@@ -17,6 +17,11 @@ export const SVELTE_RESERVED_NAMES: readonly ReservedName[] = Object.freeze([
   {
     name: "consumerStyleValue",
     description: "Svelte's consumer style helper",
+  },
+  {
+    name: "consumerClassText",
+    description:
+      "Svelte's helper joining a consumer's class for a class list function",
   },
   { name: "restProperties", description: "Svelte's rest" },
   {
@@ -31,7 +36,12 @@ export const SVELTE_RESERVED_NAMES: readonly ReservedName[] = Object.freeze([
   },
   {
     name: "onceRan",
-    description: "Svelte's merged one-shot listener record",
+    description: "Svelte's one-shot listener record",
+    when: { eventModifiers: ["once"] },
+  },
+  {
+    name: "onceSite",
+    description: "Svelte's per-render one-shot record key",
     when: { eventModifiers: ["once"] },
   },
   {

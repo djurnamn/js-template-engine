@@ -30,6 +30,7 @@ describe("Svelte validation", () => {
       "createBem",
       "serializeStyleObject",
       "consumerStyleValue",
+      "consumerClassText",
       "restProperties",
     ]) {
       const template = component({ props: { [name]: { type: "string" } } });

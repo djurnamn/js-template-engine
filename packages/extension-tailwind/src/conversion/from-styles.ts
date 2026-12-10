@@ -568,7 +568,7 @@ function pruneBlock(
       kept[key] = pruneBlock(value, path, context, insideHoverMedia);
     } else if (insideHoverMedia) {
       if (
-        key !== ":hover" &&
+        withoutLeadingAmpersand(key) !== ":hover" &&
         invertCompoundKey(key, [HOVER_MEDIA, key]) === undefined
       ) {
         miss(context, selectorMessage(HOVER_MEDIA));
@@ -736,7 +736,9 @@ function walkHoverMedia(
       continue;
     }
     const variant =
-      key === ":hover" ? "hover" : invertCompoundKey(key, [HOVER_MEDIA, key]);
+      withoutLeadingAmpersand(key) === ":hover"
+        ? "hover"
+        : invertCompoundKey(key, [HOVER_MEDIA, key]);
     if (variant === undefined) {
       context.fail(selectorMessage(HOVER_MEDIA));
     }
@@ -1114,6 +1116,15 @@ export function holdsNamingToken(key: string): boolean {
   return NAMING_TOKEN.test(key);
 }
 
+/**
+ * A pseudo-class or pseudo-element key with the `&` it may be written with
+ * left out: `'&:hover'` and `':hover'` select the same, and Sass writes a
+ * nested `':hover'` back as `'&:hover'`.
+ */
+function withoutLeadingAmpersand(key: string): string {
+  return key.startsWith("&:") ? key.slice(1) : key;
+}
+
 /** Inverts one nested selector or at-rule key to its variant prefix. */
 function invertSelector(
   key: string,
@@ -1133,9 +1144,10 @@ function invertSelector(
       return undefined;
     }
   }
+  const pseudo = withoutLeadingAmpersand(key);
   return (
-    REVERSE_PSEUDO_CLASS[key] ??
-    REVERSE_PSEUDO_ELEMENT[key] ??
+    REVERSE_PSEUDO_CLASS[pseudo] ??
+    REVERSE_PSEUDO_ELEMENT[pseudo] ??
     REVERSE_BREAKPOINTS[key] ??
     REVERSE_AT_RULE[key] ??
     invertAttributeKey(key) ??
@@ -1376,6 +1388,35 @@ export function selectorMessage(
     (keyPath.length === 0 ? "" : ` under '${keyPath.join(" ")}'`) +
     " to a Tailwind variant: it has no utility-variant equivalent and is " +
     "outside the supported conversion subset"
+  );
+}
+
+/**
+ * The error for a nested key holding a naming token under
+ * `unconvertedStyles: 'keep-style'`, in a build that writes no class for
+ * the token: the key has no variant, and a rule kept under it would match
+ * nothing.
+ *
+ * @param key - The key.
+ * @param keyPath - The keys it is nested under.
+ * @returns The message.
+ * @example
+ * keptTokenMessage('& :--part(icon)');
+ * // "Cannot convert style selector '& :--part(icon)' to a Tailwind variant, and unconvertedStyles: 'keep-style' cannot keep it: ..."
+ */
+export function keptTokenMessage(
+  key: string,
+  keyPath: readonly string[] = [],
+): string {
+  return (
+    `Cannot convert style selector '${key}'` +
+    (keyPath.length === 0 ? "" : ` under '${keyPath.join(" ")}'`) +
+    " to a Tailwind variant, and unconvertedStyles: 'keep-style' cannot " +
+    "keep it: its naming token stands for a class, and the utility styling " +
+    "writes no class for the token to match. Write the style on the element " +
+    "it styles instead: in that node's own style or, for a style that holds " +
+    "under a modifier or state, as a variant of that node, whose style " +
+    "converts to the node's utilities"
   );
 }
 

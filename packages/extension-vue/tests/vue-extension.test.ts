@@ -1694,6 +1694,40 @@ describe("vue() a withoutClass(rest) node's style", () => {
   });
 });
 
+describe("vue() a rest node's consumerClass(rest) class entry", () => {
+  const restNode = (entry: string): Template => ({
+    type: "component",
+    name: "Select",
+    rest: { tag: "select" },
+    children: [
+      {
+        type: "element",
+        tag: "select",
+        attributes: {
+          $spread: { $expression: "rest" },
+          class: ["select", { $expression: entry }],
+        },
+      },
+    ],
+  });
+
+  it("spreads rest without its class, which the class list already takes", () => {
+    // Vue joins a spread's class to the node's list, so a spread carrying
+    // the consumer's class would write it a second time.
+    expect(
+      fileContent(restNode("consumerClass(rest)")).replace(/\s+/g, " "),
+    ).toContain(
+      `<select class="select" :class="[consumerClass(rest)]" v-bind="{ ...rest, class: undefined }"`,
+    );
+  });
+
+  it("spreads the whole of rest beside a class entry not reading it", () => {
+    expect(fileContent(restNode("tone")).replace(/\s+/g, " ")).toContain(
+      `<select class="select" :class="[tone]" v-bind="rest"`,
+    );
+  });
+});
+
 describe("vue() class lists", () => {
   it("joins the conditions of a class repeated across conditional entries", () => {
     const content = fileContent([

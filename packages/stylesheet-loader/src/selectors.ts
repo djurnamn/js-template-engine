@@ -180,6 +180,35 @@ export function holdsNamingToken(selector: string): boolean {
 }
 
 /**
+ * Whether a selector holds the nesting selector `&`. In a rule at the top
+ * of a stylesheet, `&` stands for the component's root.
+ *
+ * @param selector - A selector.
+ * @returns Whether `&` stands in it; `false` for a selector that does not
+ *   parse.
+ *
+ * @example
+ * holdsNestingSelector('&:hover'); // true
+ * holdsNestingSelector('[title="&"]'); // false
+ */
+export function holdsNestingSelector(selector: string): boolean {
+  if (!selector.includes("&")) {
+    return false;
+  }
+  let found = false;
+  try {
+    selectorParser()
+      .astSync(selector)
+      .walkNesting(() => {
+        found = true;
+      });
+  } catch {
+    return false;
+  }
+  return found;
+}
+
+/**
  * Splits a complex selector at one of its compounds, counted from the end.
  *
  * @param selector - One complex selector, without a top-level comma.

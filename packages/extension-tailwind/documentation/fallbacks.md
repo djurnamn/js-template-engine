@@ -90,3 +90,19 @@ element itself (`& + &`, `.theme &`) can set the same value as a
 declaration that converts, or as a utility authored on the node, the build
 fails and names both. A kept rule for another element (`& > .card__icon`)
 is not compared.
+
+A kept rule can only match a class that something writes. Where a kept
+key names a class of the component's own - one its template writes as a
+literal class, or one spelled from the names it declares, such as
+`.card--large` for a Card with a `large` modifier - and no element of the
+utility output carries it, the component gets a second warning naming the
+key and the class: the rule matches nothing. A class from outside the
+component, such as a theme's `.dark`, passes without one. So does a class
+that can be written when the component runs: any class, where an element
+of the component writes a class expression
+(`class: [{ $expression: "open ? 'is-open' : ''" }]`), and a class spelled
+from a name `naming.setElsewhere` lists, which a script or another
+template writes. A key holding a naming token (`& :--part(icon)`, or `:--modifier(large) &` on a part) is
+not kept at all in a build with no naming extension: the utility styling
+writes no class for the token, so it stays a processing error that points
+at the style's place on the element it styles, as a variant of that node.

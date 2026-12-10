@@ -369,10 +369,12 @@ export interface Warning {
   /**
    * What the warning is about, when a renderer sorts it: `'unevaluated'`
    * for an expression `renderInstance` could not evaluate and left out,
-   * `'unresolved'` for a component reference it left out. Other warnings,
-   * such as a styling extension's, carry none.
+   * `'unresolved'` for a component reference it left out, `'note'` for one
+   * that says what the build did and asks nothing of the author (a kit
+   * build prints it once as a note, and a check does not count it). Other
+   * warnings carry none.
    */
-  kind?: "unevaluated" | "unresolved";
+  kind?: "unevaluated" | "unresolved" | "note";
 }
 
 /**

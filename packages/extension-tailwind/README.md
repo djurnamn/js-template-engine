@@ -195,7 +195,9 @@ class string.
   without the class, which the call already holds.
 - **In Svelte** the node's condition-gated classes are arguments of the
   call, or entries beside it, in place of `class:` directives, in both
-  modes.
+  modes. In runes mode the consumer's class may be a string, an array or
+  an object, so the call reads it through a generated `consumerClassText`
+  helper that joins it into one string.
 - **`output: 'classes'` only.** Under `'styles'` and `'apply'` the option
   is an error when the extension is created: the utilities are rules of
   the component's stylesheet there, so the class list holds none to

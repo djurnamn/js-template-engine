@@ -1415,9 +1415,9 @@ describe("render", () => {
         .mock.calls.map(([line]) => String(line));
       expect(lines).toEqual([
         expect.stringMatching(
-          /card\.json: error: No node of the component carries a class of the rule '\.card__footer' \(line 1\)\. The component's classes in this build are \.card, \.card--small, \.card--large, \.card__title\. /,
+          /card\.json: error: No node of the component carries a class of the rule '\.card__footer' \(line 1 of [^)]*card\.styles\.css\)\. The component's classes in this build are \.card, \.card--small, \.card--large, \.card__title\. /,
         ),
-        expect.stringContaining("the rule '.nope' (line 2)"),
+        expect.stringContaining(`the rule '.nope' (line 2 of ${stylesheet})`),
       ]);
     });
 

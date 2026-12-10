@@ -45,6 +45,24 @@ describe("consumerAndSpread", () => {
     );
   });
 
+  it("joins the class values as an array where the target resolves them", () => {
+    const runes = helper({
+      classKey: "class",
+      style: "text",
+      handlerPattern: "/^on/",
+      classJoin: "value",
+    });
+    const given = ["given", { on: true }];
+    const machine = { machine: true };
+    expect(runes({ class: given }, { class: machine }).class).toEqual([
+      given,
+      machine,
+    ]);
+    expect(runes({ class: undefined }, { class: machine }).class).toBe(machine);
+    expect(runes({ class: "" }, { class: machine }).class).toBe(machine);
+    expect(runes({ class: given }, { class: undefined }).class).toBe(given);
+  });
+
   it("merges the styles, the record's declarations winning", () => {
     expect(
       react(

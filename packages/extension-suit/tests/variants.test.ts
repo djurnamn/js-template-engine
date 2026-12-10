@@ -206,7 +206,7 @@ describe("variants built with suit()", () => {
 }
 </style>
 
-<!-- if size === 'small': class="Button--small" --><!-- if size === 'large': class="Button--large" --><!-- if disabled: class="is-disabled" style="opacity: 0.5" --><!-- if interactive: class="Button--interactive" style="cursor: pointer" --><button class="Button"></button>
+<!-- if size === 'small': class="Button--small" --><!-- if size === 'large': class="Button--large" --><!-- if disabled: class="is-disabled" --><!-- if interactive: class="Button--interactive" --><button class="Button"></button>
 `);
   });
 

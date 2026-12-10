@@ -287,6 +287,52 @@ describe("the @include claim", () => {
     });
   });
 
+  it("gives back a nested key as the author wrote it, with or without its &", () => {
+    // Blocks nested as the engine's SCSS writer nests them, a pseudo key
+    // given its `&`.
+    const block = (selector: string, style: object): string =>
+      `${selector.startsWith(":") ? `&${selector}` : selector} {\n${Object.entries(
+        style,
+      )
+        .map(([key, value]) =>
+          typeof value === "object"
+            ? block(key, value as object)
+            : `${key}: ${String(value)};`,
+        )
+        .join("\n")}\n}`;
+    const tools: StylesheetTools = {
+      ...fakeTools(),
+      nestedRules: (rule) => [block(rule.selector, rule.style)],
+    };
+    expect(
+      sass({ loadPaths: ["."], output: false }).atRules.resolve!(
+        {
+          language: "css",
+          componentStyle: "",
+          overrides: {},
+          styles: [
+            {
+              color: "red",
+              ":hover": { color: "blue" },
+              "&:focus-visible": { color: "green" },
+              "& > li": { margin: 0 },
+              "@media (min-width: 40rem)": { ":active": { color: "black" } },
+            },
+          ],
+        },
+        tools,
+      )?.styles,
+    ).toEqual([
+      {
+        color: "red",
+        ":hover": { color: "blue" },
+        "&:focus-visible": { color: "green" },
+        "& > li": { margin: "0" },
+        "@media (min-width: 40rem)": { ":active": { color: "black" } },
+      },
+    ]);
+  });
+
   it("keeps expression values out of the compile and puts them back", () => {
     const binding = { $expression: "tone" };
     expect(

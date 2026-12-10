@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-suit",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "SUIT CSS extension for the JS Template Engine: contributes ComponentName-descendantName--modifierName classes to data-defined component templates",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

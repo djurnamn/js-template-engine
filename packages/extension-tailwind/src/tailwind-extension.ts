@@ -44,7 +44,11 @@ import {
   type StyleDeclaration,
   type StyleSplit,
 } from "./conversion/fallbacks";
-import { holdsNamingToken, selectorMessage } from "./conversion/from-styles";
+import {
+  holdsNamingToken,
+  keptTokenMessage,
+  selectorMessage,
+} from "./conversion/from-styles";
 import { splitCandidate } from "./conversion/parse";
 import { plausibleProperties } from "./conversion/unsupported-utilities";
 import { registeredPropertyRules } from "./conversion/registered-properties";
@@ -130,7 +134,9 @@ export interface TailwindOptions {
    *   element's own class, with a warning on the element. Where it can set
    *   the same value as a declaration that converts, the two are a
    *   processing error naming both: a stylesheet rule and a utility have no
-   *   order the template controls.
+   *   order the template controls. A kept rule naming a class of the
+   *   component's own that no element of the output carries matches
+   *   nothing, and is a warning naming the key and the class.
    */
   unconvertedStyles?: "error" | "keep-style";
   /**
@@ -516,6 +522,13 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       taken: [],
       unchecked: [],
       keptStyles: [],
+      ownClasses: {
+        literal: new Set(),
+        names: new Set(),
+        setElsewhere: new Set(),
+        writtenAtRunTime: false,
+        carriers: [],
+      },
       resetByTag: 0,
       resetLeftOut: 0,
       readAsUtilities: [],
@@ -645,6 +658,11 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
           ? context.fail(message)
           : context.error(message);
       const arms = context.variantArms ?? [];
+      // Under keep-style, what the element writes and carries, for the
+      // component's check of the classes its kept rules name.
+      if (keepStyles && context.build !== undefined) {
+        recordOwnClasses(reportOf(context.build).ownClasses, element, context);
+      }
       // A naming token is written as a class by a naming extension. In a
       // build without one, a token left in a style would reach the
       // stylesheet as it stands.
@@ -667,12 +685,21 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
         }
         return undefined;
       }
-      const reportUnwrittenTokens = (styles: readonly unknown[]): void => {
+      // Under keep-style, a token key is what keep-style took out of the
+      // style: the message says why it cannot be kept either.
+      const reportUnwrittenTokens = (
+        styles: readonly unknown[],
+        kept = false,
+      ): void => {
         if (writesNamingTokens) {
           return;
         }
         for (const { key, keyPath } of namingTokenKeysOf(styles)) {
-          report(selectorMessage(key, keyPath));
+          report(
+            kept
+              ? keptTokenMessage(key, keyPath)
+              : selectorMessage(key, keyPath),
+          );
         }
       };
       reportUnwrittenTokens(conditionalStyles);
@@ -766,13 +793,17 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       });
       const conversion =
         kept === undefined ? converted : kept.restore(converted);
-      reportUnwrittenTokens([
-        conversion.remainingStyle,
-        ...conversion.variants.map(
-          (variant) =>
-            (variant as { remainingStyle?: NestedStyleObject }).remainingStyle,
-        ),
-      ]);
+      reportUnwrittenTokens(
+        [
+          conversion.remainingStyle,
+          ...conversion.variants.map(
+            (variant) =>
+              (variant as { remainingStyle?: NestedStyleObject })
+                .remainingStyle,
+          ),
+        ],
+        kept !== undefined,
+      );
       // A style with nothing to lift - none, or a pure whole-object
       // expression - is left as it is.
       if (
@@ -797,7 +828,11 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
     },
     contributeComponentCss(
       contributedStyles: readonly NestedStyleObject[],
-      component?: { build?: StylingBuild; warn(message: string): void },
+      component?: {
+        build?: StylingBuild;
+        warn(message: string): void;
+        note?(message: string): void;
+      },
     ): string | undefined {
       const gathered =
         component?.build === undefined
@@ -812,14 +847,29 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
         }
         if (gathered.keptStyles.length > 0) {
           component.warn(keptStylesWarning(gathered.keptStyles));
+          const unwritten = unwrittenOwnClasses(
+            gathered.keptStyles,
+            gathered.ownClasses,
+          );
+          if (unwritten.length > 0) {
+            component.warn(
+              unwrittenOwnClassesWarning(
+                gathered.ownClasses.componentName,
+                unwritten,
+              ),
+            );
+          }
         }
         if (gathered.readAsUtilities.length > 0) {
           component.warn(readAsUtilitiesWarning(gathered.readAsUtilities));
         }
-        if (gathered.resetByTag > 0 || gathered.resetLeftOut > 0) {
-          component.warn(
-            resetWarning(gathered.resetByTag, gathered.resetLeftOut),
-          );
+        // A reset by tag is what the option does for such a node, which asks
+        // nothing of the author, so it is a note where the build takes one.
+        if (gathered.resetByTag > 0) {
+          (component.note ?? component.warn)(DYNAMIC_TAG_RESET_NOTE);
+        }
+        if (gathered.resetLeftOut > 0) {
+          component.warn(resetLeftOutWarning(gathered.resetLeftOut));
         }
       }
       if (output === "classes") {
@@ -1230,7 +1280,7 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       if (context.build !== undefined) {
         reportOf(context.build).resetLeftOut += 1;
       } else {
-        context.warn(resetWarning(0, 1));
+        context.warn(resetLeftOutWarning(1));
       }
       return converted;
     }
@@ -1238,7 +1288,8 @@ export function tailwind(options: TailwindOptions = {}): TailwindExtension {
       if (context.build !== undefined) {
         reportOf(context.build).resetByTag += 1;
       } else {
-        context.warn(resetWarning(1, 0));
+        // What the option does for such a node asks nothing of the author.
+        (context.note ?? context.warn)(DYNAMIC_TAG_RESET_NOTE);
       }
     }
     // The attributes the element can carry are known unless it takes some
@@ -1808,6 +1859,213 @@ function keptStylesWarning(entries: readonly KeptStyleEntry[]): string {
     )}. They stay rules of their node's own class beside its utilities; the first is kept because: ${entries[0].reason}`;
 }
 
+/**
+ * What a component's template writes as classes and what its output
+ * carries, gathered element by element under `unconvertedStyles:
+ * 'keep-style'`.
+ */
+interface OwnClasses {
+  /** The component's name, where the elements belong to a named one. */
+  componentName?: string;
+  /**
+   * The literal classes the template writes: in a class attribute, in a
+   * `conditionalAttributes` entry, or on a variant arm.
+   */
+  literal: Set<string>;
+  /**
+   * The words of the names the template declares: the component's name,
+   * its parts, and the modifiers and states of its nodes and arms. A
+   * naming convention spells its classes from them.
+   */
+  names: Set<string>;
+  /**
+   * The words of the names `naming.setElsewhere` lists: something other
+   * than the template (another template, a script) writes their classes.
+   */
+  setElsewhere: Set<string>;
+  /**
+   * Whether an element writes a class at run time, through a class
+   * expression of its `class` or of a `conditionalAttributes` entry.
+   */
+  writtenAtRunTime: boolean;
+  /** For each element, whether the output gives it a class. */
+  carriers: Array<(className: string) => boolean>;
+}
+
+/** The lowercase words of a name or a class: `iconLabel` and `icon-label` are `icon`, `label`. */
+function wordsOf(name: string): string[] {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.toLowerCase());
+}
+
+/**
+ * Records what one element writes as classes and what the output carries
+ * on it: its literal classes, the names its naming and its arms declare,
+ * and the element's own answer to whether it carries a class.
+ */
+function recordOwnClasses(
+  own: OwnClasses,
+  element: ElementNode,
+  context: StylingContext,
+): void {
+  const componentName = context.namingScope?.componentName;
+  if (componentName !== undefined) {
+    own.componentName ??= componentName;
+  }
+  const arms = context.variantArms ?? [];
+  for (const className of [
+    ...normalizeClassList(element.attributes?.class),
+    ...(element.conditionalAttributes ?? []).flatMap((entry) =>
+      normalizeClassList(entry.attributes.class),
+    ),
+    ...arms.flatMap((arm) => arm.classes),
+  ]) {
+    own.literal.add(className);
+  }
+  if (
+    [
+      element.attributes?.class,
+      ...(element.conditionalAttributes ?? []).map(
+        (entry) => entry.attributes.class,
+      ),
+    ].some((value) => classExpressions(value).length > 0)
+  ) {
+    own.writtenAtRunTime = true;
+  }
+  const naming = element.naming === false ? undefined : element.naming;
+  const elsewhere = naming?.setElsewhere;
+  for (const name of [
+    componentName,
+    naming?.component,
+    naming?.part,
+    ...(naming?.modifiers ?? []),
+    ...(naming?.states ?? []),
+    ...arms.flatMap((arm) => [arm.modifier, arm.state]),
+  ]) {
+    if (typeof name === "string") {
+      wordsOf(name).forEach((word) => own.names.add(word));
+    }
+  }
+  for (const name of [
+    ...(elsewhere?.modifiers ?? []),
+    ...(elsewhere?.states ?? []),
+    ...Object.entries(elsewhere?.parts ?? {}).flatMap(([part, names]) => [
+      part,
+      ...(names?.modifiers ?? []),
+      ...(names?.states ?? []),
+    ]),
+  ]) {
+    wordsOf(name).forEach((word) => own.setElsewhere.add(word));
+  }
+  own.carriers.push(
+    (className) => context.classConditions?.(className) !== undefined,
+  );
+}
+
+/**
+ * Whether a class is one of the component's own: a literal class its
+ * template writes, or a class spelled from nothing but the names it
+ * declares (`card--large` for a component Card with a `large` modifier,
+ * `card__icon` for its part `icon`), an `is` prefix allowed for a state.
+ * A class with any other word (`dark`, `theme-blue`) is taken as coming
+ * from outside the component.
+ */
+function isOwnClass(className: string, own: OwnClasses): boolean {
+  if (own.literal.has(className)) {
+    return true;
+  }
+  const named = namedWordsOf(className);
+  return (
+    named.length > 0 &&
+    named.every((word) => own.names.has(word) || own.setElsewhere.has(word))
+  );
+}
+
+/** The words of a class, without the `is` prefix of a state. */
+function namedWordsOf(className: string): string[] {
+  const words = wordsOf(className);
+  return words[0] === "is" && words.length > 1 ? words.slice(1) : words;
+}
+
+/**
+ * Whether a class of the component's own may be written by something other
+ * than the template's markup: a class expression, which can write any class
+ * when the component runs, or a script or another template, for a class
+ * spelled with a name of `naming.setElsewhere`.
+ */
+function mayBeWrittenElsewhere(className: string, own: OwnClasses): boolean {
+  return (
+    own.writtenAtRunTime ||
+    (!own.literal.has(className) &&
+      namedWordsOf(className).some((word) => own.setElsewhere.has(word)))
+  );
+}
+
+/** The classes a selector names, outside its quoted strings. */
+function classesOfSelector(selector: string): string[] {
+  const unquoted = selector.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,
+    '""',
+  );
+  return [...unquoted.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map(
+    (match) => match[1],
+  );
+}
+
+/**
+ * The classes of the component's own that its kept rules name and no
+ * element of the output carries, each with the key it stands in: a rule
+ * naming one matches nothing. A class that may be written when the
+ * component runs ({@link mayBeWrittenElsewhere}) is not one of them.
+ */
+function unwrittenOwnClasses(
+  entries: readonly KeptStyleEntry[],
+  own: OwnClasses,
+): Array<{ key: string; className: string }> {
+  const found: Array<{ key: string; className: string }> = [];
+  const seen = new Set<string>();
+  for (const { keyPath, key } of entries) {
+    for (const selector of [...keyPath, key]) {
+      if (selector.startsWith("@")) {
+        continue;
+      }
+      for (const className of classesOfSelector(selector)) {
+        const identity = `${selector}\u0000${className}`;
+        if (
+          seen.has(identity) ||
+          !isOwnClass(className, own) ||
+          mayBeWrittenElsewhere(className, own) ||
+          own.carriers.some((carries) => carries(className))
+        ) {
+          continue;
+        }
+        seen.add(identity);
+        found.push({ key: selector, className });
+      }
+    }
+  }
+  return found;
+}
+
+/** The warning naming the kept rules that name a class the output never writes. */
+function unwrittenOwnClassesWarning(
+  componentName: string | undefined,
+  unwritten: ReadonlyArray<{ key: string; className: string }>,
+): string {
+  const component =
+    componentName === undefined
+      ? "the component"
+      : `the component ${componentName}`;
+  return `unconvertedStyles: 'keep-style' kept rules naming a class of ${component} that the utility styling writes on no element, so they match nothing: ${unwritten
+    .map(({ key, className }) => `'${key}' names '.${className}'`)
+    .join(
+      ", ",
+    )}. Write the style on the element it styles, as a variant of that node, or write the class in the node's class attribute`;
+}
+
 /** What the fallbacks took in one component, for its warnings. */
 interface ComponentReport {
   /** The utilities the `unconvertible` fallback took. */
@@ -1816,6 +2074,8 @@ interface ComponentReport {
   unchecked: string[];
   /** The entries `unconvertedStyles: 'keep-style'` kept. */
   keptStyles: KeptStyleEntry[];
+  /** What the component's elements write and carry, under keep-style. */
+  ownClasses: OwnClasses;
   /** The nodes whose reset names its tags, their tag being a run-time value. */
   resetByTag: number;
   /** The nodes left without a reset, their style being one run-time value. */
@@ -1915,20 +2175,16 @@ export function isClassSource(
   );
 }
 
-/** The warning about the nodes of one component a reset could not be fitted to. */
-function resetWarning(byTag: number, leftOut: number): string {
-  const nodes = (count: number): string =>
-    `${count} node${count === 1 ? "" : "s"}`;
-  return [
-    byTag === 0
-      ? undefined
-      : `The preflight reset of ${nodes(byTag)} with a tag decided when the component runs holds every element's rule, each matched by its tag (&:is(a)), since the element is not known when the component is built`,
-    leftOut === 0
-      ? undefined
-      : `${nodes(leftOut)} whose style is one run-time value ${leftOut === 1 ? "takes" : "take"} no preflight reset, having no rule to carry it`,
-  ]
-    .filter((part) => part !== undefined)
-    .join(". ");
+/**
+ * The note about a node whose tag is decided when the component runs: one
+ * text for every component, so a kit build that gathers notes says it once.
+ */
+const DYNAMIC_TAG_RESET_NOTE =
+  "The preflight reset of a node with a tag decided when the component runs holds every element's rule, each matched by its tag (&:is(a)), since the element is not known when the component is built";
+
+/** The warning about the nodes of one component that take no reset. */
+function resetLeftOutWarning(leftOut: number): string {
+  return `${leftOut} node${leftOut === 1 ? "" : "s"} whose style is one run-time value ${leftOut === 1 ? "takes" : "take"} no preflight reset, having no rule to carry it`;
 }
 
 /** Thrown by a conversion tried on part of a style, to read why it fails. */

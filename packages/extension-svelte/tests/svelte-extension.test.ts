@@ -1277,14 +1277,14 @@ describe("svelte()", () => {
         ],
       });
       expect(content).toContain(
-        "import type { SvelteHTMLElements } from 'svelte/elements';",
+        "import type { ClassValue, SvelteHTMLElements } from 'svelte/elements';",
       );
       expect(content).toContain(
         [
           "type Props = Omit<SvelteHTMLElements['div'], 'label' | 'children'> & {",
           "  label: string;",
-          "  class?: string | undefined;",
-          "  style?: string | undefined;",
+          "  class?: ClassValue | null | undefined;",
+          "  style?: string | null | undefined;",
           "  element?: HTMLElementTagNameMap['div'] | undefined;",
           "};",
         ].join("\n"),
@@ -1294,9 +1294,7 @@ describe("svelte()", () => {
       expect(content).toContain("...restProperties");
       expect(content).toContain("{...restProperties}");
       expect(content).not.toContain("$$restProps");
-      expect(content).toContain(
-        "class=\"surface{className ? ' ' + className : ''}\"",
-      );
+      expect(content).toContain("class={['surface', className]}");
       expect(content).toContain("style={style}");
       expect(content).toContain("bind:this={element}");
     });
@@ -1316,7 +1314,7 @@ describe("svelte()", () => {
         ],
       });
       expect(content).toContain(
-        "import type { SvelteHTMLElements } from 'svelte/elements';",
+        "import type { ClassValue, SvelteHTMLElements } from 'svelte/elements';",
       );
       expect(content).toContain(
         "type Props = Omit<SvelteHTMLElements['button'], 'as' | 'children'> & {",
@@ -1625,9 +1623,10 @@ describe("svelte()", () => {
         "onsubmit={(event) => { event.preventDefault(); invokeHandler(handleSubmit, event); }}",
       );
       expect(content).toContain(
-        "onclick={once((event) => { event.stopPropagation(); invokeHandler(trackClick, event); })}",
+        "onclick={once((event) => { event.stopPropagation(); invokeHandler(trackClick, event); }, 0)}",
       );
-      expect(content).toContain("function once<EventType extends Event>(");
+      expect(content).toContain("function once<EventType>(");
+      expect(content).toContain("const onceRan = new WeakMap");
       expect(content).not.toContain("on:");
       // The generated helper is no rune, so the file still opts in.
       expect(content).toContain("<svelte:options runes={true} />");
@@ -1915,6 +1914,15 @@ describe("svelte()", () => {
       }
     });
 
+    it("types a runes component-valued root's consumer class as the string it passes on", () => {
+      const content = process(
+        componentValuedRoot({ attributes: { class: ["box"] } }),
+        { extensions: [svelte({ mode: "runes" })] },
+      ).files[0].content;
+      expect(content).toContain("  class?: string | undefined;");
+      expect(content).not.toContain("ClassValue");
+    });
+
     it("passes a legacy root's events to the component arm as composed event-attribute props", () => {
       const template = componentValuedRoot({
         events: [
@@ -1943,7 +1951,7 @@ describe("svelte()", () => {
         "onkeydown={composeEventHandlers($$restProps.onkeydown, (event: HTMLElementEventMap['keydown']) => { if (event.key !== 'Escape') return; event.preventDefault(); invokeHandler(close, event); })}",
       );
       expect(componentArm).toContain(
-        "onfocus={composeEventHandlers($$restProps.onfocus, once(track))}",
+        "onfocus={composeEventHandlers($$restProps.onfocus, once(track, 0))}",
       );
       expect(content).toContain("function composeEventHandlers<EventType>(");
       expect(content).toContain("function once");
@@ -3294,8 +3302,12 @@ describe("the module class scope", () => {
       // A scoped class under a condition joins the class attribute, since a
       // directive names its class literally; the plain one keeps its
       // directive.
+      // In runes mode the consumer's class is a class value, so the
+      // attribute is an array Svelte resolves.
       expect(content).toContain(
-        `class="{styles['card']} p-4{(tone === 'a') || (tone === 'b') ? ' ' + styles['card--toned'] : ''}{open ? ' ' + styles['is-open'] : ''}{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`,
+        mode === "legacy"
+          ? `class="{styles['card']} p-4{(tone === 'a') || (tone === 'b') ? ' ' + styles['card--toned'] : ''}{open ? ' ' + styles['is-open'] : ''}{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`
+          : `class={[styles['card'] + ' p-4', (tone === 'a') || (tone === 'b') ? styles['card--toned'] : '', open ? styles['is-open'] : '', tone, className]}`,
       );
       expect(content).toContain(`class:u-a={tone === 'a'}`);
       expect(content).not.toContain("class:card--toned");
@@ -3312,7 +3324,9 @@ describe("the module class scope", () => {
       expect(content).toContain(`import './Card.css';`);
       expect(content).not.toContain("styles");
       expect(content).toContain(
-        `class="card p-4{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`,
+        mode === "legacy"
+          ? `class="card p-4{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`
+          : `class={['card p-4', tone, className]}`,
       );
       expect(content).toContain(
         `class:card--toned={(tone === 'a') || (tone === 'b')}`,
@@ -3480,7 +3494,9 @@ describe("the module class scope", () => {
       const content = result.files[0].content;
       expect(content).toContain(`import * as classes from './Card.css';`);
       expect(content).toContain(
-        `class="{classes.card} p-4{(tone === 'a') || (tone === 'b') ? ' ' + classes.cardToned : ''}{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`,
+        mode === "legacy"
+          ? `class="{classes.card} p-4{(tone === 'a') || (tone === 'b') ? ' ' + classes.cardToned : ''}{tone ? ' ' + tone : ''}{className ? ' ' + className : ''}"`
+          : `class={[classes.card + ' p-4', (tone === 'a') || (tone === 'b') ? classes.cardToned : '', tone, className]}`,
       );
       expect(content).toContain("class:is-open={open}");
     });

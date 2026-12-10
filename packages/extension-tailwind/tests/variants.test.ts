@@ -330,7 +330,7 @@ describe("utilities on variant arms, output: 'styles'", () => {
         "}",
         "</style>",
         "",
-        '<!-- if size === \'small\': class="probe--small" style="padding-inline: 0.75rem; padding-block: 0.25rem" --><!-- if size === \'large\': class="probe--large" --><div class="probe"></div>',
+        '<!-- if size === \'small\': class="probe--small" --><!-- if size === \'large\': class="probe--large" --><div class="probe"></div>',
         "",
       ].join("\n"),
     );
@@ -384,9 +384,7 @@ describe("utilities on variant arms, output: 'styles'", () => {
     });
     expect(
       markup(html(template, naming, tailwind({ output: "styles" }))),
-    ).toContain(
-      '<!-- if open: class="probe--open group/panel peer" style="padding-inline: 0.5rem" -->',
-    );
+    ).toContain('<!-- if open: class="probe--open group/panel peer" -->');
     expect(html(template, tailwind())).toContain(
       '<!-- if open: class="group/panel peer px-2" -->',
     );
@@ -432,10 +430,10 @@ describe("utilities on variant arms, output: 'styles'", () => {
       ].join("\n"),
     );
     expect(markup(output)).toBe(
-      '<!-- if size === \'small\': data-jte-probe-0="Probe" style="padding-inline: 0.75rem; padding-block: 0.25rem" -->' +
+      "<!-- if size === 'small': data-jte-probe-0=\"Probe\" -->" +
         "<!-- if size === 'large': data-jte-probe-1=\"Probe\" -->" +
-        '<!-- if open: class="group" data-jte-probe-2="Probe" style="padding-inline: 0.5rem" -->' +
-        '<!-- if !(open): data-jte-probe-3="Probe" style="opacity: 50%" -->' +
+        '<!-- if open: class="group" data-jte-probe-2="Probe" -->' +
+        '<!-- if !(open): data-jte-probe-3="Probe" -->' +
         "<div></div>\n",
     );
     expect(html(template, tailwind())).not.toContain("data-jte-node");
@@ -795,7 +793,7 @@ describe("convertStyles through variants", () => {
         "}",
         "</style>",
         "",
-        '<!-- if size === \'large\' || open: class="card--tall" style="width: 4rem" --><!-- if !(size === \'large\' || open): class="h-8" --><!-- if size === \'large\' || open: class="h-12" --><div class="card text-white"></div>',
+        '<!-- if size === \'large\' || open: class="card--tall" --><!-- if !(size === \'large\' || open): class="h-8" --><!-- if size === \'large\' || open: class="h-12" --><div class="card text-white"></div>',
         "",
       ].join("\n"),
     );
@@ -1656,6 +1654,8 @@ describe("naming tokens under convertStyles", () => {
   ) => html(component(node), ...before, tailwind({ convertStyles: true }));
   const CANNOT_CONVERT = (key: string): string =>
     `Cannot convert style selector '${key}' to a Tailwind variant: it has no utility-variant equivalent and is outside the supported conversion subset`;
+  const KEPT_TOKEN = (key: string): string =>
+    `Cannot convert style selector '${key}' to a Tailwind variant, and unconvertedStyles: 'keep-style' cannot keep it: its naming token stands for a class, and the utility styling writes no class for the token to match. Write the style on the element it styles instead: in that node's own style or, for a style that holds under a modifier or state, as a variant of that node, whose style converts to the node's utilities`;
 
   it("converts a modifier or state token on the condition of the arm that turns the name on", () => {
     expect(
@@ -1744,7 +1744,7 @@ describe("naming tokens under convertStyles", () => {
     ]);
   });
 
-  it("keeps the error under keep-style where no naming extension writes the token", () => {
+  it("keeps the error under keep-style where no naming extension writes the token, saying why and where the style goes", () => {
     const kept = (...before: StylingExtension[]) =>
       html(
         component({
@@ -1758,10 +1758,34 @@ describe("naming tokens under convertStyles", () => {
         ...before,
         tailwind({ convertStyles: true, unconvertedStyles: "keep-style" }),
       );
-    expect(errorsOf(() => kept())).toEqual([
-      CANNOT_CONVERT("& > :--part(icon)"),
-    ]);
+    expect(errorsOf(() => kept())).toEqual([KEPT_TOKEN("& > :--part(icon)")]);
     expect(kept(naming)).toContain(".probe > .probe__icon {\n  height: 1rem;");
+  });
+
+  it("says the same of a modifier token outside a top-level self compound on a part", () => {
+    expect(
+      errorsOf(() =>
+        html(
+          component({
+            variants: [{ prop: "size", values: { small: {}, large: {} } }],
+            children: [
+              {
+                type: "element",
+                tag: "i",
+                naming: { part: "icon" },
+                attributes: {
+                  style: {
+                    width: "1rem",
+                    ":--modifier(large) &": { height: "1.5rem" },
+                  },
+                },
+              },
+            ] as never,
+          }),
+          tailwind({ convertStyles: true, unconvertedStyles: "keep-style" }),
+        ),
+      ),
+    ).toEqual([KEPT_TOKEN(":--modifier(large) &")]);
   });
 
   it("refuses a token in a build that neither converts styles nor names", () => {

@@ -231,7 +231,7 @@ describe("renderHtml", () => {
     );
   });
 
-  it("writes conditional attributes as a comment and keeps their CSS", () => {
+  it("writes conditional attributes as a comment, their static style in the CSS alone", () => {
     const result = process([
       {
         type: "element",
@@ -252,7 +252,7 @@ describe("renderHtml", () => {
     const html = result.files[0].content;
     expect(html).toContain(
       [
-        '<!-- if theme === \'dark\': class="panel--dark" style="background-color: #333333" -->',
+        "<!-- if theme === 'dark': class=\"panel--dark\" -->",
         '<div class="panel">Panel</div>',
       ].join(""),
     );

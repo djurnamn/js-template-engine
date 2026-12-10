@@ -68,6 +68,7 @@ import {
   renderNodes,
   STYLE_SERIALIZER_NAME,
   CONSUMER_STYLE_VALUE_NAME,
+  CONSUMER_CLASS_TEXT_NAME,
   svelteRemovesClass,
   type SvelteContext,
   scopedNodesOf,
@@ -805,8 +806,28 @@ function buildRunesScript(
     imports.push(`import type { Snippet } from 'svelte';`);
   }
   const restTag = component.rest?.tag;
-  if (passthroughSurface !== undefined || restTag !== undefined) {
-    imports.push(`import type { SvelteHTMLElements } from 'svelte/elements';`);
+  // A consumer class a component-valued root's component takes is typed as
+  // the string it is sure to accept; otherwise it is any class value
+  // Svelte's `class` attribute takes, one the class list function reads
+  // joined into a string.
+  const consumerClassSurface =
+    passthroughSurface === undefined ||
+    context.readsConsumerClassAsString !== true
+      ? passthroughSurface
+      : { ...passthroughSurface, classType: "string | undefined" };
+  const elementTypes = [
+    ...(consumerClassSurface !== undefined &&
+    consumerClassSurface.classType === undefined
+      ? ["ClassValue"]
+      : []),
+    ...(passthroughSurface !== undefined || restTag !== undefined
+      ? ["SvelteHTMLElements"]
+      : []),
+  ];
+  if (elementTypes.length > 0) {
+    imports.push(
+      `import type { ${elementTypes.join(", ")} } from 'svelte/elements';`,
+    );
   }
   imports.push(...component.imports);
   imports.push(...stylesheetImports);
@@ -827,7 +848,7 @@ function buildRunesScript(
   const declaration = runesPropsDeclaration(
     declaredProps,
     snippetProps,
-    passthroughSurface,
+    consumerClassSurface,
     restAttributes,
   );
   if (declaration !== undefined) {
@@ -888,11 +909,14 @@ function buildRunesScript(
   }
 
   if (context.consumerAndSpreadBindings !== undefined) {
+    // The `class` attribute resolves class values in runes mode, so the
+    // consumer's class and a record's join as an array of both.
     sections.push(
       consumerAndSpreadDeclaration({
         classKey: "class",
         style: "text",
         handlerPattern: "/^on/",
+        classJoin: "value",
       }),
     );
   }
@@ -915,6 +939,10 @@ function buildRunesScript(
 
   if (context.usesConsumerStyleValue) {
     sections.push(consumerStyleValueDeclaration());
+  }
+
+  if (context.usesConsumerClassText) {
+    sections.push(consumerClassTextDeclaration());
   }
 
   return {
@@ -1015,6 +1043,33 @@ function styleSerializerDeclaration(): string {
     "      return `${cssProperty}: ${value}`;",
     "    })",
     "    .join('; ');",
+    "}",
+  ].join("\n");
+}
+
+/**
+ * The generated helper a runes passthrough root's class list function call
+ * reads the consumer's class through: any value Svelte's `class` attribute
+ * takes - a string, a number, an array, or an object whose keys with truthy
+ * values are classes - joined into one string as Svelte joins it, so a
+ * function that takes strings only (Tailwind's `twMerge`) gets the classes
+ * the attribute would render. A falsy entry contributes nothing.
+ */
+function consumerClassTextDeclaration(): string {
+  return [
+    `function ${CONSUMER_CLASS_TEXT_NAME}(value: unknown): string {`,
+    "  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') {",
+    "    return value ? String(value) : '';",
+    "  }",
+    "  if (Array.isArray(value)) {",
+    `    return value.map(${CONSUMER_CLASS_TEXT_NAME}).filter(Boolean).join(' ');`,
+    "  }",
+    "  if (value !== null && typeof value === 'object') {",
+    "    return Object.keys(value)",
+    "      .filter((name) => (value as Record<string, unknown>)[name])",
+    "      .join(' ');",
+    "  }",
+    "  return '';",
     "}",
   ].join("\n");
 }

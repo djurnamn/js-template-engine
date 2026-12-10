@@ -157,6 +157,46 @@ const styled = await attachStylesheetSource(template, 'src/card.styles.scss', {
 });
 ```
 
+### `writeStylesheetTokens(text, options)`
+
+Writes the naming tokens of a stylesheet that stands beside a component
+rather than in a template, `:--part()`, `:--modifier()` and `:--state()`,
+as the classes the build's naming convention gives the component, and
+returns `{ holdsTokens, text, problems }`. Everything else of the text is
+left as written, so a CSS, SCSS or Less file comes back in its own language;
+a text without tokens comes back as it is.
+
+| Option | Type | Meaning |
+|---|---|---|
+| `component` | `string` | The component the tokens are written for: a bare `:--modifier(x)` is its modifier, `:--part(x)` its part. |
+| `templates` | `{ template, componentName }[]` | The templates that may declare the component's names. Those whose root names the component (`naming: { component: 'Select' }`) declare its parts, modifiers and states. |
+| `extensions` | `Extension[]` | The build's extensions; its naming extension writes the classes. |
+
+A token is checked as in a template's stylesheet source, and each one that
+names nothing is a message in `problems` naming its rule and line. A token
+in a Sass mixin or function, or in an at-rule's prelude other than
+`@scope`, is a problem too, since nothing says which class it is there. A
+token in a comment or a string is no token, and is left as written.
+
+Where several templates name the component, a selector is written by the
+first one that declares every name in it. A selector at the top of the
+stylesheet is written one compound at a time, so `:--part(trigger),
+:--part(row)` and `:--state(open) :--part(row)` can use the names of two
+templates, as a nested rule can. A name no template declares is reported
+with the names of every template that names the component.
+
+```ts
+const { text, problems } = writeStylesheetTokens(
+  ':--state(open) > :--part(trigger) { outline: 1px solid; }',
+  {
+    component: 'Select',
+    templates: [{ template: selectVisual, componentName: 'SelectVisual' }],
+    extensions: [bem()],
+  },
+);
+// text: '.select--open > .select__trigger { outline: 1px solid; }'
+```
+
 ## How a rule finds its place
 
 A selector list is read one selector at a time. In each selector the
@@ -167,6 +207,7 @@ gives that node.
 |---|---|
 | `.card { ... }` | The node whose selector class is `card`: its `attributes.style`. |
 | `.card:hover`, `.card::before` | A nested key on that node: `':hover'`, `'::before'`. |
+| `& { ... }`, `&:hover`, `& > .card__title`, a rule at the top of the stylesheet whose selector holds `&` | The component's root, the one element at the top of the template: read as the root's class, so `&:hover` is `.card:hover`, in a CSS, SCSS or Less source alike. A component with several elements at its top, or a root with no class in the build, is an error naming the rule. |
 | `.card[aria-invalid="true"]` | A nested key: `'&[aria-invalid="true"]'`. |
 | `.card.is-open`, a class nothing in the template adds | A nested key: `'&.is-open'`. |
 | `.card--large`, the class of a variant arm or of a `conditionalAttributes` entry | That arm's or entry's `style`. `.card--large:hover` is the key `':hover'` in it. |
@@ -191,6 +232,40 @@ to the state arm, not to the node under a nested key.
 
 Rules that belong to the component as a whole follow the component's own
 `style`, when it has one.
+
+### Naming tokens
+
+A stylesheet can name the component's classes by what they are rather than
+how they are spelled, with the naming tokens a template's style keys take:
+`:--part(name)`, `:--modifier(name)` and `:--state(name)`. A rule is placed
+by the classes its tokens stand for in the build, and its key keeps the
+tokens, so one stylesheet holds under every naming convention. The root has
+no token of its own: write it as `&`, or by its class. A modifier or state
+token with no class before it takes the root's, so a bare
+`:--modifier(large)` is the root's modifier.
+
+```css
+/* card.styles.css */
+& {
+  padding: 1rem;
+}
+:--modifier(large) {
+  padding: 3rem;
+}
+:--part(title) {
+  margin: 0;
+}
+:--modifier(large) > :--part(title) {
+  font-size: 2rem;
+}
+```
+
+For the card above this is `.card`, `.card--large`, `.card__title` and
+`.card--large > .card__title` under `bem()`, and `.Card`, `.Card--large`,
+`.Card-title` and `.Card--large > .Card-title` under `suit()`. A token
+naming a part, modifier or state the component does not declare is an
+error naming the rule, as is any token in a build with no naming
+extension, or with two.
 
 ### Declarations
 

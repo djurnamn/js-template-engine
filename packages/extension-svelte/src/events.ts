@@ -79,6 +79,26 @@ export interface EventRenderingOptions {
    * `$$restProps`, which is untyped.
    */
   typedEventParameter?: boolean;
+  /**
+   * Hands out the next number of a runes one-shot listener, unique within
+   * the component, which the `once(...)` helper records the listener under
+   * once it runs. Without it, a node's one-shot listeners are numbered from
+   * zero.
+   */
+  nextOnceListener?: () => number;
+  /**
+   * Whether the node renders a component, whose callback carries no
+   * `currentTarget` to record a one-shot listener against. Each render of
+   * the node then makes its own record key, so each item an `{#each}` block
+   * renders, and each re-created component, gets its own one shot.
+   */
+  keysOncePerRender?: boolean;
+}
+
+/** A one-shot listener numbering from zero, for a caller that passes none. */
+function onceListenerCounter(): () => number {
+  let next = 0;
+  return () => next++;
 }
 
 /**
@@ -277,6 +297,69 @@ export interface RunesEventEmission {
 }
 
 /**
+ * A one-shot handler through the generated `once(...)` helper:
+ * `once(handler, 0)`, or `once(handler, 0, 'Enter')`. A key-guarded one
+ * checks its key before it is used up, as Vue's native key modifier does:
+ * the key goes to the helper, and the wrapper keeps only the other
+ * statements. A listener keyed per render passes the render's key last:
+ * `once(handler, 0, undefined, onceSite)`.
+ *
+ * @param event - The event, with its `once` modifier.
+ * @param listener - The listener's number within the component.
+ * @param options - How the wrapper's parameter renders.
+ * @param perRender - Whether the call passes the render's record key.
+ * @returns The helper call.
+ */
+function onceBoundHandler(
+  event: EventDefinition,
+  listener: number,
+  options: EventRenderingOptions,
+  perRender = false,
+): string {
+  const modifiers = event.modifiers ?? [];
+  const onceKey = modifiers.find(isKeyEventModifier);
+  const handler = wrappedHandler(
+    event,
+    handlerStatementGuards(
+      modifiers.filter((modifier) => !isKeyEventModifier(modifier)),
+    ),
+    options,
+  );
+  const key =
+    onceKey === undefined
+      ? perRender
+        ? ", undefined"
+        : ""
+      : `, '${KEY_EVENT_MODIFIER_KEYS[onceKey]}'`;
+  const site = perRender ? `, ${ONCE_SITE_NAME}` : "";
+  return `${ONCE_HELPER_NAME}(${handler}, ${listener}${key}${site})`;
+}
+
+/**
+ * Makes a component's event attribute value create its one-shot record key
+ * per render: `((onceSite: object) => value)({})`. Svelte evaluates a
+ * component's attribute once per render of the component and again only
+ * when a value it reads changes. The value reads the handlers it calls only
+ * when the event runs, so it reads none, and the key stays the render's own.
+ */
+function keyedPerRender(value: string): string {
+  return `((${ONCE_SITE_NAME}: object) => ${value})({})`;
+}
+
+/**
+ * Whether a binding keys its one-shot listeners per render: on a component
+ * (see {@link EventRenderingOptions.keysOncePerRender}) whose attribute
+ * composes with no consumer handler, since reading one would make Svelte
+ * evaluate the attribute, and make a new key, when that handler changes.
+ */
+function keysPerRender(
+  options: EventRenderingOptions,
+  restIdentifier: string | undefined,
+): boolean {
+  return options.keysOncePerRender === true && restIdentifier === undefined;
+}
+
+/**
  * Renders an event definition as a Svelte runes event attribute:
  * `onclick={handleClick}`. Event attributes have no modifier syntax, so the
  * modifiers render as generated code instead, in declared order:
@@ -285,12 +368,14 @@ export interface RunesEventEmission {
  *   generated arrow wrapper, the key guard first.
  * - `capture` renders as the capture attribute form (`onclickcapture`).
  * - `once` applies the generated `once(...)` helper inline at the attribute,
- *   so the one-shot state is per rendered element.
+ *   numbered within the component; the helper records the listener against
+ *   the element it runs on, so the one-shot state is per rendered element
+ *   and outlives the attribute's re-evaluation, when the handler prop or the
+ *   consumer's handler changes.
  * - `passive` on `touchstart`/`touchmove` drops - those listeners are
  *   passive by default. On any other event the binding renders as an
  *   `{@attach}` listener through `on` from `svelte/events` with
- *   `{ passive: true }`; a `once` on such a binding rides the same options
- *   object natively instead of the helper.
+ *   `{ passive: true }`, its `once` the same helper.
  */
 export function runesEventAttribute(
   event: EventDefinition,
@@ -303,39 +388,36 @@ export function runesEventAttribute(
   const once = modifiers.includes("once");
   const passive = attachesPassive(event, restIdentifier, declaredNames);
 
-  const handler = wrappedHandler(
-    event,
-    handlerStatementGuards(modifiers),
-    options,
-  );
+  const perRender = once && !passive && keysPerRender(options, restIdentifier);
+  const onceBound = once
+    ? onceBoundHandler(
+        event,
+        (options.nextOnceListener ?? onceListenerCounter())(),
+        options,
+        perRender,
+      )
+    : undefined;
+  const bound =
+    onceBound === undefined
+      ? wrappedHandler(event, handlerStatementGuards(modifiers), options)
+      : perRender
+        ? keyedPerRender(
+            `${wrapperParameter(event, options)} => ${onceBound}(event)`,
+          )
+        : onceBound;
 
   if (passive) {
     // An `{@attach}` listener attaches on its own, beside the spread rather
     // than into it, so it never collides and never composes.
     return {
-      part: attachedListener(event, handler, { passive: true, capture, once }),
-      usesOnceHelper: false,
+      part: attachedListener(event, bound, { passive: true, capture }),
+      usesOnceHelper: once,
       usesPassiveAttachment: true,
       usesComposeHelper: false,
     };
   }
 
   const attributeName = capture ? `on${event.name}capture` : `on${event.name}`;
-  // A one-shot binding checks its key before it is used up, as Vue's native
-  // key modifier does: the key goes to the helper, and the wrapper keeps
-  // only the other statements.
-  const onceKey = modifiers.find(isKeyEventModifier);
-  const bound = once
-    ? onceKey === undefined
-      ? `${ONCE_HELPER_NAME}(${handler})`
-      : `${ONCE_HELPER_NAME}(${wrappedHandler(
-          event,
-          handlerStatementGuards(
-            modifiers.filter((modifier) => !isKeyEventModifier(modifier)),
-          ),
-          options,
-        )}, '${KEY_EVENT_MODIFIER_KEYS[onceKey]}')`
-    : handler;
   const composed = composedAttributeValue(
     bound,
     attributeName,
@@ -360,12 +442,11 @@ export function runesEventAttribute(
  * one handler that invokes each in declared order, exactly as the React
  * extension merges same-name event props: a handler with an early-returning
  * guard (`self` or a key modifier) is isolated in its own arrow so its
- * `return` cannot skip the handlers that follow it. A `once` handler cannot
- * join a merged attribute (its one-shot state must persist per element, and
- * an inline `once(...)` inside the merged wrapper would be recreated on
- * every dispatch), so it renders as an `{@attach}` listener with the native
- * `{ once: true }` option instead. Passive bindings already attach as
- * independent listeners and never collide.
+ * `return` cannot skip the handlers that follow it. A `once` handler joins
+ * the merged handler as a call to the `once(...)` helper, whose one-shot
+ * state is recorded against the element rather than held by the call.
+ * Passive bindings already attach as independent listeners and never
+ * collide.
  *
  * On a passthrough surface root, or a node that spreads `rest`, the caller
  * passes the rest identifier (`restProperties`, `rest`), and every
@@ -377,8 +458,15 @@ export function runesEventAttributes(
   events: EventDefinition[],
   restIdentifier?: string,
   declaredNames: Pick<ReadonlySet<string>, "has"> = new Set(),
-  options: EventRenderingOptions = {},
+  renderingOptions: EventRenderingOptions = {},
 ): RunesEventEmission[] {
+  // The node's one-shot listeners share one numbering, so none shares
+  // another's record on an element.
+  const options: EventRenderingOptions = {
+    ...renderingOptions,
+    nextOnceListener:
+      renderingOptions.nextOnceListener ?? onceListenerCounter(),
+  };
   const attributeNameOf = (event: EventDefinition): string | undefined =>
     attachesPassive(event, restIdentifier, declaredNames)
       ? undefined
@@ -421,89 +509,39 @@ export function runesEventAttributes(
       continue;
     }
 
-    const bodies: string[] = [];
-    const onceAttachments: RunesEventEmission[] = [];
-    // Beside a spread that may carry the consumer's handler, a `once` member
-    // stays in the composed attribute, its one-shot state an `onceRan` array
-    // closed over outside the merged handler so it persists between
-    // dispatches: an attached listener would run before the consumer's
-    // delegated handler on the element itself, so the consumer could not
-    // cancel it.
-    const composesMerged = composesWithSpread(
+    // A `once` member calls the `once(...)` helper in place, in declared
+    // order: the helper records it against the element, so its one-shot
+    // state persists between dispatches though the call is made anew on
+    // each. Its key guard runs before the one-shot check, so another key
+    // does not use it up, as with Vue's native key modifiers.
+    const nextOnceListener = options.nextOnceListener!;
+    const perRender =
+      keysPerRender(options, restIdentifier) &&
+      group.some((member) => (member.modifiers ?? []).includes("once"));
+    let usesOnceHelper = false;
+    const bodies = group.map((member) => {
+      if ((member.modifiers ?? []).includes("once")) {
+        usesOnceHelper = true;
+        return `${onceBoundHandler(member, nextOnceListener(), options, perRender)}(event);`;
+      }
+      const statements = runesEventStatements(member).join(" ");
+      return needsIsolation(member)
+        ? `((event) => { ${statements} })(event);`
+        : statements;
+    });
+    const merged = `${wrapperParameter(event, options)} => { ${bodies.join(" ")} }`;
+    const composed = composedAttributeValue(
+      perRender ? keyedPerRender(merged) : merged,
       attributeName,
       restIdentifier,
       declaredNames,
     );
-    let onceCount = 0;
-    for (const member of group) {
-      const modifiers = member.modifiers ?? [];
-      if (modifiers.includes("once")) {
-        const handler = wrappedHandler(
-          member,
-          handlerStatementGuards(modifiers),
-          options,
-        );
-        if (composesMerged) {
-          // The key guard runs before the one-shot check, so another key
-          // does not use it up, as with Vue's native key modifiers.
-          const index = onceCount;
-          onceCount += 1;
-          const keyGuards = modifiers
-            .filter(isKeyEventModifier)
-            .map((modifier) => keyGuardStatement(modifier));
-          const rest = runesEventStatements({
-            ...member,
-            modifiers: modifiers.filter(
-              (modifier) => !isKeyEventModifier(modifier),
-            ),
-          });
-          bodies.push(
-            `((event) => { ${[
-              ...keyGuards,
-              `if (onceRan[${index}]) return;`,
-              `onceRan[${index}] = true;`,
-              ...rest,
-            ].join(" ")} })(event);`,
-          );
-          continue;
-        }
-        onceAttachments.push({
-          part: attachedListener(member, handler, {
-            passive: false,
-            capture: modifiers.includes("capture"),
-            once: true,
-          }),
-          usesOnceHelper: false,
-          usesPassiveAttachment: true,
-          usesComposeHelper: false,
-        });
-        continue;
-      }
-      const statements = runesEventStatements(member).join(" ");
-      bodies.push(
-        needsIsolation(member)
-          ? `((event) => { ${statements} })(event);`
-          : statements,
-      );
-    }
-    if (bodies.length > 0) {
-      const merged = `${wrapperParameter(event, options)} => { ${bodies.join(" ")} }`;
-      const composed = composedAttributeValue(
-        onceCount === 0
-          ? merged
-          : `((onceRan) => ${merged})([${Array(onceCount).fill("false").join(", ")}])`,
-        attributeName,
-        restIdentifier,
-        declaredNames,
-      );
-      emissions.push({
-        part: `${attributeName}={${composed.value}}`,
-        usesOnceHelper: false,
-        usesPassiveAttachment: false,
-        usesComposeHelper: composed.usesComposeHelper,
-      });
-    }
-    emissions.push(...onceAttachments);
+    emissions.push({
+      part: `${attributeName}={${composed.value}}`,
+      usesOnceHelper,
+      usesPassiveAttachment: false,
+      usesComposeHelper: composed.usesComposeHelper,
+    });
   }
   return emissions;
 }
@@ -530,13 +568,13 @@ function needsIsolation(event: EventDefinition): boolean {
 
 /**
  * An `{@attach}` listener through `on` from `svelte/events`, carrying the
- * listener options an event attribute cannot express (`passive`, a
- * persistent one-shot `once`), with `capture` folded into the options.
+ * `passive` listener option an event attribute cannot express, with
+ * `capture` folded into the options.
  */
 function attachedListener(
   event: EventDefinition,
   handler: string,
-  options: { passive: boolean; capture: boolean; once: boolean },
+  options: { passive: boolean; capture: boolean },
 ): string {
   const entries: string[] = [];
   if (options.passive) {
@@ -544,9 +582,6 @@ function attachedListener(
   }
   if (options.capture) {
     entries.push("capture: true");
-  }
-  if (options.once) {
-    entries.push("once: true");
   }
   return `{@attach (listenerElement) => on(listenerElement, '${event.name}', ${handler}, { ${entries.join(", ")} })}`;
 }
@@ -597,28 +632,58 @@ export function composeEventHandlersDeclaration(): string {
 }
 
 /**
- * The generated one-shot handler helper: wraps a handler so only its first
- * call runs. Applied inline at each event attribute, so the one-shot state
- * is scoped to the rendered element - matching a per-element listener even
- * inside an `{#each}` block. With a `key` it ignores events for other keys
- * without being used up, as Vue's native key modifier runs before `.once`.
- * An absent handler (an unset optional prop) uses it up and does nothing.
+ * The name of the per-instance record of which one-shot listeners have run,
+ * keyed by the element they are on.
+ */
+export const ONCE_RECORD_NAME = "onceRan";
+
+/**
+ * The name of a component event attribute's per-render record key, which
+ * the `once(...)` helper records a callback's one-shot listeners against.
+ */
+export const ONCE_SITE_NAME = "onceSite";
+
+/**
+ * The generated one-shot handler helper and the record it keeps: wraps a
+ * handler so it runs for the first event only. Each one-shot listener has a
+ * number within the component, and the helper records it against the
+ * element the event is on, its `currentTarget`, rather than in the wrapper:
+ * Svelte evaluates an event attribute again when a value it reads changes
+ * (the handler prop, the consumer's handler), which makes a new wrapper,
+ * and the listener stays used up. Each element rendered by an `{#each}`
+ * block has its own record. A component's callback has no `currentTarget`,
+ * so its attribute passes a `site`, a key it makes per render: each item an
+ * `{#each}` block renders, and each re-created component, has its own
+ * record. An event with neither is recorded per instance. With a `key` it
+ * ignores events for other keys without being used up, as Vue's native key
+ * modifier runs before `.once`. An absent handler (an unset optional prop)
+ * uses it up and does nothing.
  */
 export function onceHelperDeclaration(): string {
   return [
-    "function once<EventType extends Event>(",
+    `const ${ONCE_RECORD_NAME} = new WeakMap<object, Set<number>>();`,
+    "",
+    `function ${ONCE_HELPER_NAME}<EventType>(`,
     "  handler: ((event: EventType) => void) | undefined | null,",
-    "  key?: string",
+    "  listener: number,",
+    "  key?: string,",
+    "  site?: object",
     "): (event: EventType) => void {",
-    "  let fired = false;",
     "  return (event) => {",
-    "    if (key !== undefined && (event as Event & { key?: unknown }).key !== key) {",
+    "    if (key !== undefined && (event as { key?: unknown } | null)?.key !== key) {",
     "      return;",
     "    }",
-    "    if (fired) {",
+    "    const target = (event as { currentTarget?: unknown } | null)?.currentTarget;",
+    "    const owner =",
+    "      typeof target === 'object' && target !== null",
+    "        ? target",
+    `        : (site ?? ${ONCE_RECORD_NAME});`,
+    `    const ran = ${ONCE_RECORD_NAME}.get(owner) ?? new Set<number>();`,
+    "    if (ran.has(listener)) {",
     "      return;",
     "    }",
-    "    fired = true;",
+    "    ran.add(listener);",
+    `    ${ONCE_RECORD_NAME}.set(owner, ran);`,
     "    handler?.(event);",
     "  };",
     "}",

@@ -506,6 +506,65 @@ a:hover { b: 2 }
     });
   });
 
+  describe("a top-level &", () => {
+    it("is the component's root, as its class would be", () => {
+      const styled = attach(
+        card(),
+        `& { margin-top: 15px }
+         &:hover { color: red }
+         & > .card__title { margin: 0 }
+         @media (min-width: 40rem) { & { padding: 1rem } }`,
+      );
+      expect(rootOf(styled).attributes?.style).toEqual({
+        "margin-top": "15px",
+        ":hover": { color: "red" },
+        "@media (min-width: 40rem)": { padding: "1rem" },
+      });
+      expect(childOf(styled, 0).attributes?.style).toEqual({
+        ".card > &": { margin: "0" },
+      });
+      expect((styled as ComponentNode).style).toBeUndefined();
+      const css = builtCss(styled, [bem()]);
+      expect(css).toContain(".card {\n  margin-top: 15px;");
+      expect(css).not.toMatch(/^&/m);
+    });
+
+    it("refuses a component with several elements at its top", () => {
+      const template: ComponentNode = {
+        type: "component",
+        name: "Pair",
+        children: [
+          { type: "element", tag: "dt", naming: { part: "term" } },
+          { type: "element", tag: "dd", naming: { part: "detail" } },
+        ],
+      };
+      expect(errorsOf(() => attach(template, "& { color: red }"))).toEqual([
+        "The rule '&' (line 1) names the component's root with '&', and the component has 2 elements at its top, so '&' names no one node. Write the rule under a class of the node it styles",
+      ]);
+    });
+
+    it("refuses a root with no class in the build", () => {
+      const template: Template = {
+        type: "component",
+        name: "Plain",
+        children: [{ type: "element", tag: "nav" }],
+      };
+      expect(
+        errorsOf(() =>
+          attachStylesheet(
+            template,
+            "a { color: blue }\n&:hover { color: red }",
+            {
+              extensions: [],
+            },
+          ),
+        ),
+      ).toEqual([
+        "The rule '&:hover' (line 2) names the component's root with '&', and the root has no class in this build to write the rule under. Write the rule under a class of the node it styles",
+      ]);
+    });
+  });
+
   describe("errors", () => {
     it("names a selector no node carries and lists the component's classes", () => {
       const [message] = errorsOf(() =>

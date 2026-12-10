@@ -133,7 +133,7 @@ function resolveStyleObject(
     .join("\n\n");
   const source = preamble === "" ? block : `${preamble}\n${block}`;
   const css = compile(source, compiler, tools);
-  const resolved = reconstruct(parseCss(css));
+  const resolved = reconstruct(parseCss(css), authoredKeysOf(staticStyle));
 
   return { ...resolved, ...dynamic };
 }
@@ -190,8 +190,24 @@ function compile(
  * every other placeholder-rooted rule becomes a nested-`&` key (so it routes
  * to a stylesheet). Rules with no placeholder reference (preamble output, e.g.
  * keyframes) are dropped - the preamble is compiled separately.
+ *
+ * A key the author wrote without its `&` (`':hover'`) comes back as written,
+ * not as the `'&:hover'` the compiled selector spells, so what reads the
+ * resolved style (a message naming the key) sees the author's key.
  */
-function reconstruct(nodes: CssNode[]): NestedStyleObject {
+function reconstruct(
+  nodes: CssNode[],
+  authoredKeys: ReadonlySet<string>,
+): NestedStyleObject {
+  const keyOf = (selector: string): string => {
+    const key = relativize(selector);
+    const withoutAmpersand = key.slice(1);
+    return key.startsWith("&:") &&
+      !authoredKeys.has(key) &&
+      authoredKeys.has(withoutAmpersand)
+      ? withoutAmpersand
+      : key;
+  };
   const style: NestedStyleObject = {};
   for (const node of nodes) {
     if (node.type === "atRule") {
@@ -207,9 +223,7 @@ function reconstruct(nodes: CssNode[]): NestedStyleObject {
           : {};
       for (const rule of node.nodes) {
         if (rule.type === "rule" && referencesPlaceholder(rule.selector)) {
-          inner[relativize(rule.selector)] = declarationsToStyle(
-            rule.declarations,
-          );
+          inner[keyOf(rule.selector)] = declarationsToStyle(rule.declarations);
         }
       }
       if (Object.keys(inner).length > 0) {
@@ -224,7 +238,7 @@ function reconstruct(nodes: CssNode[]): NestedStyleObject {
     if (isPlaceholderRoot(node.selector)) {
       Object.assign(style, declarations);
     } else {
-      style[relativize(node.selector)] = declarations;
+      style[keyOf(node.selector)] = declarations;
     }
   }
   return style;
@@ -250,6 +264,28 @@ function isPlaceholderRoot(selector: string): boolean {
 /** Re-relativizes a compiled selector: the placeholder root becomes `&`. */
 function relativize(selector: string): string {
   return selector.split(PLACEHOLDER).join("&").trim();
+}
+
+/**
+ * The nested keys a style is written with: its own, and those of the
+ * at-rule blocks among them, which are where a compiled rule comes back.
+ */
+function authoredKeysOf(style: NestedStyleObject): Set<string> {
+  const keys = new Set<string>();
+  for (const [key, value] of Object.entries(style)) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      continue;
+    }
+    keys.add(key);
+    if (key.startsWith("@")) {
+      for (const [innerKey, innerValue] of Object.entries(value)) {
+        if (typeof innerValue === "object" && innerValue !== null) {
+          keys.add(innerKey);
+        }
+      }
+    }
+  }
+  return keys;
 }
 
 function emptyToUndefined(value: string): string | undefined {

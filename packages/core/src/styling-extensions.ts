@@ -185,6 +185,13 @@ export interface StylingContext {
   /** Records a non-fatal notice on the processing result. */
   warn(message: string): void;
   /**
+   * Records a warning of the kind `'note'`, carrying the element's node
+   * path: it says what the build did and asks nothing of the author.
+   * Always present on the contexts core passes; optional so a context built
+   * by hand, in a test, need not supply it.
+   */
+  note?(message: string): void;
+  /**
    * Records a processing error carrying the element's node path and lets
    * styling carry on, so one run reports every such error: processing
    * fails once every element has been visited, with all of them in its
@@ -251,8 +258,10 @@ export interface StylingExtension extends Extension {
    *
    * Called once per component, after every element is visited, so it is
    * also where an extension reports what it gathered over the component:
-   * `component.warn` records a warning that names no node, and
-   * `component.build` is the build every element's context carried.
+   * `component.warn` records a warning that names no node,
+   * `component.note` a warning of the kind `'note'`, which says what the
+   * build did and asks nothing of the author, and `component.build` is the
+   * build every element's context carried.
    *
    * @example
    * contributeComponentCss: (styles) =>
@@ -263,6 +272,8 @@ export interface StylingExtension extends Extension {
     component?: {
       readonly build?: StylingBuild;
       warn(message: string): void;
+      /** Present on the component `process()` passes. */
+      note?(message: string): void;
     },
   ): string | undefined;
   /**
@@ -881,6 +892,9 @@ export function applyStylingExtensions(
         answerSelfCompoundClass(elementReaders(), className),
       warn(message) {
         warnings.push({ message, nodePath });
+      },
+      note(message) {
+        warnings.push({ message, nodePath, kind: "note" });
       },
       error(message, path) {
         errors.push({
@@ -1661,6 +1675,7 @@ export function applyStylingExtensions(
         {
           ...(build === undefined ? {} : { build }),
           warn: (message) => warnings.push({ message }),
+          note: (message) => warnings.push({ message, kind: "note" }),
         },
       ),
     )

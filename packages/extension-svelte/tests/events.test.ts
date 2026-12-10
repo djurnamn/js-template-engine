@@ -231,11 +231,22 @@ describe("runesEventAttribute", () => {
         modifiers: ["once"],
       }),
     ).toEqual({
-      part: "onclick={once(trackClick)}",
+      part: "onclick={once(trackClick, 0)}",
       usesOnceHelper: true,
       usesPassiveAttachment: false,
       usesComposeHelper: false,
     });
+  });
+
+  it("numbers the once helper's listener as the options hand it out", () => {
+    expect(
+      runesEventAttribute(
+        { name: "click", handler: "trackClick", modifiers: ["once"] },
+        undefined,
+        new Set(),
+        { nextOnceListener: () => 4 },
+      ).part,
+    ).toBe("onclick={once(trackClick, 4)}");
   });
 
   it("wraps guard statements inside the once helper", () => {
@@ -246,7 +257,7 @@ describe("runesEventAttribute", () => {
         modifiers: ["stop", "once"],
       }).part,
     ).toBe(
-      "onclick={once((event) => { event.stopPropagation(); invokeHandler(trackClick, event); })}",
+      "onclick={once((event) => { event.stopPropagation(); invokeHandler(trackClick, event); }, 0)}",
     );
   });
 
@@ -383,35 +394,88 @@ describe("runesEventAttributes", () => {
     expect(parts).toEqual(["onclickcapture={track}", "onclick={submit}"]);
   });
 
-  it("splits a once handler out of a merged attribute as a one-shot attachment", () => {
+  it("calls the once helper in place in a merged attribute, in declared order", () => {
     const emissions = runesEventAttributes([
       { name: "click", handler: "track" },
       { name: "click", handler: "celebrate", modifiers: ["once"] },
     ]);
-    expect(emissions.map((emission) => emission.part)).toEqual([
-      "onclick={(event) => { invokeHandler(track, event); }}",
-      "{@attach (listenerElement) => on(listenerElement, 'click', celebrate, { once: true })}",
+    expect(emissions).toEqual([
+      {
+        part: "onclick={(event) => { invokeHandler(track, event); once(celebrate, 0)(event); }}",
+        usesOnceHelper: true,
+        usesPassiveAttachment: false,
+        usesComposeHelper: false,
+      },
     ]);
-    expect(emissions[1].usesPassiveAttachment).toBe(true);
-    expect(emissions[1].usesOnceHelper).toBe(false);
   });
 
-  it("rides once natively on a passive attachment instead of the helper", () => {
+  it("numbers each once listener of a node apart", () => {
+    const emissions = runesEventAttributes([
+      { name: "keyup", handler: "confirm", modifiers: ["enter", "once"] },
+      { name: "focus", handler: "press", modifiers: ["once"] },
+      { name: "click", handler: "track", modifiers: ["once"] },
+      { name: "click", handler: "celebrate", modifiers: ["once"] },
+    ]);
+    expect(emissions.map((emission) => emission.part)).toEqual([
+      "onkeyup={once(confirm, 0, 'Enter')}",
+      "onfocus={once(press, 1)}",
+      "onclick={(event) => { once(track, 2)(event); once(celebrate, 3)(event); }}",
+    ]);
+  });
+
+  it("applies the once helper to a passive attachment", () => {
     const emissions = runesEventAttributes([
       { name: "wheel", handler: "spin", modifiers: ["passive", "once"] },
     ]);
     expect(emissions.map((emission) => emission.part)).toEqual([
-      "{@attach (listenerElement) => on(listenerElement, 'wheel', spin, { passive: true, once: true })}",
+      "{@attach (listenerElement) => on(listenerElement, 'wheel', once(spin, 0), { passive: true })}",
     ]);
-    expect(emissions[0].usesOnceHelper).toBe(false);
+    expect(emissions[0].usesOnceHelper).toBe(true);
+  });
+
+  it("keys a component's once callback per render", () => {
+    const emissions = runesEventAttributes(
+      [
+        { name: "pick", handler: "onPick", modifiers: ["once"] },
+        { name: "close", handler: "onClose", modifiers: ["escape", "once"] },
+        { name: "open", handler: "onOpen" },
+        { name: "open", handler: "onFirstOpen", modifiers: ["once"] },
+      ],
+      undefined,
+      new Set(),
+      { keysOncePerRender: true },
+    );
+    expect(emissions.map((emission) => emission.part)).toEqual([
+      "onpick={((onceSite: object) => (event) => once(onPick, 0, undefined, onceSite)(event))({})}",
+      "onclose={((onceSite: object) => (event) => once(onClose, 1, 'Escape', onceSite)(event))({})}",
+      "onopen={((onceSite: object) => (event) => { invokeHandler(onOpen, event); once(onFirstOpen, 2, undefined, onceSite)(event); })({})}",
+    ]);
+  });
+
+  it("keys a component's once callback per instance where it composes with the consumer's", () => {
+    const emissions = runesEventAttributes(
+      [{ name: "pick", handler: "onPick", modifiers: ["once"] }],
+      "restProperties",
+      new Set(),
+      { keysOncePerRender: true },
+    );
+    expect(emissions.map((emission) => emission.part)).toEqual([
+      "onpick={composeEventHandlers(restProperties.onpick, once(onPick, 0))}",
+    ]);
   });
 });
 
 describe("onceHelperDeclaration", () => {
-  it("declares the generated one-shot handler helper", () => {
+  it("declares the generated one-shot handler helper and its record", () => {
     const declaration = onceHelperDeclaration();
-    expect(declaration).toContain("function once<EventType extends Event>(");
-    expect(declaration).toContain("let fired = false;");
+    expect(declaration).toContain(
+      "const onceRan = new WeakMap<object, Set<number>>();",
+    );
+    expect(declaration).toContain("function once<EventType>(");
+    expect(declaration).toContain("  listener: number,");
+    expect(declaration).toContain("  site?: object");
+    expect(declaration).toContain(": (site ?? onceRan);");
+    expect(declaration).toContain("if (ran.has(listener)) {");
   });
 });
 
@@ -494,7 +558,7 @@ describe("runes event composition on a passthrough surface root", () => {
       "restProperties",
     );
     expect(emissions.map((emission) => emission.part)).toEqual([
-      "onclick={composeEventHandlers(restProperties.onclick, once(celebrate))}",
+      "onclick={composeEventHandlers(restProperties.onclick, once(celebrate, 0))}",
     ]);
     expect(emissions[0].usesOnceHelper).toBe(true);
     expect(emissions[0].usesComposeHelper).toBe(true);
@@ -562,7 +626,7 @@ describe("runes event composition on a passthrough surface root", () => {
         "restProperties",
       ).map((emission) => emission.part),
     ).toEqual([
-      "onkeydown={composeEventHandlers(restProperties.onkeydown, ((onceRan) => (event) => { invokeHandler(track, event); ((event) => { if (event.key !== 'Enter') return; if (onceRan[0]) return; onceRan[0] = true; invokeHandler(confirm, event); })(event); })([false]))}",
+      "onkeydown={composeEventHandlers(restProperties.onkeydown, (event) => { invokeHandler(track, event); once(confirm, 0, 'Enter')(event); })}",
     ]);
   });
 
@@ -574,11 +638,11 @@ describe("runes event composition on a passthrough surface root", () => {
         modifiers: ["enter", "prevent", "once"],
       }).part,
     ).toBe(
-      "onkeyup={once((event) => { event.preventDefault(); invokeHandler(confirm, event); }, 'Enter')}",
+      "onkeyup={once((event) => { event.preventDefault(); invokeHandler(confirm, event); }, 0, 'Enter')}",
     );
   });
 
-  it("hoists a merged once binding beside the spread into the composed attribute", () => {
+  it("keeps a merged once binding beside the spread in the composed attribute", () => {
     const emissions = runesEventAttributes(
       [
         { name: "keydown", handler: "track" },
@@ -587,9 +651,9 @@ describe("runes event composition on a passthrough surface root", () => {
       "restProperties",
     );
     expect(emissions.map((emission) => emission.part)).toEqual([
-      "onkeydown={composeEventHandlers(restProperties.onkeydown, ((onceRan) => (event) => { invokeHandler(track, event); ((event) => { if (onceRan[0]) return; onceRan[0] = true; invokeHandler(confirm, event); })(event); })([false]))}",
+      "onkeydown={composeEventHandlers(restProperties.onkeydown, (event) => { invokeHandler(track, event); once(confirm, 0)(event); })}",
     ]);
-    expect(emissions[0].usesOnceHelper).toBe(false);
+    expect(emissions[0].usesOnceHelper).toBe(true);
   });
 
   it("indexes a spread key that is not a valid identifier", () => {

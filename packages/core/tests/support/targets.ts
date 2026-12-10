@@ -151,6 +151,11 @@ export const svelteTarget: Extension = {
       name: "consumerStyleValue",
       description: "Svelte's consumer style helper",
     },
+    {
+      name: "consumerClassText",
+      description:
+        "Svelte's helper joining a consumer's class for a class list function",
+    },
     { name: "restProperties", description: "Svelte's rest" },
     {
       name: "once",

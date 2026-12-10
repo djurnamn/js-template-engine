@@ -55,6 +55,7 @@ import {
 } from "./parse-stylesheet";
 import {
   holdsNamingToken,
+  holdsNestingSelector,
   resolveNestedSelector,
   sameSpecificity,
   specificityOf,
@@ -237,6 +238,18 @@ function attach(
     options.extensions ?? [],
   );
   const resolveTokens = namingTokens?.resolverOf();
+  // The root a top-level `&` stands for: the one element at the top of the
+  // component, by the class the build writes its rules under.
+  const roots = elements.filter(({ path }) =>
+    /^(?:children)?\[\d+\]$/.test(path),
+  );
+  const rootClass = roots.length === 1 ? roots[0].selectorClass : undefined;
+  const rootProblem =
+    roots.length === 0
+      ? "the component has no element at its top for '&' to name"
+      : roots.length > 1
+        ? `the component has ${roots.length} elements at its top, so '&' names no one node`
+        : "the root has no class in this build to write the rule under";
   const errors: string[] = [];
   const placed: PlacedRule[] = [];
   const passages: StylesheetPassage[] = [];
@@ -257,18 +270,34 @@ function attach(
       passages.push(item);
       continue;
     }
-    let resolved = item.selector;
-    if (holdsNamingToken(item.selector)) {
+    // A top-level `&` is the component's root: the rule is read as if it
+    // were written under the root's class.
+    let source = item.selector;
+    if (holdsNestingSelector(source)) {
+      if (rootClass === undefined) {
+        if (keepUnmatched) {
+          placed.push({ rule: item, matches: [] });
+        } else {
+          errors.push(
+            `The rule ${describeRule(item)} names the component's root with '&', and ${rootProblem}. Write the rule under a class of the node it styles`,
+          );
+        }
+        continue;
+      }
+      source = resolveNestedSelector([`.${rootClass}`], source)[0];
+    }
+    let resolved = source;
+    if (holdsNamingToken(source)) {
       if (keepUnmatched) {
         // A rule the source's own reading refuses is left out here too.
         if (
           !namingTokens ||
           resolveTokens === undefined ||
-          namingTokens.problemsOf(item.selector).length > 0
+          namingTokens.problemsOf(source).length > 0
         ) {
           continue;
         }
-        resolved = resolveTokens(item.selector);
+        resolved = resolveTokens(source);
       } else {
         const problems =
           namingTokens === undefined
@@ -279,7 +308,7 @@ function attach(
               ? [
                   "holds a naming token, and the build has more than one naming extension, so nothing says which convention's class the token is; write the class itself, or build with one naming extension",
                 ]
-              : namingTokens.problemsOf(item.selector).map(
+              : namingTokens.problemsOf(source).map(
                   (problem) =>
                     // Core's message is a sentence of its own ("The
                     // naming token ':--part(x)' ..."), continued here.
@@ -291,7 +320,7 @@ function attach(
           }
           continue;
         }
-        resolved = resolveTokens(item.selector);
+        resolved = resolveTokens(source);
       }
     }
     const tokens = resolved === item.selector ? undefined : { resolved };
@@ -326,13 +355,13 @@ function attach(
       placed.push({ rule: item, matches: [], ...tokens });
       continue;
     }
-    if (tokens !== undefined && namingTokens) {
-      const source = splitAtCompound(item.selector, following);
-      if (source !== undefined) {
+    if (holdsNamingToken(source) && namingTokens) {
+      const written = splitAtCompound(source, following);
+      if (written !== undefined) {
         matches = matches.map((match) =>
           keepNamingTokens(
             match,
-            source,
+            written,
             resolved,
             namingTokens.resolverOf(match.element.element),
           ),
@@ -490,7 +519,9 @@ function attach(
  * and the at-rules around the rule nested at-rule keys, outermost first. A
  * rule whose subject holds no class, after a combinator from a compound
  * naming a node's class (`.list > :first-child`), sits on that node as a
- * nested key (`'& > :first-child'`). Any other rule whose subject holds no
+ * nested key (`'& > :first-child'`). A top-level `&` is the component's
+ * root, the one element at the top of the template, read as the root's
+ * class (`&:hover` is `.card:hover`). Any other rule whose subject holds no
  * class (`a`, `:root`), and anything that is not a rule (`@font-face`,
  * `@keyframes`), joins the component-level `style`.
  *
@@ -512,7 +543,8 @@ function attach(
  * @throws {TemplateError} When the template itself is not valid.
  * @throws {StylesheetError} With every problem found: a rule naming a class
  *   no node carries, or a node class the build cannot write into a
- *   selector; a node the stylesheet styles that has styles in the template
+ *   selector; a top-level `&` in a component without one root element, or
+ *   whose root has no class in the build; a node the stylesheet styles that has styles in the template
  *   already; a rule the build does not write back as authored; two rules
  *   the build would write in an order that could change which one wins;
  *   layers the build cannot keep in the stylesheet's order; with
@@ -536,18 +568,19 @@ export function attachStylesheet(
 }
 
 /**
- * Attaches CSS. A compiled source's CSS carries a source map, which gives
- * each rule its line and file in the source.
+ * Attaches CSS. Read from a source, each rule names the source file and
+ * its line there: a CSS file's own line, or, for a compiled source, the
+ * line its source map gives.
  */
 function attachCss(
   template: Template,
   stylesheet: string,
   options: AttachStylesheetOptions,
-  compiledFrom?: ReadStylesheetSource,
+  readFrom?: ReadStylesheetSource,
 ): Template {
   validateTemplate(template, { extensions: options.extensions ?? [] });
   return withAttachmentErrors(() => {
-    const parsed = parseStylesheet(stylesheet, sourceOf(compiledFrom));
+    const parsed = parseStylesheet(stylesheet, sourceOf(readFrom));
     return options.writtenFor === undefined
       ? attachVerified(template, parsed, options).template
       : attachWrittenFor(template, parsed, options, options.writtenFor);
@@ -671,7 +704,7 @@ export async function attachStylesheetSource(
     return withAttachmentErrors(() => attachScss(template, read, options));
   }
   if (read.language === "css") {
-    return attachCss(template, read.text, options);
+    return attachCss(template, read.text, options, read);
   }
   if (
     read.language === "sass" &&

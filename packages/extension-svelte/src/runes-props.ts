@@ -61,7 +61,19 @@ export interface PassthroughSurfaceTypes {
    * alias of a routed element's keys.
    */
   declaration?: string;
+  /**
+   * The type of the consumer's class. Defaults to
+   * `PASSTHROUGH_CLASS_TYPE`, every value Svelte's `class` attribute takes.
+   */
+  classType?: string;
 }
+
+/**
+ * The type of a passthrough root's consumer class: every value Svelte's
+ * `class` attribute takes, as `svelte/elements` types it, so a spread of
+ * another element's attributes type-checks.
+ */
+export const PASSTHROUGH_CLASS_TYPE = "ClassValue | null | undefined";
 
 /**
  * Collects the snippet props synthesized from a component's slots, in
@@ -259,8 +271,10 @@ function propsMembers(
   }
   if (passthrough !== undefined) {
     members.push(
-      "  class?: string | undefined;",
-      "  style?: string | undefined;",
+      `  class?: ${passthrough.classType ?? PASSTHROUGH_CLASS_TYPE};`,
+      // `null` as Svelte's `style` attribute takes it, so another element's
+      // attributes spread onto the root type-check.
+      "  style?: string | null | undefined;",
       `  element?: ${optionalPropType(passthrough.element)};`,
     );
   }

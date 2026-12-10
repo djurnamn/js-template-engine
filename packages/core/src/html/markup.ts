@@ -1,6 +1,7 @@
 import type {
   Attributes,
   AttributeValue,
+  ConditionalAttributes,
   ElementNode,
   EventDefinition,
   ExposedBinding,
@@ -72,6 +73,11 @@ export interface MarkupContext {
    * reads only these renders its value instead of a placeholder.
    */
   ids?: ReadonlyMap<string, string>;
+  /**
+   * Whether the stylesheet holds a conditional attribute entry's static
+   * style, so the entry's annotation leaves it out.
+   */
+  conditionalStyleInStylesheet?: (entry: ConditionalAttributes) => boolean;
 }
 
 /**
@@ -307,9 +313,10 @@ function elementAnnotations(
       staticTagOf(node.tag),
       condition,
     );
+    // The entry's static style shows only where no stylesheet rule holds it.
     const attributes = attributeParts(
       booleans.attributes,
-      true,
+      !(context.conditionalStyleInStylesheet?.(entry) ?? false),
       context.ids,
     ).join(" ");
     if (attributes !== "" || booleans.hints.length === 0) {

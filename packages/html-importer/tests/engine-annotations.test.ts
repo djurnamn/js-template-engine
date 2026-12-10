@@ -569,7 +569,7 @@ describe("generated markers", () => {
   ].join("\n\n");
   const html =
     `<style>\n${css}\n</style>\n\n` +
-    `<!-- if variant === 'default': data-jte-badge-0="Badge" style="color: #fff" -->` +
+    `<!-- if variant === 'default': data-jte-badge-0="Badge" -->` +
     `<!-- if interactive: data-jte-badge-1="Badge" -->` +
     `<span data-jte-node="Badge-0">New</span>`;
 
@@ -601,7 +601,7 @@ describe("generated markers", () => {
     expect(built).toContain('[data-jte-badge-0="Badge"] {\n  color: #fff;\n}');
     expect(built).toContain('[data-jte-badge-1="Badge"]:hover');
     expect(built).toContain(
-      `<!-- if variant === 'default': data-jte-badge-0="Badge" style="color: #fff" --><!-- if interactive: data-jte-badge-1="Badge" -->`,
+      `<!-- if variant === 'default': data-jte-badge-0="Badge" --><!-- if interactive: data-jte-badge-1="Badge" -->`,
     );
     expect(result.report.entries).toContainEqual(
       expect.objectContaining({

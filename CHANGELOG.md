@@ -5,6 +5,100 @@ All notable changes to JS Template Engine are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-10
+
+A template that rendered on 2.5.0 renders on 2.6.0 unless one of these
+names it. Each changes output, a type or what a template may hold, and
+each has its entry under Added, Changed or Fixed. Read them before
+upgrading:
+
+- A rule at the top of a stylesheet source whose selector holds `&`
+  (`& { ... }`, `&:hover`) styles the component's root, where it styled the
+  page. In a component with several elements at its top, or a root with no
+  class in the build, such a rule is now an error naming it.
+- `Warning.kind` has a new kind, `'note'`. A `switch` over the kinds that
+  the compiler holds to be exhaustive needs a case for it.
+- The html output's variant annotations
+  (`<!-- if variant === 'secondary': class="button--secondary" -->`) no
+  longer repeat a style a stylesheet rule holds.
+- A Svelte runes passthrough root types the consumer's `class` as
+  `ClassValue | null | undefined` and `style` as `string | null |
+  undefined`, where both were `string | undefined`. Code that copies a
+  generated component's props into a narrower type (`class?: string`) no
+  longer type-checks; widen it to `ClassValue` from `svelte/elements`.
+- `onceSite` is a reserved name in a Svelte template where an event uses
+  the `once` modifier, so a prop, slot or declaration of that name there is
+  refused.
+
+### Added
+
+- **A warning for a kept rule that names a class the utility output
+  drops.** Under Tailwind's `unconvertedStyles: 'keep-style'`, a kept rule
+  whose selector names one of the component's own classes, such as
+  `.card--large` for a Card with a `large` modifier, matches nothing when no
+  element of the output carries that class. The component now gets a
+  warning naming each key and its class. A class from outside the
+  component (`.dark &`) passes, and so does one the output can write at run
+  time: any class where an element writes a class expression, and one
+  spelled from a name `naming.setElsewhere` lists.
+- **`writeStylesheetTokens` in the stylesheet loader.** It writes the
+  naming tokens of a stylesheet that is not a template's source, such as a
+  driver's own stylesheet, with the names the given components declare,
+  leaving the rest of the file as written. A token inside a comment or a
+  string is left alone.
+- **Notes.** A `Warning` of kind `'note'` describes what an option does
+  rather than a problem, and a styling extension reports one through
+  `component.note`, or `StylingContext.note` outside a build. The CLI's
+  `render` prints it as `note:`.
+
+### Changed
+
+- **Keep-style says why it cannot keep a naming-token key.** Under
+  `unconvertedStyles: 'keep-style'` with no naming extension, a part token
+  (`& :--part(icon)` on a root), or a modifier or state token outside a
+  top-level self compound, is still refused, now with a message saying the
+  utility styling writes no class for the token and pointing at a style on
+  the element it styles, as a variant of that node.
+- **`preflightReset`'s dynamic-tag line is a note.** It describes what the
+  option does, so it is a `'note'` rather than a warning, with one text for
+  every component.
+
+### Fixed
+
+- **A top-level `&` in a stylesheet source is the component's root.** `& {
+  margin-top: 15px }` in a `.styles.css`, `.styles.scss` or `.styles.less`
+  source was kept as written and styled the page's `<html>`, and Less
+  compiled a top-level `&:hover` to a global `:hover`. Such a rule is now
+  read as if written under the root's class: `&:hover` is `.card:hover`,
+  `& > .card__title` reaches the title.
+- **A CSS stylesheet source's errors name the source file**, as an SCSS or
+  Less source's do: `(line 3 of src/components/crumbs.styles.css)`.
+- **`convertStyles` converts a pseudo-class key written with `&`.** A
+  `'&:hover'`, `'&:focus-visible'` or `'&::placeholder'` key failed as
+  having no utility variant, and with `loadPaths` set every authored
+  `':hover'` failed the same way. Both now convert, and a key that does not
+  convert is named as written.
+- **Vue writes a consumer's class once beside a `rest` spread.** A
+  `consumerClass(rest)` class entry on a node that also spreads `rest`
+  joined the consumer's class twice. The spread now leaves the class out
+  there. React and Svelte were already right.
+- **A Svelte runes `once` stays used up when its handlers change.** Passing
+  a new handler prop, or a new consumer handler on a passthrough root,
+  armed a `once` listener again. Each one-shot listener is now recorded per
+  element, each element of an `{#each}` apart, and a `once` on a component
+  gets one shot per rendered instance, as Vue's `.once` does. An event that
+  fires while the handler is unset still spends the shot.
+- **A Svelte runes passthrough root's class takes any `ClassValue`.**
+  Spreading a state machine's normalized props, whose class is `ClassValue
+  | null`, failed svelte-check, and an array or object class rendered as
+  `a,b` or `[object Object]`. A root with classes of its own now renders
+  them with the consumer's as an array Svelte resolves (`class={['surface',
+  className]}`, Svelte 5.16 or later), a `$spread` record's class joins the
+  same way, and a root whose class goes through `classMerge` reads the
+  consumer's class through a generated helper that joins it as Svelte
+  would, so `class={['p-2', { 'p-4': true }]}` merges to `p-4`. A class the
+  root passes on to a component stays a string. Legacy mode is unchanged.
+
 ## [2.5.0] - 2026-12-04
 
 A template that rendered on 2.4.0 renders on 2.5.0 unless one of these

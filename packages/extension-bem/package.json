@@ -1,6 +1,6 @@
 {
   "name": "@js-template-engine/extension-bem",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "BEM extension for the JS Template Engine: writes the names of data-defined component templates as block__element--modifier classes",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

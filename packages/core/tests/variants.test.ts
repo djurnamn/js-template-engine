@@ -520,7 +520,7 @@ describe("a style with no class to carry it", () => {
   it("is the rule of a marker the arm sets under its condition, where the build writes no name", () => {
     const output = html(element(styled), [utilities]);
     expect(output).toContain(
-      '<!-- if size === \'large\': data-jte-button-0="Button" style="font-size: 2rem" -->',
+      "<!-- if size === 'large': data-jte-button-0=\"Button\" -->",
     );
     expect(output).toContain(
       '[data-jte-button-0="Button"] {\n  font-size: 2rem;\n}',
@@ -590,7 +590,7 @@ describe("a style with no class to carry it", () => {
       [utilities],
     );
     expect(output).toContain(
-      '<!-- if !(interactive): data-jte-button-0="Button" style="cursor: default" -->',
+      '<!-- if !(interactive): data-jte-button-0="Button" -->',
     );
   });
 
@@ -636,13 +636,13 @@ describe("a style with no class to carry it", () => {
       [],
     );
     expect(output).toContain(
-      '<!-- if disabled: data-jte-button-0="Button" style="opacity: 0.5" -->',
+      '<!-- if disabled: data-jte-button-0="Button" -->',
     );
     expect(output).toContain(
-      '<!-- if size === \'large\': data-jte-button-1="Button" style="font-size: 2rem" -->',
+      "<!-- if size === 'large': data-jte-button-1=\"Button\" -->",
     );
     expect(output).toContain(
-      '<!-- if disabled: data-jte-button-2="Button" style="color: gray" -->',
+      '<!-- if disabled: data-jte-button-2="Button" -->',
     );
   });
 });
@@ -662,9 +662,7 @@ describe("variants without a styling extension", () => {
       ]),
       [],
     );
-    expect(output).toContain(
-      '<!-- if size === \'large\': class="big" style="font-size: 2rem" -->',
-    );
+    expect(output).toContain("<!-- if size === 'large': class=\"big\" -->");
     expect(output).toContain('<!-- if disabled: class="off" -->');
     expect(output).toContain(".big {\n  font-size: 2rem;\n}");
     expect(output).not.toContain("button--");

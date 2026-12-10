@@ -76,12 +76,42 @@ function content(
 describe.each(["legacy", "runes"] as const)(
   "a class list function in %s mode",
   (mode) => {
+    // The consumer's class as the call's argument: in runes mode any class
+    // value, joined into a string first.
+    const consumerArgument =
+      mode === "runes" ? "consumerClassText(className)" : "className";
+
     it("passes a root's classes of the extension, an arm's and the consumer's through the function, in that order", () => {
       const output = content(button(), mode);
       expect(output).toContain("import { merge } from 'class-merge';");
       expect(output).toContain(
-        "class={merge('h-9 px-4', large ? 'px-2' : '', className)}",
+        `class={merge('h-9 px-4', large ? 'px-2' : '', ${consumerArgument})}`,
       );
+    });
+
+    it("types the consumer's class the function takes as every class value in runes mode, and as a string in legacy mode", () => {
+      const output = content(button(), mode);
+      if (mode === "runes") {
+        expect(output).toContain("  class?: ClassValue | null | undefined;");
+        expect(output).toContain(
+          "import type { ClassValue, SvelteHTMLElements } from 'svelte/elements';",
+        );
+        expect(output).toContain(
+          "function consumerClassText(value: unknown): string {",
+        );
+      } else {
+        expect(output).toContain("let className: string | undefined");
+        expect(output).not.toContain("ClassValue");
+        expect(output).not.toContain("consumerClassText");
+      }
+    });
+
+    it("declares no class text helper where the call takes no consumer class", () => {
+      const output = content(
+        button([], { passthrough: undefined, attributes: { type: "button" } }),
+        mode,
+      );
+      expect(output).not.toContain("consumerClassText");
     });
 
     it("writes no class directive beside the call", () => {
@@ -110,7 +140,7 @@ describe.each(["legacy", "runes"] as const)(
         [naming, utilities(true)],
       );
       expect(output).toContain(
-        "class={['authored grid', tone ? 'toned' : '', large ? 'grid--large' : '', merge('h-9 px-4', large ? 'px-2' : '', className)].filter(Boolean).join(' ')}",
+        `class={['authored grid', tone ? 'toned' : '', large ? 'grid--large' : '', merge('h-9 px-4', large ? 'px-2' : '', ${consumerArgument})].filter(Boolean).join(' ')}`,
       );
     });
 
@@ -168,7 +198,9 @@ describe.each(["legacy", "runes"] as const)(
       const output = content(button(), mode, [utilities(false)]);
       expect(output).not.toContain("merge");
       expect(output).toContain(
-        `class="h-9 px-4{className ? ' ' + className : ''}"`,
+        mode === "legacy"
+          ? `class="h-9 px-4{className ? ' ' + className : ''}"`
+          : `class={['h-9 px-4', className]}`,
       );
       expect(output).toContain("class:px-2={large}");
     });

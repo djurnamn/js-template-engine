@@ -267,6 +267,24 @@ describe("an SCSS source under a build that writes SCSS", () => {
     });
   });
 
+  it("reads a top-level & as the component's root", async () => {
+    const { directory, source } = kit();
+    const styled = await attachStylesheetSource(
+      pageHeading,
+      source(`& {
+  margin-top: 15px;
+  &:hover { color: red; }
+}
+`),
+      options(directory),
+    );
+    expect(root(styled).attributes?.style).toEqual({
+      "margin-top": "15px",
+      ":hover": { color: "red" },
+    });
+    expect((styled as ComponentNode).style).toBeUndefined();
+  });
+
   it("refuses what a template cannot hold, naming each source line", async () => {
     const { directory, source } = kit();
     const path = source(`@mixin local { color: red; }
@@ -547,6 +565,79 @@ $gap: 2px;
   });
 });
 
+describe("a Less source", () => {
+  const attachLess = async (text: string): Promise<Template> => {
+    const { directory, source } = kit();
+    return attachStylesheetSource(pageHeading, source(text, "less"), {
+      ...options(directory),
+      stylesheetLanguage: "css",
+    });
+  };
+
+  it("reads a top-level & as the component's root, which Less would write as nothing", async () => {
+    const styled = await attachLess(`@gap: 15px;
+& {
+  margin-top: @gap;
+}
+&:hover { color: red; }
+& > .page-heading__title { margin: 0; }
+@media print {
+  & { color: black; }
+}
+`);
+    expect(root(styled).attributes?.style).toEqual({
+      "margin-top": "15px",
+      ":hover": { color: "red" },
+      "@media print": { color: "black" },
+    });
+    expect(title(styled).attributes?.style).toEqual({
+      ".page-heading > &": { margin: "0" },
+    });
+    expect((styled as ComponentNode).style).toBeUndefined();
+  });
+
+  it("leaves Less its own & in a nested rule, a mixin, a comment and a string", async () => {
+    const styled = await attachLess(`.focus() {
+  &:focus { color: green; }
+}
+// & at the top, in a comment
+/* & too */
+.page-heading {
+  .focus();
+  &::after { content: "&"; }
+}
+.page-heading__title {
+  &:hover { color: blue; }
+}
+`);
+    expect(root(styled).attributes?.style).toEqual({
+      ":focus": { color: "green" },
+      "::after": { content: '"&"' },
+    });
+    expect(title(styled).attributes?.style).toEqual({
+      ":hover": { color: "blue" },
+    });
+  });
+
+  it("names the rule and its source line where the component has several elements at its top", async () => {
+    const { directory, source } = kit();
+    const path = source("// The root.\n\n&:hover { color: red; }\n", "less");
+    const label = relative(process.cwd(), path);
+    const [message] = await errorsOf(() =>
+      attachStylesheetSource(
+        [
+          { type: "element", tag: "span" },
+          { type: "element", tag: "span" },
+        ],
+        label,
+        { ...options(directory), stylesheetLanguage: "css" },
+      ),
+    );
+    expect(message).toContain(`(line 3 of ${label})`);
+    expect(message).toContain("names the component's root with '&'");
+  });
+});
+
 describe("errors from a compiled source", () => {
   it("give the line in the source, not in the compiled CSS", async () => {
     const { directory, source } = kit();
@@ -609,14 +700,14 @@ describe("errors from a compiled source", () => {
     );
   });
 
-  it("give the line of a CSS source, which is read as it is", async () => {
+  it("give the file and line of a CSS source, which is read as it is", async () => {
     const directory = mkdtempSync(join(tmpdir(), "stylesheet-source-"));
     const path = join(directory, "page-heading.styles.css");
     writeFileSync(path, ".page-heading { color: red }\n\n.nope { a: 1 }\n");
     const [message] = await errorsOf(() =>
       attachStylesheetSource(pageHeading, path, { extensions: [bem()] }),
     );
-    expect(message).toContain("the rule '.nope' (line 3)");
+    expect(message).toContain(`the rule '.nope' (line 3 of ${path})`);
   });
 });
 

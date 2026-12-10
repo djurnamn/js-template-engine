@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 
+import { markLessRoot, unmarkLessRoot } from "./less-root";
 import { StylesheetError } from "./stylesheet-error";
 
 /**
@@ -204,14 +205,18 @@ export async function compileSource(
     source.label ??
     source.filePath ??
     `the ${language} source`;
+  // Less writes a top-level `&` as nothing, so it is marked to come back
+  // as `&`, the component's root, as it does from CSS and SCSS.
+  const less = language === "less";
   try {
-    return await compile({
-      text,
+    const css = await compile({
+      text: less ? markLessRoot(text) : text,
       language,
       ...(filePath === undefined ? {} : { filePath }),
       loadPaths,
       ...(request.sourceMap === true ? { sourceMap: true } : {}),
     });
+    return less ? unmarkLessRoot(css) : css;
   } catch (error) {
     if (error instanceof StylesheetError) {
       throw error;

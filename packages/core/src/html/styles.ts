@@ -1,4 +1,5 @@
 import type {
+  ConditionalAttributes,
   ElementNode,
   NestedSelectorBlock,
   NestedStyleObject,
@@ -133,6 +134,39 @@ export function collectCss(
 }
 
 /**
+ * The selector of the stylesheet rule a conditional attribute entry's style
+ * is written to, under every stylesheet placement. The rule is keyed on the
+ * entry's first class, unless styling recorded a selector for it: a state's
+ * compound, or the marker of an entry no class of which carries the rule.
+ *
+ * @param component - The normalized component, styling extensions applied.
+ * @param conditional - One of an element's conditional attribute entries.
+ * @returns The rule's selector, or `undefined` when the entry's style is
+ *   written to no rule: it has no style, an expression style, or nothing to
+ *   select it by.
+ *
+ * @example
+ * conditionalRuleSelector(component, {
+ *   condition: "variant === 'secondary'",
+ *   attributes: { class: 'button--secondary', style: { background: '#eee' } },
+ * }); // '.button--secondary'
+ */
+export function conditionalRuleSelector(
+  component: Pick<NormalizedComponent, "conditionalRuleSelectors">,
+  conditional: ConditionalAttributes,
+): string | undefined {
+  const conditionalStyle = conditional.attributes.style;
+  if (conditionalStyle === undefined || isExpressionBinding(conditionalStyle)) {
+    return undefined;
+  }
+  const conditionalClasses = normalizeClassList(conditional.attributes.class);
+  return (
+    component.conditionalRuleSelectors?.get(conditional) ??
+    (conditionalClasses.length > 0 ? `.${conditionalClasses[0]}` : undefined)
+  );
+}
+
+/**
  * A component's stylesheet as a rule list, before any language is chosen:
  * what a stylesheet writer writes from.
  *
@@ -190,28 +224,11 @@ export function stylesheetOf(
     }
 
     for (const conditional of element.conditionalAttributes ?? []) {
-      const conditionalStyle = conditional.attributes.style;
-      if (
-        conditionalStyle === undefined ||
-        isExpressionBinding(conditionalStyle)
-      ) {
-        continue;
-      }
-      // An entry's rule is keyed on its first class, unless styling
-      // recorded a selector for it: a state's compound, or the marker of an
-      // entry no class of which carries the rule.
-      const conditionalClasses = normalizeClassList(
-        conditional.attributes.class,
-      );
-      const selector =
-        component.conditionalRuleSelectors?.get(conditional) ??
-        (conditionalClasses.length > 0
-          ? `.${conditionalClasses[0]}`
-          : undefined);
+      const selector = conditionalRuleSelector(component, conditional);
       if (selector !== undefined) {
         rules.push({
           selector,
-          style: styleOf(conditionalStyle),
+          style: styleOf(conditional.attributes.style as NestedStyleObject),
           namingTokens: component.namingTokens?.get(element),
         });
       }

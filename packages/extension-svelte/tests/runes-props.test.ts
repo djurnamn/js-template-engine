@@ -294,8 +294,8 @@ describe("runesPropsDeclaration", () => {
       [
         "type Props = SvelteHTMLElements['div'] & {",
         "  label: string;",
-        "  class?: string | undefined;",
-        "  style?: string | undefined;",
+        "  class?: ClassValue | null | undefined;",
+        "  style?: string | null | undefined;",
         "  element?: HTMLElementTagNameMap['div'] | undefined;",
         "};",
       ].join("\n"),

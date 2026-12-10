@@ -285,7 +285,7 @@ describe("variants built with bem()", () => {
 }
 </style>
 
-<!-- if size === 'small': class="button--small" --><!-- if size === 'large': class="button--large" --><!-- if disabled: class="button--disabled" style="opacity: 0.5" --><!-- if interactive: class="button--interactive" style="cursor: pointer" --><button class="button"></button>
+<!-- if size === 'small': class="button--small" --><!-- if size === 'large': class="button--large" --><!-- if disabled: class="button--disabled" --><!-- if interactive: class="button--interactive" --><button class="button"></button>
 `);
   });
 
@@ -296,9 +296,7 @@ describe("variants built with bem()", () => {
     expect(output).toContain(
       ":where(.button).is-disabled {\n  opacity: 0.5;\n}",
     );
-    expect(output).toContain(
-      '<!-- if disabled: class="is-disabled" style="opacity: 0.5" -->',
-    );
+    expect(output).toContain('<!-- if disabled: class="is-disabled" -->');
     expect(output).not.toContain("button--disabled");
     // The rule keeps its place among the arms' rules, in arm order.
     expect(
